@@ -1,8 +1,8 @@
-DFT Console v26.7
+DFT Console v26.8
 
 Chọn tab **PC**, **HP Z840** hoặc tên máy trên thẻ Tổng quan để mở trực tiếp ứng dụng gốc trong cùng cửa sổ. Các lối tắt đã lưu [PC](https://ginhust.github.io/dft-central/?may=pc) và [HP Z840](https://ginhust.github.io/dft-central/?may=truong) cũng chuyển đến ứng dụng tương ứng.
 
-Trên iPad, Console mặc định mở ứng dụng từng máy bằng liên kết trực tiếp. Lúc này Console không gọi API máy chủ, thông báo hay đồng bộ cài đặt. Để xem Tổng quan trên một iPad có quyền đọc, bật **Cài đặt → Hiển thị số liệu trực tiếp trên iPad**. Các yêu cầu của Console trên iPad không mang token. Phản hồi 401/403 cho một API đọc sẽ tạm dừng thử lại API đó trong 5 phút. Để mở máy trong cửa sổ ứng dụng, thêm **trang của chính máy** vào Màn hình chính bằng Safari và mở từ biểu tượng vừa thêm.
+Trên iPad mới, Tổng quan tự đọc số liệu từ hai máy ngay khi mở. Console dùng quyền đã lưu cho từng máy trên thiết bị hiện tại. Nếu máy từ chối quyền đọc, thẻ máy hiển thị trạng thái quyền và mã HTTP. Console thử lại API đó sau 5 phút hoặc khi quyền thay đổi trong một cửa sổ Console khác. Bạn vẫn có thể chạm tên máy để mở web gốc. Để chỉ dùng các liên kết trực tiếp trên iPad, tắt **Cài đặt → Hiển thị số liệu trực tiếp trên iPad**. Console ghi nhớ lựa chọn này và vẫn tự lấy thông báo từ hai máy khi đang mở. Để mở máy trong cửa sổ ứng dụng, thêm trang của chính máy vào Màn hình chính bằng Safari rồi mở biểu tượng đó.
 
 Khi dùng chế độ số liệu trực tiếp và Console hiển thị trên màn hình, mỗi máy có thể nhận một lượt đọc mới mỗi giây. Kết quả hiển thị ngay khi máy trả lời. Một yêu cầu đang chờ sẽ hoàn tất trước khi máy đó được hỏi tiếp. Khi mất liên lạc, Console giữ bản đọc gần nhất, giãn dần thời gian thử lại đến 15 giây và thử ngay khi thiết bị có mạng hoặc khi mở lại ứng dụng. Thông báo và cài đặt cá nhân được đồng bộ độc lập với số đo.
 
@@ -49,7 +49,7 @@ Nhúng giao diện gốc và Web Push:
 
 `central_auto.py` v26 chỉ điều chỉnh anti-framing ở `/` và `/index.html`, cho phép origin đã cấu hình cùng `'self'`, giữ CSP còn lại và bảo vệ API. HTML gốc dạng chuỗi được bổ sung font Arial trước khi hàm send cũ tính Content-Length; script và nút điều khiển gốc được giữ nguyên. Nếu đã chạy `upgrade_auto.py` trước đây, chỉ cập nhật `central_auto.py` cùng thư mục monitor và khởi động lại dịch vụ; không chạy lại trình cài để ghi đè allowlist/cài đặt. Nếu chưa cài, làm theo các bước nâng cấp ở trên. Bản `connect.py --embed` cũ cũng có thể cho phép iframe nhưng không có phần đồng nhất font của extension mới.
 
-Đọc, đánh dấu và xóa thông báo vẫn qua API đúng máy. Đăng ký/quyền Web Push vẫn thuộc origin từng máy chủ; trình duyệt không cho yêu cầu quyền thông báo từ iframe khác origin. Vì vậy giữ liên kết tùy chọn “Cấp quyền Web Push” tới web gốc chỉ cho bước cấp quyền, trong khi việc quản lý tác vụ không cần tab trình duyệt mới. Nguồn: [MDN Notifications API](https://developer.mozilla.org/en-US/docs/Web/API/Notifications_API/Using_the_Notifications_API).
+Đọc, đánh dấu và xóa thông báo vẫn qua API đúng máy. Đăng ký/quyền Web Push vẫn thuộc origin từng máy chủ; trình duyệt không cho yêu cầu quyền thông báo từ iframe khác origin. Vì vậy Console tự lấy danh sách khi đang mở. Thông báo hệ thống khi ứng dụng đã đóng do từng máy chủ gửi. Nguồn: [MDN Notifications API](https://developer.mozilla.org/en-US/docs/Web/API/Notifications_API/Using_the_Notifications_API).
 
 Kiểm tra:
 
