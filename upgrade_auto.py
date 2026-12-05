@@ -6,16 +6,77 @@ import json
 import os
 import pathlib
 import shutil
+import sys
+
+
+def find_running_monitor(proc=pathlib.Path('/proc')):
+    """Match the active user's Python monitor, including renamed PC/HP copies."""
+    found = set()
+    if not proc.is_dir():
+        return found
+    for folder in proc.glob('[0-9]*'):
+        try:
+            if folder.stat().st_uid != os.getuid():
+                continue
+            args = (folder / 'cmdline').read_bytes().split(b'\0')
+            if not args or 'python' not in pathlib.Path(os.fsdecode(args[0])).name.lower():
+                continue
+            for arg in args[1:]:
+                if not arg or arg.startswith(b'-'):
+                    continue
+                file = pathlib.Path(os.fsdecode(arg))
+                if file.suffix == '.py':
+                    file = ((folder / 'cwd') / file).resolve()
+                    if file.is_file() and file.stat().st_uid == os.getuid() and file.stat().st_size < 8_000_000:
+                        source = file.read_text(encoding='utf-8')
+                        if '# DFT_CENTRAL_V2' in source and 'class Handler(' in source:
+                            found.add(file)
+                break
+        except (OSError, ValueError):
+            continue
+    return found
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--file', default='monitor.py')
-    parser.add_argument('--user', action='append', required=True, help='Allowed Tailscale login; repeat for multiple users')
+    location = parser.add_mutually_exclusive_group()
+    location.add_argument('--file', default='monitor.py')
+    location.add_argument('--discover', action='store_true', help='Find the running V2 monitor for the current Ubuntu user')
+    parser.add_argument('--user', action='append', help='Allowed Tailscale login; repeat for multiple users')
     args = parser.parse_args()
-    path = pathlib.Path(args.file).expanduser().resolve()
+    if args.discover:
+        found = find_running_monitor()
+        if len(found) != 1:
+            parser.error('Cần chạy bằng tài khoản đang chạy monitor. Nếu có nhiều monitor, chọn đúng một đường dẫn bằng --file. ' + ', '.join(map(str, sorted(found))))
+        path = found.pop()
+        print('Monitor:', path)
+    else:
+        path = pathlib.Path(args.file).expanduser().resolve()
     source = path.read_text()
+    extension = pathlib.Path(__file__).with_name('central_auto.py').resolve()
+    extension_source = extension.read_text(encoding='utf-8')
+    ast.parse(extension_source)
     if 'DFT_CENTRAL_AUTO_V1' in source:
+        if args.discover and 'from central_auto import install as _install_central_auto' in source:
+            destination = path.with_name('central_auto.py')
+            if not destination.is_file():
+                parser.error('Thiếu central_auto.py cạnh monitor đang chạy.')
+            if destination.read_bytes() == extension.read_bytes() and 'DFT_CONSOLE_PUSH_V1' in source:
+                print('Monitor đã được cập nhật.')
+                return
+            backup_module = destination.with_name('central_auto.py.pre-push')
+            if not backup_module.exists():
+                shutil.copy2(destination, backup_module)
+            temp_module = destination.with_name('central_auto.py.push-tmp')
+            shutil.copy2(extension, temp_module)
+            os.replace(temp_module, destination)
+            if 'DFT_CONSOLE_PUSH_V1' not in source:
+                temp = path.with_name(path.name + '.push-tmp')
+                temp.write_text(source + '\n# DFT_CONSOLE_PUSH_V1\n')
+                shutil.copymode(path, temp)
+                os.replace(temp, path)
+            print('Đã cập nhật Web Push. Nếu monitor không tự tải lại, khởi động lại dịch vụ monitor hiện có.')
+            return
         parser.error('Already upgraded; update central_auto.py only for future extension fixes.')
     if 'DFT_CENTRAL_V2' not in source:
         parser.error('Run the existing connect.py and upgrade.py V2 setup first.')
@@ -26,13 +87,15 @@ def main():
     names = {node.name for node in classes[0].body if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))}
     if not {'central_auth', 'do_GET', 'do_POST', 'do_OPTIONS', '_central', 'send'} <= names:
         parser.error('Unsupported V2 handler. No changes made.')
+    if not args.user:
+        if not sys.stdin.isatty():
+            parser.error('Cung cấp --user với tài khoản Tailscale được phép.')
+        args.user = [input('Email Tailscale dùng trên iPad và desktop: ')]
     users = sorted({user.strip().casefold() for user in args.user if user.strip()})
     if not users or any(len(user) > 256 for user in users):
         parser.error('At least one valid allowed Tailscale login is required.')
-    extension = pathlib.Path(__file__).with_name('central_auto.py').resolve()
-    ast.parse(extension.read_text())
     lines = source.splitlines(keepends=True)
-    lines.insert(classes[0].end_lineno, '\n# DFT_CENTRAL_AUTO_V1\nfrom central_auto import install as _install_central_auto\n_install_central_auto(Handler, SOURCE_FILE, CENTRAL_ORIGIN, snapshot, UI_VERSION)\n\n')
+    lines.insert(classes[0].end_lineno, '\n# DFT_CENTRAL_AUTO_V1\n# DFT_CONSOLE_PUSH_V1\nfrom central_auto import install as _install_central_auto\n_install_central_auto(Handler, SOURCE_FILE, CENTRAL_ORIGIN, snapshot, UI_VERSION)\n\n')
     updated = ''.join(lines)
     ast.parse(updated)
     backup = path.with_name(path.name + '.auto-backup')

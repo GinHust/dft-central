@@ -5,7 +5,7 @@
   --cobalt: #103f91;
   --cyan: #57d9f5;
   --lime: #c3f657;
-  --lotus:url('./lotus.svg?v=26.8');
+  --lotus:url('./lotus.svg?v=26.9');
   --ink: #102949;
   --secondary: #425c74;
   --muted: #526a81;
@@ -76,16 +76,12 @@ header {
 .brand-block, .action-buttons, .hero-actions, .tools, .header-meta { display: flex; align-items: center; gap: 9px; }
 .brand-logo { width: clamp(35px,2.5vw,45px); height: auto; }
 .brand-title { font-size: clamp(20px,1.4vw,27px); line-height: 1.1; font-weight: 750; letter-spacing: -.035em; white-space: nowrap; }
-.header-slogan { min-width:0; overflow:hidden; color:#eaf9ff; font-size:15px; line-height:1.45; container-type:inline-size; }
-.slogan-track { display:flex; width:max-content; animation:slogan-scroll 32s linear infinite; }
-.slogan-copy { display:flex; flex:none; align-items:center; justify-content:space-around; min-width:100cqw; gap:22px; padding-right:22px; white-space:nowrap; }
+.header-slogan { min-width:0; display:flex; align-items:center; gap:8px; overflow:hidden; color:#eaf9ff; font-size:15px; line-height:1.45; }
+.slogan-window { flex:1; min-width:0; overflow:hidden; }
+.slogan-track { display:flex; width:max-content; will-change:transform; }
+.slogan-copy { display:flex; flex:none; align-items:center; gap:22px; padding-right:22px; white-space:nowrap; }
 .slogan-copy span::after { content:'✦'; padding-left:22px; color:#a8e4e8; }
-@keyframes slogan-scroll { to { transform:translate3d(-50%,0,0); } }
-@media (prefers-reduced-motion:reduce) {
-  .slogan-track { animation:none; width:auto; }
-  .slogan-copy { white-space:normal; padding:0; }
-  .slogan-copy[aria-hidden], .slogan-copy [lang="en"], .slogan-copy span::after { display:none; }
-}
+#slogan-toggle { flex:none; min-height:26px; width:26px; padding:0; border:1px solid #ffffff50; border-radius:50%; color:white; background:#143c7a55; font-size:13px; }
 .hero-actions { gap: clamp(9px,1vw,17px); }
 .header-meta { white-space: nowrap; font-size: clamp(14px,.88vw,17px); }
 #connection-status { font-weight: 700; background:#e9f9e5; color:#185739; padding: 6px 10px; border-radius: 30px; }
@@ -407,5 +403,12 @@ dialog::backdrop { background: #0a264e70; }
 
 .notice-head { align-items:center; }
 .notice-head h3 { font-size:18px; }
+.device-notice-head { border-bottom:1px solid var(--line); padding-bottom:12px; }
+.device-notice-head h2 { margin:0; }
+.notice-summary,.notice-line { display:flex; align-items:center; flex-wrap:wrap; gap:8px; }
+.notice-summary { padding:6px 0; }
+.notice-summary + .notice-card { margin-top:10px; }
+.notice-line { margin-bottom:6px; color:var(--secondary); font-size:14px; }
+.notice-source { font-weight:700; color:#164e85; }
 .notice-controls { display:flex; flex-wrap:wrap; gap:5px; margin-left:auto; }
 .notice-state { font-size:15px; color:var(--secondary); margin-top:6px; }

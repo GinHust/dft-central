@@ -5,6 +5,7 @@ import sys
 import tempfile
 import threading
 import unittest
+from unittest.mock import patch
 import urllib.error
 import urllib.request
 import ast
@@ -60,6 +61,19 @@ class AutoConnectionTests(unittest.TestCase):
                     self.send_header('Vary', 'Origin')
                 super().end_headers()
 
+        self.subscriptions = []
+        def push_action(path, body):
+            self.subscriptions.append((path, body))
+            return 200, {'token': 'fixture-device-reference'}
+        for name, value in {
+            'PUSH_PUBLIC': 'fixture-public-key',
+            'push_action': push_action,
+            'delivery_payload': lambda event, count, token, sub: {
+                'web_push': 8030, 'token': token, 'notification': {'title': 'DFT', 'body': 'done'}},
+        }.items():
+            binding = patch.object(sys.modules[__name__], name, value, create=True)
+            binding.start()
+            self.addCleanup(binding.stop)
         install(Handler, self.root / 'monitor.py', ORIGIN,
                 lambda: {'cpu': 48.2, 'threads': 96, 'disk': {'total_bytes': 1000, 'available_bytes': 400}, 'jobs': [{'state': 'running'}]}, 'test')
         self.server = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
@@ -72,9 +86,9 @@ class AutoConnectionTests(unittest.TestCase):
         self.thread.join()
         self.temp.cleanup()
 
-    def request(self, path='/api/central-preferences', patch=None, user='alice@example.com', origin=ORIGIN, method=None, extra=None):
+    def request(self, path='/api/central-preferences', patch=None, user='alice@example.com', origin=ORIGIN, method=None, extra=None, body=None):
         headers = {'Origin': origin, 'Tailscale-User-Login': user, **(extra or {})}
-        data = None if patch is None else json.dumps({'patch': patch}).encode()
+        data = json.dumps(body).encode() if body is not None else None if patch is None else json.dumps({'patch': patch}).encode()
         if data:
             headers['Content-Type'] = 'application/json'
         req = urllib.request.Request(f'http://127.0.0.1:{self.server.server_port}' + path,
@@ -116,6 +130,23 @@ class AutoConnectionTests(unittest.TestCase):
         self.assertEqual(self.request(patch={'interval': True})[0], 400)
         self.assertEqual(self.request(patch={'interval': 1})[0], 400)
         self.assertEqual(self.request()[2]['revision'], 2)
+
+    def test_console_push_uses_approved_identity_and_the_existing_sender(self):
+        route = '/api/central-push'
+        self.assertEqual(self.request(route)[2], {'publicKey': 'fixture-public-key'})
+        self.assertEqual(self.request(route, user='unapproved')[0], 401)
+        subscription = {'endpoint':'https://example.invalid/fixture', 'keys':{}}
+        self.assertEqual(self.request(route, origin='https://another.example', body={'subscription':subscription})[0], 401)
+        self.assertFalse(self.subscriptions)
+        self.assertEqual(self.request(route, body={'subscription': subscription})[2], {'registered': True})
+        path, body = self.subscriptions[0]
+        self.assertEqual(path, '/api/push/subscribe')
+        native = sys.modules[__name__].delivery_payload
+        event = {'serial': 9, 'history_id': 11}
+        self.assertEqual(native(event,1,'fixture-reference',body['subscription']),
+                         {'serial':9,'history_id':11,'title':'DFT','body':'done'})
+        self.assertEqual(native(event,1,'fixture-reference',subscription)['web_push'],8030)
+        self.assertEqual(self.request(route,body={})[0],400)
 
     def test_preflight_and_legacy_auth(self):
         status, headers, _ = self.request(method='OPTIONS', user='')

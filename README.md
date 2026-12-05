@@ -1,8 +1,8 @@
-DFT Console v26.8
+DFT Console v26.9
 
 Chọn tab **PC**, **HP Z840** hoặc tên máy trên thẻ Tổng quan để mở trực tiếp ứng dụng gốc trong cùng cửa sổ. Các lối tắt đã lưu [PC](https://ginhust.github.io/dft-central/?may=pc) và [HP Z840](https://ginhust.github.io/dft-central/?may=truong) cũng chuyển đến ứng dụng tương ứng.
 
-Trên iPad mới, Tổng quan tự đọc số liệu từ hai máy ngay khi mở. Console dùng quyền đã lưu cho từng máy trên thiết bị hiện tại. Nếu máy từ chối quyền đọc, thẻ máy hiển thị trạng thái quyền và mã HTTP. Console thử lại API đó sau 5 phút hoặc khi quyền thay đổi trong một cửa sổ Console khác. Bạn vẫn có thể chạm tên máy để mở web gốc. Để chỉ dùng các liên kết trực tiếp trên iPad, tắt **Cài đặt → Hiển thị số liệu trực tiếp trên iPad**. Console ghi nhớ lựa chọn này và vẫn tự lấy thông báo từ hai máy khi đang mở. Để mở máy trong cửa sổ ứng dụng, thêm trang của chính máy vào Màn hình chính bằng Safari rồi mở biểu tượng đó.
+Trên iPad mới, Tổng quan tự đọc số liệu từ hai máy ngay khi mở. Console dùng quyền đã lưu cho từng máy trên thiết bị hiện tại. Nếu máy từ chối quyền đọc, thẻ máy hiển thị trạng thái quyền và mã HTTP. Console thử lại API đó sau khoảng 30 giây hoặc khi quyền thay đổi trong một cửa sổ Console khác. Bạn vẫn có thể chạm tên máy để mở web gốc. Để chỉ dùng các liên kết trực tiếp trên iPad, tắt **Cài đặt → Hiển thị số liệu trực tiếp trên iPad**. Console ghi nhớ lựa chọn này và vẫn tự lấy thông báo từ hai máy khi đang mở. Để mở máy trong cửa sổ ứng dụng, thêm trang của chính máy vào Màn hình chính bằng Safari rồi mở biểu tượng đó.
 
 Khi dùng chế độ số liệu trực tiếp và Console hiển thị trên màn hình, mỗi máy có thể nhận một lượt đọc mới mỗi giây. Kết quả hiển thị ngay khi máy trả lời. Một yêu cầu đang chờ sẽ hoàn tất trước khi máy đó được hỏi tiếp. Khi mất liên lạc, Console giữ bản đọc gần nhất, giãn dần thời gian thử lại đến 15 giây và thử ngay khi thiết bị có mạng hoặc khi mở lại ứng dụng. Thông báo và cài đặt cá nhân được đồng bộ độc lập với số đo.
 
@@ -28,9 +28,19 @@ Triển khai giao diện:
 2. Sau lần tải bản này đầu tiên, các thiết bị đang mở web kiểm tra bản mới mỗi 60 giây và khi quay lại ứng dụng/có mạng. Service worker chỉ kích hoạt khi tải đủ bộ giao diện; tự tải lại sau khi thao tác API đang chạy hoàn tất. Thiết bị offline tiếp tục dùng bản đã lưu, cập nhật lại khi có mạng. Không có cơ chế tự đẩy thay đổi mã nguồn chưa triển khai từ máy tính này lên GitHub.
 3. Khi phát hành bản sau, đổi VERSION trong `sw.js`, phiên bản query của các file trong `index.html` và nhãn phiên bản. Không đặt token hoặc tệp cấu hình máy chủ trong GitHub Pages.
 
-Tùy chọn cho quản trị viên máy chủ muốn bật quản lý tập trung qua danh tính Tailscale:
+### Kết nối tự động và thông báo trên thiết bị
 
-GitHub Pages là hosting tĩnh, không thể tự xác thực thay API hiện tại hoặc lưu cài đặt giữa thiết bị. Không cần thêm dịch vụ trung gian; phần mở rộng dưới đây chạy bên trong `monitor.py` hiện có. Bản code trong thư mục này chưa được cài lên PC/TRUONG và chưa được kiểm chứng với `monitor.py` thực của bạn.
+Trên mỗi máy Ubuntu, đăng nhập bằng tài khoản đang chạy monitor, tải [gói cập nhật monitor](https://ginhust.github.io/dft-central/dft-monitor-update.pyz) rồi chạy trong thư mục chứa tệp:
+
+```sh
+python3 dft-monitor-update.pyz
+```
+
+Gói tìm tiến trình Python của monitor V2 đang chạy. Trong lần cài đầu, nhập địa chỉ đăng nhập Tailscale mà bạn dùng trên iPad và desktop. Từ lần đó các thiết bị dùng cùng danh tính sẽ tự đọc số liệu và hộp thư qua Tailscale Serve. Trình cài sao lưu monitor trước khi thêm phần mở rộng. Monitor có chức năng theo dõi mã nguồn sẽ tự tải lại. Nếu dịch vụ không có chức năng này, khởi động lại dịch vụ monitor đang dùng. Khi có nhiều monitor, thêm `--file /đường/dẫn/monitor.py --user địa_chỉ_Tailscale` để chọn đúng bản.
+
+Mở **Thông báo → Bật thông báo trên thiết bị** trong DFT Console. Trên iPad hoặc iPhone từ phiên bản 16.4, thêm chính DFT Console vào Màn hình chính rồi mở biểu tượng đó để cấp quyền thông báo của hệ điều hành. Hộp thư hợp nhất vẫn dùng được trong tab trình duyệt khi các nguồn cho phép đọc. PC và HP Z840 giữ khóa gửi Web Push riêng. Mỗi máy gửi sự kiện tới đăng ký của nó thuộc cùng Console. Chạm thông báo sẽ mở hộp thư chung. Trạng thái **Đã bật gửi nền** chỉ xuất hiện sau khi monitor đã lưu đăng ký. [WebKit](https://webkit.org/blog/13878/web-push-for-web-apps-on-ios-and-ipados/)
+
+#### Cài từ mã nguồn
 
 1. API máy phải có bản V2 do `connect.py` và `upgrade.py` thiết lập. `CENTRAL_ORIGIN` phải đúng origin GitHub Pages, ví dụ `https://USERNAME.github.io`, không kèm đường dẫn repository.
 2. Chuyển `central_auto.py` và `upgrade_auto.py` đến mỗi máy. Chạy bằng tài khoản sở hữu monitor:
@@ -49,7 +59,7 @@ Nhúng giao diện gốc và Web Push:
 
 `central_auto.py` v26 chỉ điều chỉnh anti-framing ở `/` và `/index.html`, cho phép origin đã cấu hình cùng `'self'`, giữ CSP còn lại và bảo vệ API. HTML gốc dạng chuỗi được bổ sung font Arial trước khi hàm send cũ tính Content-Length; script và nút điều khiển gốc được giữ nguyên. Nếu đã chạy `upgrade_auto.py` trước đây, chỉ cập nhật `central_auto.py` cùng thư mục monitor và khởi động lại dịch vụ; không chạy lại trình cài để ghi đè allowlist/cài đặt. Nếu chưa cài, làm theo các bước nâng cấp ở trên. Bản `connect.py --embed` cũ cũng có thể cho phép iframe nhưng không có phần đồng nhất font của extension mới.
 
-Đọc, đánh dấu và xóa thông báo vẫn qua API đúng máy. Đăng ký/quyền Web Push vẫn thuộc origin từng máy chủ; trình duyệt không cho yêu cầu quyền thông báo từ iframe khác origin. Vì vậy Console tự lấy danh sách khi đang mở. Thông báo hệ thống khi ứng dụng đã đóng do từng máy chủ gửi. Nguồn: [MDN Notifications API](https://developer.mozilla.org/en-US/docs/Web/API/Notifications_API/Using_the_Notifications_API).
+Console đọc, đánh dấu và xóa thông báo qua API của máy sở hữu sự kiện. Khi đường truyền lỗi, hộp thư vẫn hiển thị thông báo đã nhận từ các nguồn còn lại. Nếu monitor chưa hỗ trợ đăng ký gửi nền, Console có thể báo sự kiện mới khi đang mở và có quyền đọc. Trình tạo gói cài đặt là `tools/build_monitor_update.py`.
 
 Kiểm tra:
 

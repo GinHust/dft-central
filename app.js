@@ -86,7 +86,7 @@ function machine(host) {
   const snapshot = state[host.id];
   const data = snapshot.data;
   const counts = data?.queue_error ? {} : data?.counts || {};
-  const status = snapshot.ok ? 'Trực tuyến' : snapshot.manageInNative ? 'Chưa được cấp quyền đọc'
+  const status = snapshot.ok ? 'Trực tuyến' : snapshot.manageInNative ? 'Monitor từ chối truy cập'
     : snapshot.reason === 'Chưa kết nối' ? 'Đang kết nối' : 'Chưa đọc được API';
   const cached = data && (!snapshot.ok || snapshot.partialReadings);
   const signal = `<span class="pill${snapshot.ok ? '' : ' off'}">${status}</span>`;
@@ -110,7 +110,7 @@ addEventListener('storage',event=>{
   if (!document.hidden) refresh();
 });
 async function request(host,path,body) {
-  const noticeCall = path === '/api/central-control' && ['push/status','push/read','push/clear'].includes(body?.action);
+  const noticeCall = path === '/api/central-push' || (path === '/api/central-control' && ['push/status','push/read','push/clear'].includes(body?.action));
   if (directIPad && !noticeCall) throw Error('Mở ứng dụng máy chủ');
   const readonly = !body || (path === '/api/central-control' && body.action === 'push/status');
   const key = host.id + path;
@@ -131,7 +131,7 @@ async function request(host,path,body) {
     }
     if (refused(result)) {
       const error = Object.assign(Error('Thao tác này nằm trong ứng dụng của máy'),{status:result.status});
-      if (isIPad && readonly) deniedReads.set(key,{error,until:Date.now()+300000});
+      if (isIPad && readonly) deniedReads.set(key,{error,until:Date.now()+30000});
       throw error;
     }
     let message = 'HTTP '+result.status;
@@ -217,6 +217,7 @@ async function pollNotices(host) {
     station.history = result;
     station.historyError = '';
     station.noticesInNative = false;
+    void globalThis.DFTDeviceNotices?.received(host,result.history);
   } catch (error) {
     if (revision !== (station.noticeRevision || 0)) return;
     if (refused(error)) station.history = null;
@@ -278,7 +279,7 @@ function refreshNotices(host, scheduled) {
   station.nextNotices = Date.now() + (tab === 'notifications' ? 1000 : 5000);
   const pending = pollNotices(host).finally(()=>{
     pendingNotices.delete(host.id);
-    if (station.historyError) station.nextNotices=Date.now()+(station.noticesInNative ? 300000 : 15000);
+    if (station.historyError) station.nextNotices=Date.now()+(station.noticesInNative ? 30000 : 15000);
     render(host);
   });
   pendingNotices.set(host.id,pending);
@@ -304,6 +305,7 @@ function refreshHost(host, scheduled=false) {
 }
 function refresh(scheduled=false) {
   if (operating || !navigator.onLine || initialMachine) return Promise.resolve();
+  globalThis.DFTDeviceNotices?.sync();
   const work = hosts.map(host=>refreshNotices(host,scheduled));
   if (!directIPad) {
     DFTSync.check();
@@ -365,29 +367,31 @@ function renderMPI(){
 function renderJobs(){let rows=[],chosen=hosts.filter(h=>$('machinefilter').value==='all'||$('machinefilter').value===h.id),f=$('jobfilter').value,q=$('search').value.toLowerCase();for(let h of chosen){let s=state[h.id];for(let j of s.detail?.jobs||[]){if(f!=='all'&&j.state!==f)continue;if(q&&!JSON.stringify(j).toLowerCase().includes(q))continue;rows.push({h,j,s})}}patchMarkup($('workhint'),chosen.map(h=>state[h.id].detail?esc(h.name)+' · Dữ liệu trực tiếp':webLink(h,'Ứng dụng gốc '+h.name)).join('　·　'));let label={running:'Đang chạy',queued:'Đang chờ',held:'Tạm giữ',hold_review:'Cần kiểm tra',finished:'Kết thúc'};let btn=(h,j,a,l)=>`<button data-action="${a}" data-host="${h.id}" data-id="${esc(j.id)}" ${!state[h.id].ok||operating||state[h.id].detail?.queue_error?'disabled':''}>${l}</button>`;patchMarkup($('jobtable'),'<table><thead><tr><th>Máy / ID</th><th>Tác vụ</th><th>Trạng thái</th><th>Thời gian</th><th>Thao tác</th></tr></thead><tbody>'+rows.map(({h,j})=>`<tr><td>${esc(h.name)}: ${esc(j.id)}</td><td>${esc(j.command)}<div class="path">${esc(j.directory)}</div></td><td>${label[j.state]||esc(j.state)}${j.state==='finished'?' · '+(j.code===0?'OK':j.code===null?'—':'Lỗi '+esc(j.code)):''}</td><td>${elapsed(j.elapsed)}</td><td>${j.state==='running'?btn(h,j,'cancel','Dừng'):j.state==='queued'?btn(h,j,'hold','Tạm giữ')+btn(h,j,'up','↑')+btn(h,j,'down','↓')+btn(h,j,'swap','Hoán đổi')+btn(h,j,'cancel','Xóa'):j.state==='held'?btn(h,j,'resume','Tiếp tục')+btn(h,j,'cancel','Xóa'):j.state==='finished'?btn(h,j,'rerun','Chạy lại')+btn(h,j,'cancel','Xóa'):btn(h,j,'cancel','Xóa bản ghi')}${j.directory?btn(h,j,'copy','Copy đường dẫn'):''}</td></tr>`).join('')+(rows.length?'':'<tr><td colspan="5">Không có dữ liệu phù hợp.</td></tr>')+'</tbody></table>')}
 async function jobAction(b){let h=hosts.find(h=>h.id===b.dataset.host);if(!h||(['tasks','queue','history'].includes(tab)&&$('machinefilter').value!=='all'&&$('machinefilter').value!==h.id))return;let s=state[h.id],j=s.detail?.jobs?.find(j=>String(j.id)===b.dataset.id),a=b.dataset.action;if(!j||!s.ok||operating)return;if(a==='copy'){try{await navigator.clipboard.writeText(j.directory)}catch{await ui.alert(j.directory)}return}let body={id:j.hold_key||j.id,command:j.command,directory:j.directory,state:j.state,pid:j.pid||'',code:j.code};if(['up','down','swap'].includes(a)){let expected=s.detail.jobs.filter(j=>j.state==='queued').map(j=>j.id),i=expected.indexOf(j.id);if(i<0)return;if(a==='swap'){let other=await ui.ask('ID tác vụ muốn hoán đổi trên '+h.name,{input:true,title:'Hoán đổi hàng đợi'});let target=expected.find(id=>String(id)===other);if(target===undefined||String(target)===String(j.id))return;body={id:j.id,other:target,expected}}else{let position=i+1+(a==='up'?-1:1);if(position<1||position>expected.length)return;body={id:j.id,position,expected};a='reorder'}}if(!await ui.ask(`${b.textContent} tác vụ ${esc(h.name)}:${j.id}?`))return;operating=true;renderJobs();try{await control(h,a,body)}catch(e){if(refused(e))await ui.ask('Máy xử lý thao tác này trong ứng dụng gốc.',{info:true,host:h,title:h.name});else await ui.alert('Chưa xác nhận thao tác: '+e.message+' — kiểm tra trạng thái tác vụ trước khi thử lại.')}finally{await pendingPolls.get(h.id);operating=false;await refreshHost(h);renderJobs()}}
 function renderNotices() {
-  const groups = hosts.map(host=>{
-    const station=state[host.id], feed=station.history;
-    const title='<h3>'+esc(host.name)+'</h3>';
-    if (!feed) {
-      const message = station.historyError
-        ? (station.noticesInNative ? 'Máy chưa cấp quyền đọc thông báo.' : 'Chưa liên lạc được với nguồn thông báo.')
-        : 'Đang lấy thông báo…';
-      return `<section class="notice-group">${title}<p class="notice-state">${message} ${station.historyError ? webLink(host,'Mở '+host.name) : ''}</p></section>`;
+  const entries = [];
+  const sources = hosts.map(host => {
+    const station = state[host.id], feed = station.history;
+    const count = Number(feed?.count) || 0;
+    let label = count + ' chưa đọc';
+    if (station.historyError) label = station.noticesInNative ? 'Chưa có quyền đọc' : feed ? 'Lần nhận gần nhất' : 'Chưa nhận được dữ liệu';
+    else if (!feed) label = 'Đang lấy tin…';
+    const action = (key,text,id) => `<button data-host="${esc(host.id)}" data-push="${key}" ${id===undefined?'':`data-history="${id}"`} ${station.historyError||operating?'disabled':''}>${text}</button>`;
+    for (const item of feed?.history || []) {
+      const when = item.time || item.created || '';
+      const time = typeof when === 'number' ? (when < 1e12 ? when * 1000 : when) : Date.parse(when);
+      const caption = item.title || (item.code == null ? 'Tác vụ kết thúc' : Number(item.code) === 0 ? 'Hoàn thành' : 'Tác vụ gặp lỗi');
+      const job = item.id ?? item.job_id;
+      entries.push({time:Number.isFinite(time) ? time : -Infinity, markup:
+        `<article class="notice-card ${item.read?'':'unread'}"><div class="notice-line"><span class="notice-source">${esc(host.name)}</span><span>${esc(when)} · ${item.read?'Đã đọc':'Chưa đọc'}</span></div>
+        <b>${esc(caption)}${job==null||item.title?'':' · #'+esc(job)}</b><div>${esc(item.command || item.body || '')}</div><small>${esc(item.directory || '')}</small>
+        ${!item.read && Number.isSafeInteger(item.history_id)?action('read','Đánh dấu đã đọc',item.history_id):''}</article>`});
     }
-    const items=feed.history;
-    const unread=Number(feed.count)||0;
-    const action=(key,label,id)=>`<button data-push="${key}" data-host="${host.id}" ${id===undefined?'':`data-history="${id}"`} ${station.historyError||operating?'disabled':''}>${label}</button>`;
-    const rows=items.map(item=>`<div class="notice-card ${item.read?'':'unread'}">
-      <b>${Number(item.code)===0&&item.code!=null?'Hoàn thành':'Tác vụ kết thúc'} · #${esc(item.id)}</b>
-      <div>${esc(item.command||item.title||item.body||'')}</div><small>${esc(item.directory||'')}</small>
-      <small>${esc(item.time||item.created||'')} · ${item.read?'Đã đọc':'Chưa đọc'}</small>
-      ${!item.read&&Number.isInteger(item.history_id)?action('read','Đánh dấu đã đọc',item.history_id):''}</div>`).join('');
-    return `<section class="notice-group"><div class="notice-head">${title}<span>${unread} chưa đọc</span>
-      <div class="notice-controls">${unread?action('read','Đọc tất cả'):''}${items.length?action('clear','Xóa tất cả'):''}</div></div>
-      ${station.historyError?'<p class="notice-state">Đang hiển thị lần nhận gần nhất.</p>':''}
-      ${rows||'<p class="muted">Chưa có thông báo.</p>'}</section>`;
+    return `<div class="notice-summary"><strong>${esc(host.name)}</strong><span>${label}</span><div class="notice-controls">
+      ${count?action('read','Đọc tất cả'):''}${feed?.history?.length?action('clear','Xóa tất cả'):''}</div></div>`;
   });
-  patchMarkup($('notices'),groups.join(''));
+  entries.sort((a,b) => b.time-a.time);
+  const empty = hosts.every(h=>state[h.id].history && !state[h.id].historyError)
+    ? 'Chưa có thông báo.' : 'Thông báo sẽ xuất hiện khi Console nhận được dữ liệu từ máy.';
+  patchMarkup($('notices'),sources.join('') + (entries.map(e=>e.markup).join('') || '<p class="notice-state">'+empty+'</p>'));
 }
 function renderResources(){
 let live=hosts.filter(h=>state[h.id].ok).map(h=>state[h.id].data),sum=f=>live.length&&live.every(d=>n(f(d))!==null)?live.reduce((a,d)=>a+f(d),0):null,w=sum(d=>d.threads),cpu=w?sum(d=>n(d.cpu)===null?null:d.cpu*d.threads):null,used=sum(d=>d.ram?.used),ram=sum(d=>d.ram?.total);patchMarkup($('resources'),'<h2>Tài nguyên hệ thống</h2><p>CPU tổng hợp: '+fmt(cpu===null?null:cpu/w,'%')+' · RAM: '+fmt(used,' GiB')+' / '+fmt(ram,' GiB')+'</p>'+hosts.map(h=>{let d=state[h.id].data||{};return `<p style="margin:12px 0"><b>${esc(h.name)}</b> · CPU ${fmt(d.cpu,'%')} · RAM ${fmt(d.ram?.used,' GiB')}/${fmt(d.ram?.total,' GiB')} · Nhiệt độ ${fmt(d.cpu_temperature?.celsius,' °C')} · Ổ đĩa còn ${fmt(n(d.disk?.available_bytes)===null?null:d.disk.available_bytes/1073741824,' GiB')} · MPI ${fmt(d.mpi_ranks)} · Hoàn thành ${fmt(d.counts?.success)} · Lỗi ${fmt(d.counts?.failed)} · Mã giao diện ${esc(d.ui_version||'—')}<br>API chi tiết: ${state[h.id].detail?'OK':esc(state[h.id].detailError||state[h.id].reason||'—')} · Thông báo: ${state[h.id].history?'OK':esc(state[h.id].historyError||'—')}</p>`}).join(''))}
@@ -409,10 +413,43 @@ document.addEventListener('click', async event => {
     $('machinefilter').focus();
   }
 });
-document.addEventListener('click',async e=>{let b=e.target.closest('button');if(!b)return;if(b.dataset.scope==='all'){select('overview');return}if(b.dataset.tab)select(b.dataset.tab);if(b.dataset.action)await jobAction(b);if(b.dataset.push){let h=hosts.find(h=>h.id===b.dataset.host),x=state[h.id].history;if(!x||state[h.id].historyError||operating)return;if(!b.dataset.history&&!await ui.ask(b.textContent+' trên '+h.name+'?'))return;let through=Math.max(0,...(x.history||[]).map(i=>Number(i.history_id)||0));if(!Number.isInteger(through)){await ui.alert('Không xác định được mốc thông báo. Hãy tải lại dữ liệu trước khi thử lại.');return}operating=true;try{safelyApplyHistory(h,await control(h,'push/'+b.dataset.push,b.dataset.history?{history:true,history_id:Number(b.dataset.history)}:{history:true,through_id:through}))}catch(e){if(refused(e))await ui.ask('Mở ứng dụng của máy để quản lý thông báo.',{info:true,host:h,title:h.name});else await ui.alert(e.message)}finally{await pendingNotices.get(h.id);operating=false;await refreshNotices(h,false)}}});for(let id of ['machinefilter','jobfilter','search'])$(id).addEventListener(id==='search'?'input':'change',renderJobs);
+document.addEventListener('click',async e=>{let b=e.target.closest('button');if(!b)return;if(b.dataset.scope==='all'){select('overview');return}if(b.dataset.tab)select(b.dataset.tab);if(b.dataset.action)await jobAction(b);if(b.dataset.push){let h=hosts.find(h=>h.id===b.dataset.host),x=state[h.id].history;if(!x||state[h.id].historyError||operating)return;if(!b.dataset.history&&!await ui.ask(b.textContent+' trên '+h.name+'?'))return;let through=Math.max(0,...(x.history||[]).map(i=>Number(i.history_id)||0));if(!Number.isInteger(through)){await ui.alert('Không xác định được mốc thông báo. Hãy tải lại dữ liệu trước khi thử lại.');return}operating=true;try{safelyApplyHistory(h,await control(h,'push/'+b.dataset.push,b.dataset.history?{history:true,history_id:Number(b.dataset.history)}:{history:true,through_id:through}))}catch(e){if(refused(e))await ui.alert(h.name+' chưa cấp quyền thay đổi thông báo cho Console.');else await ui.alert(e.message)}finally{await pendingNotices.get(h.id);operating=false;await refreshNotices(h,false)}}});for(let id of ['machinefilter','jobfilter','search'])$(id).addEventListener(id==='search'?'input':'change',renderJobs);
 function setArt(off){document.body.classList.toggle('art-off',off);$('art-toggle').textContent=off?'Hiện ảnh máy chủ':'Ẩn ảnh máy chủ';$('art-toggle').setAttribute('aria-label',off?'Hiện ảnh máy chủ':'Ẩn ảnh máy chủ');$('art-toggle').title=off?'Hiện ảnh máy chủ':'Ẩn ảnh máy chủ';$('art-toggle').setAttribute('aria-pressed',String(off));store.set('ui:art-off',off);DFTSync.change('artOff',off)}
 setArt(store.get('ui:art-off')??matchMedia('(max-width:1100px)').matches);$('art-toggle').onclick=()=>setArt(!document.body.classList.contains('art-off'));
 // One navigation state for desktop rail and mobile drawer.
+// Move a measured copy in CSS pixels. Keep the same phase through dashboard
+// renders, resizes and a return from another app on iPad.
+(() => {
+  const track = document.querySelector('.slogan-track'), copy = track.firstElementChild;
+  const button = $('slogan-toggle'), reduced = matchMedia('(prefers-reduced-motion:reduce)');
+  let paused = store.get('ui:slogan-paused') === true, frame = 0, previous = 0, offset = 0, width = 0;
+  function measure() {
+    const space = track.parentElement.clientWidth;
+    for (const group of track.children) group.style.minWidth = space+'px';
+    width = copy.getBoundingClientRect().width;
+  }
+  function move(time) {
+    if (previous && width) offset = (offset + Math.min(100,time-previous)*(reduced.matches ? .018 : .048)) % width;
+    previous = time;
+    track.style.transform = 'translate3d('+(-offset)+'px,0,0)';
+    frame = requestAnimationFrame(move);
+  }
+  function resume() {
+    cancelAnimationFrame(frame);
+    previous=0;
+    measure();
+    if (!paused && !document.hidden) frame=requestAnimationFrame(move);
+    button.textContent=paused?'▶':'Ⅱ';
+    button.title=paused?'Chạy chữ':'Tạm dừng chữ chạy';
+    button.setAttribute('aria-label',button.title);
+  }
+  button.onclick=()=>{paused=!paused;store.set('ui:slogan-paused',paused);resume();};
+  addEventListener('resize',measure);
+  addEventListener('pageshow',resume);
+  document.addEventListener('visibilitychange',resume);
+  document.fonts?.ready.then(measure);
+  resume();
+})();
 const mobileNav = matchMedia('(max-width:1100px)');
 const chevron = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m14 7-5 5 5 5"/></svg>';
 let menuReturnFocus = null;

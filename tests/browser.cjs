@@ -4,15 +4,15 @@ const fs = require('node:fs');
 const path = require('node:path');
 const http = require('node:http');
 const root = path.resolve(__dirname, '..');
-const staticFiles = ['index.html','styles.css','hosts.js','app.js','telemetry.js','device-sync.js','updates.js','sw.js','manifest.webmanifest','icon.svg','lotus.svg','icon-180.png','icon-192.png','icon-512.png','banner.webp','waves.webp','pc.webp','truong.webp'];
-let release = '26.8';
+const staticFiles = ['index.html','styles.css','hosts.js','app.js','telemetry.js','device-sync.js','device-notices.js','notify-worker.js','updates.js','sw.js','manifest.webmanifest','icon.svg','lotus.svg','icon-180.png','icon-192.png','icon-512.png','banner.webp','waves.webp','pc.webp','truong.webp'];
+let release = '26.9';
 const server = http.createServer((req,res) => {
   const file = new URL(req.url,'http://local').pathname.slice(1) || 'index.html';
   if (!staticFiles.includes(file)) {res.writeHead(404);res.end();return;}
   const type = {'.html':'text/html','.css':'text/css','.js':'application/javascript','.svg':'image/svg+xml','.webp':'image/webp','.png':'image/png'};
   res.setHeader('Content-Type', type[path.extname(file)] || 'application/json');
   const contents=fs.readFileSync(path.join(root,file));
-  res.end(['index.html','sw.js'].includes(file)?contents.toString().replaceAll('26.8',release):contents);
+  res.end(['index.html','sw.js'].includes(file)?contents.toString().replaceAll('26.9',release):contents);
 });
 const snapshot = {
   cpu: 72.4, threads: 192, physical_cores: 96, cpu_model: 'AMD EPYC (test fixture)',
@@ -217,6 +217,67 @@ const snapshot = {
     } finally {if(tabletEngine!==browser)await tabletEngine.close();}
     const desktopStart=requests.length;
     const a=await device(),b=await device();
+    await a.page.emulateMedia({reducedMotion:'reduce'});
+    const slogan=a.page.locator('.slogan-copy span').first();
+    const beforeX=(await slogan.boundingBox()).x;
+    await a.page.waitForTimeout(350);
+    assert((await slogan.boundingBox()).x<beforeX-1,'Visible slogan text did not move');
+    await a.page.locator('#slogan-toggle').click();
+    const pausedX=(await slogan.boundingBox()).x;
+    await a.page.waitForTimeout(250);
+    assert.equal((await slogan.boundingBox()).x,pausedX);
+    await a.page.locator('#slogan-toggle').click();
+    await a.page.emulateMedia({reducedMotion:'no-preference'});
+    const pushDevice=await device();
+    try {
+      const {context,page}=pushDevice;
+      const linked=[];
+      const keys={};
+      for (const id of ['pc','truong']) {
+        const ecdh=require('node:crypto').createECDH('prime256v1');
+        keys[id]=ecdh.generateKeys().toString('base64url');
+      }
+      await context.route('**/api/central-push',route=>{
+        const req=route.request(),id=new URL(req.url()).hostname.split('.')[0];
+        const headers={'Access-Control-Allow-Origin':base,'Access-Control-Allow-Methods':'GET, POST, OPTIONS','Access-Control-Allow-Headers':'Content-Type'};
+        if(req.method()==='OPTIONS') return route.fulfill({status:204,headers});
+        if(req.method()==='POST') linked.push([id,req.postDataJSON().subscription.endpoint]);
+        return route.fulfill({headers,json:req.method()==='GET'?{publicKey:keys[id]}:{registered:true}});
+      });
+      await context.grantPermissions(['notifications'],{origin:base});
+      await page.evaluate(()=>{
+        PushManager.prototype.getSubscription=async()=>null;
+        PushManager.prototype.subscribe=async function(options) {
+          const value=options.applicationServerKey;
+          const key=btoa(String.fromCharCode(...value)).replaceAll('+','-').replaceAll('/','_').replaceAll('=','');
+          return {toJSON:()=>({endpoint:'https://fixture.invalid/'+key,keys:{}})};
+        };
+        select('notifications');
+      });
+      await page.locator('#enable-notices').click();
+      await page.waitForFunction(()=>document.querySelector('#device-notice-status').textContent.match(/Đã bật gửi nền/g)?.length===2);
+      assert.deepEqual(linked.sort(),Object.keys(keys).sort().map(id=>[id,'https://fixture.invalid/'+keys[id]]));
+      const scopes=await page.evaluate(async()=>(await navigator.serviceWorker.getRegistrations()).map(r=>new URL(r.scope).pathname).sort());
+      assert(scopes.includes('/notify/pc/') && scopes.includes('/notify/truong/'));
+      notices.pc.history[0].time='2026-01-01T12:00:00Z';
+      notices.truong.history[0].time='2026-01-02T12:00:00Z';
+      await page.evaluate(()=>refresh());
+      assert.deepEqual(await page.locator('.notice-card .notice-source').allTextContents(),['HP Z840','PC']);
+      const worker=context.serviceWorkers().find(w=>w.url().includes('host=truong'));
+      await page.close();
+      const delivery=await worker.evaluate(async()=>{
+        let shown;
+        self.registration.showNotification=async(title,options)=>{shown={title,tag:options.tag};};
+        let pending;
+        const event=new Event('push');
+        event.data={json:()=>({title:'Tác vụ hoàn thành',history_id:18})};
+        event.waitUntil=work=>{pending=work};
+        self.dispatchEvent(event);
+        await pending;
+        return shown;
+      });
+      assert.deepEqual(delivery,{title:'HP Z840 · Tác vụ hoàn thành',tag:'dft-truong-18'});
+    } finally {await pushDevice.context.close();}
     await a.page.evaluate(()=>{clearInterval(timer);return refresh()});
     await b.page.goto(base+'/?may=truong');
     await b.page.waitForURL('https://truong.tail9fca90.ts.net/');
@@ -475,6 +536,7 @@ const snapshot = {
     await a.page.locator('#native-test').click();
     await a.page.goBack();await a.page.locator('#work:visible').waitFor();
     assert(!((await a.page.locator('body').innerText()).includes('API cần quyền')));
+    await a.page.evaluate(()=>{clearInterval(timer);return refresh()});
     unauthorized=false;await a.page.evaluate(()=>refresh());
     assert(await a.page.locator('#jobtable [data-action="cancel"]').count()>0);
     await a.page.evaluate(()=>select('settings'));
@@ -500,16 +562,16 @@ const snapshot = {
     // The installed worker contains one complete release, with no machine APIs.
     const cached=await b.page.evaluate(async()=>{
       await navigator.serviceWorker.ready;
-      const cache=await caches.open('dft-central-v26.8');return (await cache.keys()).map(r=>r.url);
+      const cache=await caches.open('dft-central-v26.9');return (await cache.keys()).map(r=>r.url);
     });
-    assert(cached.some(url=>url.endsWith('telemetry.js?v=26.8')));
+    assert(cached.some(url=>url.endsWith('telemetry.js?v=26.9')));
     assert(!cached.some(url=>url.includes('/api/')));
-    release='26.8.1';
+    release='26.9.1';
     await b.page.evaluate(async()=>{const registration=await navigator.serviceWorker.getRegistration();await registration.update()});
-    await b.page.waitForFunction(()=>document.querySelector('.version')?.textContent.includes('26.8.1'));
+    await b.page.waitForFunction(()=>document.querySelector('.version')?.textContent.includes('26.9.1'));
     await b.context.setOffline(true);await b.page.reload();
     assert.equal(await b.page.locator('.metric-dial').count(),8);
-    assert((await b.page.locator('.version').innerText()).includes('26.8.1'));
+    assert((await b.page.locator('.version').innerText()).includes('26.9.1'));
     await b.context.setOffline(false);
     console.log('PASS: host command routing, MPI, queue controls, notifications, native UI, offline isolation; 1366x768/1920x1080/2560x1440, internal scrolling, Arial/header; real-value gauges, unknown sensors, 6 widths/all tabs, token-free requests, 2-device settings, offline retry, honest auth failure, release auto-update and offline reload.');
   } finally {await browser.close();await new Promise(resolve=>server.close(resolve))}

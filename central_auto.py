@@ -9,6 +9,7 @@ import json
 import os
 import pathlib
 import re
+import sys
 import tempfile
 import threading
 
@@ -22,7 +23,21 @@ def install(handler, source_file, origin, snapshot, ui_version):
     old_end_headers = handler.end_headers
     old_send_header = handler.send_header
     old_send = handler.send
-    routes = ('/api/central-session', '/api/central-preferences')
+    push_route = '/api/central-push'
+    routes = ('/api/central-session', '/api/central-preferences', push_route)
+    monitor = vars(sys.modules[handler.__module__])
+    deliver = monitor.get('delivery_payload')
+    if callable(deliver):
+        def delivery_payload(event, count, token, subscription):
+            payload = deliver(event, count, token, subscription)
+            if subscription.get('_dft_console') != origin:
+                return payload
+            # Standard encrypted Web Push wakes the Console's own service worker.
+            # Keep the device management token and native navigation out of it.
+            notice = payload.get('notification') or payload
+            return {'title': notice['title'], 'body': notice.get('body', ''),
+                    'history_id': event.get('history_id'), 'serial': event.get('serial')}
+        monitor['delivery_payload'] = delivery_payload
 
     def identity(self):
         if self.headers.get('Origin') != origin:
@@ -98,12 +113,39 @@ def install(handler, source_file, origin, snapshot, ui_version):
         except OSError:
             return reply(self, 503, {'error': 'Preferences storage unavailable'})
 
+    def console_push(self, write=False):
+        if self.headers.get('Origin') != origin or not auth(self):
+            return reply(self, 401, {'error': 'Monitor access required'})
+        key = monitor.get('PUSH_PUBLIC')
+        action = monitor.get('push_action')
+        if not key or not callable(action) or not callable(deliver):
+            return reply(self, 503, {'error': 'Monitor Web Push is unavailable'})
+        if not write:
+            return reply(self, 200, {'publicKey': key})
+        try:
+            length = int(self.headers.get('Content-Length', '0'))
+            if self.headers.get_content_type() != 'application/json' or not 0 < length <= 8192:
+                raise ValueError()
+            data = json.loads(self.rfile.read(length))
+            sub = data['subscription']
+            subscription = {'endpoint': sub['endpoint'], 'keys': sub['keys'], '_dft_console': origin}
+            status, result = action('/api/push/subscribe', {'subscription': subscription})
+        except (ValueError, TypeError, KeyError):
+            return reply(self, 400, {'error': 'Invalid subscription'})
+        except OSError:
+            return reply(self, 503, {'error': 'Unable to save subscription'})
+        return reply(self, status, {'registered': True} if status == 200 else {'error': result.get('error')})
+
     def get(self):
+        if self.path == push_route:
+            return console_push(self)
         if self.path in routes:
             return preferences(self)
         return old_get(self)
 
     def post(self):
+        if self.path == push_route:
+            return console_push(self, True)
         if self.path == '/api/central-preferences':
             return preferences(self, True)
         return old_post(self)
@@ -115,7 +157,7 @@ def install(handler, source_file, origin, snapshot, ui_version):
             self.central_verified = True
             self.send_response(204)
             self.send_header('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
-            self.send_header('Access-Control-Allow-Headers', 'Content-Type')
+            self.send_header('Access-Control-Allow-Headers', 'Content-Type, Authorization' if self.path == push_route else 'Content-Type')
             self.end_headers()
             return
         return old_options(self)
