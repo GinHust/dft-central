@@ -1,0 +1,1 @@
+V25.2: chỉ cần thay index.html và sw.js trên GitHub. Các ảnh, manifest, icon và backend giữ nguyên. Token không thay đổi. Web Push gốc vẫn chạy ở từng origin, trung tâm đọc/đánh dấu/xóa qua API đã nâng cấp; không đăng ký push riêng cho GitHub Pages. Nếu API chưa nâng cấp, mở web gốc. Không restart Ubuntu cho bản cập nhật frontend này.
