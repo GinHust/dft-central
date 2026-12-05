@@ -7,7 +7,7 @@ globalThis.DFTSync = (() => {
   function persist() { config.store.set(key, {pending}); }
   function status(text) { const node = document.getElementById('sync-status'); if(node && node.textContent !== text) node.textContent = text; }
   async function sync() {
-    if (!config || running || !navigator.onLine) return;
+    if (!config || config.localOnly || running || !navigator.onLine) return;
     running = true;
     try {
       const sent = {...pending};
@@ -27,11 +27,14 @@ globalThis.DFTSync = (() => {
   }
   function change(name, value) {
     if (!config || applying || !Object.hasOwn(allowed({[name]: value}), name)) return;
-    pending[name] = value; persist(); clearTimeout(timer); timer = setTimeout(sync, 300);
+    pending[name] = value;
+    persist();
+    if (!config.localOnly) {clearTimeout(timer);timer = setTimeout(sync,300);}
   }
   function start(options) {
     config = options;
     pending = allowed(config.store.get(key)?.pending);
+    if (config.localOnly) return;
     sync();
     addEventListener('online', sync);
     addEventListener('offline', () => status('Thiết bị mất mạng · Cài đặt thay đổi được giữ lại để tự đồng bộ khi kết nối.'));

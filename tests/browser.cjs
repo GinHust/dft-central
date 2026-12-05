@@ -1,18 +1,18 @@
-const {chromium} = require('playwright');
+const {chromium, webkit, devices} = require('playwright');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const http = require('node:http');
 const root = path.resolve(__dirname, '..');
 const staticFiles = ['index.html','styles.css','hosts.js','app.js','telemetry.js','device-sync.js','updates.js','sw.js','manifest.webmanifest','icon.svg','icon-180.png','icon-192.png','icon-512.png','banner.webp','waves.webp','pc.webp','truong.webp'];
-let release = '26.6';
+let release = '26.7';
 const server = http.createServer((req,res) => {
   const file = new URL(req.url,'http://local').pathname.slice(1) || 'index.html';
   if (!staticFiles.includes(file)) {res.writeHead(404);res.end();return;}
   const type = {'.html':'text/html','.css':'text/css','.js':'application/javascript','.svg':'image/svg+xml','.webp':'image/webp','.png':'image/png'};
   res.setHeader('Content-Type', type[path.extname(file)] || 'application/json');
   const contents=fs.readFileSync(path.join(root,file));
-  res.end(['index.html','sw.js'].includes(file)?contents.toString().replaceAll('26.6',release):contents);
+  res.end(['index.html','sw.js'].includes(file)?contents.toString().replaceAll('26.7',release):contents);
 });
 const snapshot = {
   cpu: 72.4, threads: 192, physical_cores: 96, cpu_model: 'AMD EPYC (test fixture)',
@@ -31,8 +31,9 @@ const snapshot = {
   let offlineHost=null;
   const dataByHost=Object.fromEntries(['pc','truong'].map(id=>[id,structuredClone(snapshot)]));
   const notices=Object.fromEntries(['pc','truong'].map(id=>[id,{count:1,history:[{id:101,history_id:1,code:0,command:id+' notification',read:false}]}]));
-  async function device(extra=false, options={}){
-    const context=await browser.newContext({viewport:{width:1440,height:900},serviceWorkers:'allow',...options});
+  async function device(extra=false, options={}, setup, engine=browser){
+    const context=await engine.newContext({viewport:{width:1440,height:900},serviceWorkers:'allow',...options});
+    if (setup) await setup(context);
     await context.route('https://*.tail9fca90.ts.net/**',async route=>{
       const request=route.request();requests.push({url:request.url(),headers:request.headers(),body:request.postDataJSON()});const host=new URL(request.url()).hostname.split('.')[0];
       if(disconnected||host===offlineHost)return route.abort('failed');
@@ -63,7 +64,7 @@ const snapshot = {
     });
     if(extra)await context.addInitScript(()=>{globalThis.DFTHosts=[{id:'pc',name:'PC',url:'https://pc.tail9fca90.ts.net'},{id:'truong',name:'HP Z840',url:'https://truong.tail9fca90.ts.net'},{id:'hpc',name:'HPC mới',url:'https://hpc.tail9fca90.ts.net'}]});
     const page=await context.newPage();page.setDefaultTimeout(10000);page.on('pageerror',e=>{errors.push(e.message);console.error(e.message)});
-    await page.goto(base);await page.waitForFunction(()=>[...document.querySelectorAll('#machines .pill')].some(el=>el.textContent.includes('Trực tuyến')) && !busy);
+    await page.goto(base);await page.waitForFunction(()=>document.querySelector('#ipad-launcher')?.hidden===false || ([...document.querySelectorAll('#machines .pill')].some(el=>el.textContent.includes('Trực tuyến')) && !busy));
     return {context,page};
   }
   async function checkOverview(page) {
@@ -107,6 +108,67 @@ const snapshot = {
     assert.deepEqual(issues,[],JSON.stringify(page.viewportSize()));
   }
   try {
+    const tabletEngine=process.env.DFT_IPAD_WEBKIT ? await webkit.launch() : browser;
+    try {
+      for (const desktopUA of [false,true]) {
+        const api=[];
+        const profile={...devices['iPad (gen 7)'],serviceWorkers:'block'};
+        if(desktopUA) profile.userAgent='Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15) AppleWebKit/605.1.15 Version/18.0 Safari/605.1.15';
+        const tablet=await device(false,profile,async context=>{
+          context.on('request',r=>{if(r.url().includes('.ts.net/api/'))api.push(r)});
+          await context.addInitScript(({desktopUA,origin})=>{
+            if(desktopUA) {
+              Object.defineProperty(navigator,'platform',{get:()=>'MacIntel'});
+              Object.defineProperty(navigator,'maxTouchPoints',{get:()=>5});
+            }
+            if(location.origin===origin) localStorage.setItem('token:truong',JSON.stringify('unused-test-marker'));
+          },{desktopUA,origin:base});
+        },tabletEngine);
+        try {
+          const {page}=tablet;
+          await page.locator('#ipad-launcher:visible').waitFor();
+          assert.equal(await page.locator('#machine-launch-links a').count(),2);
+          assert(await page.locator('#totals').isHidden());
+          await page.locator('#ipad-launcher summary').click();
+          assert.match(await page.locator('#ipad-launcher details').innerText(),/Mở dưới dạng ứng dụng/);
+          await page.locator('#user').click();
+          await page.locator('#art-toggle').click();
+          await page.evaluate(async()=>{dispatchEvent(new Event('online'));document.dispatchEvent(new Event('visibilitychange'));await refresh();await DFTSync.sync()});
+          await page.waitForTimeout(1100);
+          assert.equal(api.length,0,'Direct iPad mode contacted a machine API');
+          await page.goto(base);
+          await page.getByRole('link',{name:'Mở ứng dụng HP Z840',exact:true}).click();
+          await page.locator('#native-test').click();
+          assert.equal(page.url(),'https://truong.tail9fca90.ts.net/');
+          await page.route('**/app.js?*',r=>r.abort());
+          await page.goto(base+'/?may=pc',{waitUntil:'commit'});
+          await page.waitForURL('https://pc.tail9fca90.ts.net/');
+          await page.unroute('**/app.js?*');
+          assert.equal(api.length,0,'Native launch called the central API');
+          if (!desktopUA) {
+            unauthorized=true;
+            await page.goto(base+'/?muc=settings');
+            await page.locator('#ipad-live').check();
+            await page.waitForFunction(()=>typeof state!=='undefined' && state.truong.manageInNative && !busy);
+            const detailCount=()=>api.filter(r=>r.url().endsWith('/api/central-detail')&&r.method()==='GET').length;
+            assert.equal(detailCount(),2);
+            await page.evaluate(async()=>{await refresh();await refresh()});
+            assert.equal(detailCount(),2,'Repeated a read after access denial');
+            assert(api.every(r=>!r.headers().authorization),'iPad transmitted an old token');
+            unauthorized=false;
+            await page.evaluate(async()=>{const now=Date.now;Date.now=()=>now()+300001;await refresh()});
+            assert(await page.evaluate(()=>state.truong.ok && !!state.truong.detail));
+            await page.locator('#ipad-live').uncheck();
+            await page.waitForFunction(()=>typeof directIPad!=='undefined' && directIPad);
+            const after=api.length;
+            await page.evaluate(()=>{dispatchEvent(new Event('online'));return refresh()});
+            await page.waitForTimeout(1100);
+            assert.equal(api.length,after);
+          }
+        } finally {unauthorized=false;await tablet.context.close();}
+      }
+      console.log('PASS: iPad direct launch, desktop-style iPad UA, zero native-mode API calls, token-free optional telemetry and denied-read cooldown.');
+    } finally {if(tabletEngine!==browser)await tabletEngine.close();}
     const a=await device(),b=await device();
     await a.page.evaluate(()=>{clearInterval(timer);return refresh()});
     await b.page.goto(base+'/?may=truong');
@@ -390,16 +452,16 @@ const snapshot = {
     // The installed worker contains one complete release, with no machine APIs.
     const cached=await b.page.evaluate(async()=>{
       await navigator.serviceWorker.ready;
-      const cache=await caches.open('dft-central-v26.6');return (await cache.keys()).map(r=>r.url);
+      const cache=await caches.open('dft-central-v26.7');return (await cache.keys()).map(r=>r.url);
     });
-    assert(cached.some(url=>url.endsWith('telemetry.js?v=26.6')));
+    assert(cached.some(url=>url.endsWith('telemetry.js?v=26.7')));
     assert(!cached.some(url=>url.includes('/api/')));
-    release='26.6.1';
+    release='26.7.1';
     await b.page.evaluate(async()=>{const registration=await navigator.serviceWorker.getRegistration();await registration.update()});
-    await b.page.waitForFunction(()=>document.querySelector('.version')?.textContent.includes('26.6.1'));
+    await b.page.waitForFunction(()=>document.querySelector('.version')?.textContent.includes('26.7.1'));
     await b.context.setOffline(true);await b.page.reload();
     assert.equal(await b.page.locator('.metric-dial').count(),8);
-    assert((await b.page.locator('.version').innerText()).includes('26.6.1'));
+    assert((await b.page.locator('.version').innerText()).includes('26.7.1'));
     await b.context.setOffline(false);
     console.log('PASS: host command routing, MPI, queue controls, notifications, native UI, offline isolation; 1366x768/1920x1080/2560x1440, internal scrolling, Arial/header; real-value gauges, unknown sensors, 6 widths/all tabs, token-free requests, 2-device settings, offline retry, honest auth failure, release auto-update and offline reload.');
   } finally {await browser.close();await new Promise(resolve=>server.close(resolve))}

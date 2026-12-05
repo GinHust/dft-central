@@ -1,6 +1,9 @@
 
 const paths={hourglass:'M5 3h14M5 21h14M7 3v3c0 3 3 4 5 6-2 2-5 3-5 6v3m10 0v-3c0-3-3-4-5-6 2-2 5-3 5-6V3',home:'M3 10l9-7 9 7v11h-7v-7h-4v7H3z',layers:'M12 3 2 8l10 5 10-5-10-5z M2 12l10 5 10-5 M2 16l10 5 10-5',queue:'M4 4h16v5H4z M4 15h16v5H4z M8 6h1 M8 17h1',chart:'M4 20V12h3v8z M10 20V8h3v12z M16 20V3h3v17z',bell:'M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9 M10 21h4',settings:'M12 2l2 3 4 0 1 4 3 3-3 3-1 4h-4l-2 3-2-3H6l-1-4-3-3 3-3 1-4h4z M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6',grid:'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',server:'M3 3h18v7H3z M3 14h18v7H3z M6 6h1 M6 17h1 M11 6h7 M11 17h7',cpu:'M6 6h12v12H6z M9 2v4 M15 2v4 M9 18v4 M15 18v4 M2 9h4 M2 15h4 M18 9h4 M18 15h4 M9 9h6v6H9z',activity:'M2 12h5l3-9 4 18 3-9h5',play:'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20 M10 7l7 5-7 5z',folder:'M3 5h7l2 3h9v12H3z',refresh:'M20 7V2 M20 7h-5 M20 7a9 9 0 1 0 1 10',user:'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18 M12 7a3 3 0 1 0 0 6 3 3 0 0 0 0-6 M6 19v-2l3-2h6l3 2v2',bolt:'M13 2 4 14h7l-1 8 10-12h-8z',external:'M13 3h8v8 M21 3l-9 9 M10 3H3v18h18v-7',clock:'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20 M12 6v6l4 2'};const icon=k=>`<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="${paths[k]||paths.grid}"/></svg>`;
-const hosts=DFTHosts.filter((h,index,list)=>{try{const url=new URL(h.url);return /^[a-z0-9_-]+$/.test(h.id)&&typeof h.name==='string'&&url.protocol==='https:'&&!url.username&&!url.password&&url.pathname==='/'&&!url.search&&!url.hash&&list.findIndex(item=>item.id===h.id)===index}catch{return false}}).map(h=>({...h,url:new URL(h.url).origin}));const $=id=>document.getElementById(id);const store={get:k=>{try{return JSON.parse(localStorage.getItem(k))}catch{return null}},set:(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch{}}};const n=x=>typeof x==='number'&&Number.isFinite(x)?x:null;const fmt=(x,s='')=>n(x)===null?'—':Math.round(x*10)/10+s;const esc=v=>String(v??'').replace(/[&<>"']/g,x=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[x]));let state=Object.fromEntries(hosts.map(h=>[h.id,{data:store.get('snapshot:'+h.id),ok:false,detail:null,history:null,reason:'Chưa kết nối',series:[]} ]));let tab='overview',busy=false,operating=false,timer;const menus=[['overview','home','Tổng quan'],['tasks','layers','Quản lý tác vụ'],['queue','queue','Hàng đợi (TSP)'],['history','chart','Lịch sử tính toán'],['mpi','cpu','Tiến trình MPI'],['notifications','bell','Thông báo'],['settings','settings','Cài đặt']];$('nav').innerHTML=menus.map(([id,k,t])=>`<button data-tab="${id}" title="${t}" aria-label="${t}">${icon(k)}<span class="nav-label">${t}</span></button>`).join('');$('bell').innerHTML=icon('bell')+'<span id="badge" hidden></span>';$('user').innerHTML=icon('settings');
+const $=id=>document.getElementById(id);const store={get:k=>{try{return JSON.parse(localStorage.getItem(k))}catch{return null}},set:(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch{}}};const n=x=>typeof x==='number'&&Number.isFinite(x)?x:null;const fmt=(x,s='')=>n(x)===null?'—':Math.round(x*10)/10+s;const esc=v=>String(v??'').replace(/[&<>"']/g,x=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[x]));let state=Object.fromEntries(hosts.map(h=>[h.id,{data:store.get('snapshot:'+h.id),ok:false,detail:null,history:null,reason:'Chưa kết nối',series:[]} ]));let tab='overview',busy=false,operating=false,timer;const menus=[['overview','home','Tổng quan'],['tasks','layers','Quản lý tác vụ'],['queue','queue','Hàng đợi (TSP)'],['history','chart','Lịch sử tính toán'],['mpi','cpu','Tiến trình MPI'],['notifications','bell','Thông báo'],['settings','settings','Cài đặt']];$('nav').innerHTML=menus.map(([id,k,t])=>`<button data-tab="${id}" title="${t}" aria-label="${t}">${icon(k)}<span class="nav-label">${t}</span></button>`).join('');$('bell').innerHTML=icon('bell')+'<span id="badge" hidden></span>';$('user').innerHTML=icon('settings');
+const isIPad = /iPad/i.test(navigator.userAgent) || (/Mac/i.test(navigator.platform) && navigator.maxTouchPoints > 1);
+const ipadLiveKey = 'ui:ipad-live';
+const directIPad = isIPad && store.get(ipadLiveKey) !== true;
 $('scope-tabs').innerHTML='<button data-scope="all" class="scope-tab active">'+icon('grid')+'<span>Tổng quan</span></button>'+hosts.map(h=>'<a class="scope-tab" data-scope="'+h.id+'" href="'+esc(h.url)+'/" aria-label="Mở ứng dụng '+esc(h.name)+'" rel="noreferrer"><span class="host-dot" data-dot="'+h.id+'"></span><span>'+esc(h.name)+'</span>'+icon('external')+'</a>').join('');
 for(const id of ['machinefilter','notice-host'])$(id).innerHTML='<option value="all">Tất cả máy</option>'+hosts.map(h=>'<option value="'+esc(h.id)+'">'+esc(h.name)+'</option>').join('');
 const ui={ask(message,{input=false,info=false,host=null,title='Xác nhận thao tác'}={}){return new Promise(resolve=>{const dialog=$('action-dialog');$('dialog-title').textContent=title;$('dialog-message').textContent=message;$('dialog-native').innerHTML=host?webLink(host,'Mở ứng dụng '+host.name):'';$('dialog-label').hidden=!input;$('dialog-input').value='';$('dialog-cancel').hidden=info;$('dialog-confirm').textContent=info?'Đã hiểu':'Xác nhận';dialog.returnValue='cancel';dialog.addEventListener('close',()=>resolve(dialog.returnValue==='confirm'?(input?$('dialog-input').value.trim():true):false),{once:true});dialog.showModal();(input?$('dialog-input'):info?$('dialog-confirm'):$('dialog-cancel')).focus()})},alert(message){return this.ask(message,{info:true,title:'Thông tin'})}};
@@ -89,7 +92,38 @@ function machine(host) {
     ${data ? `<div class="job-tile">${jobRow(host,'running',snapshot.activity,counts.running)}${jobRow(host,'queued',snapshot.nextQueued,counts.queued)}</div>
     ${DFTTelemetry.render(data,cached)}` : ''}</article>`;
 }
-async function request(h,path,body){const token=path==='/api/central-preferences'?null:store.get('token:'+h.id);const ctl=new AbortController(),t=setTimeout(()=>ctl.abort(),8000);try{let r=await fetch(h.url+path,{method:body?'POST':'GET',credentials:'omit',headers:{...(token?{Authorization:'Bearer '+token}:{}),...(body?{'Content-Type':'application/json'}:{})},body:body?JSON.stringify(body):undefined,cache:'no-store',signal:ctl.signal});if(!r.ok){if(r.status===401 || r.status===403){const error=new Error('Máy chủ sử dụng ứng dụng gốc cho thao tác này');error.status=r.status;throw error}let msg='HTTP '+r.status;try{msg=(await r.json()).error||msg}catch{}throw Error(msg)}return await r.json()}finally{clearTimeout(t)}}async function control(h,action,body){return request(h,'/api/central-control',{action,body})}function refused(error) { return error.status === 401 || error.status === 403; }
+// Only cache explicit access denials for reads. Each endpoint has its own permissions.
+const deniedReads = new Map();
+async function request(host,path,body) {
+  if (directIPad) throw Error('Mở ứng dụng máy chủ');
+  const readonly = !body || (path === '/api/central-control' && body.action === 'push/status');
+  const key = host.id + path;
+  const denied = isIPad && readonly && deniedReads.get(key);
+  if (denied && Date.now() < denied.until) throw denied.error;
+  const token = isIPad || path === '/api/central-preferences' ? null : store.get('token:'+host.id);
+  const controller = new AbortController();
+  const timeout = setTimeout(()=>controller.abort(),8000);
+  try {
+    const result = await fetch(host.url+path,{
+      method:body?'POST':'GET', credentials:'omit',
+      headers:{...(token?{Authorization:'Bearer '+token}:{}),...(body?{'Content-Type':'application/json'}:{})},
+      body:body?JSON.stringify(body):undefined, cache:'no-store',signal:controller.signal
+    });
+    if (result.ok) {
+      if (readonly) deniedReads.delete(key);
+      return await result.json();
+    }
+    if (refused(result)) {
+      const error = Object.assign(Error('Thao tác này nằm trong ứng dụng của máy'),{status:result.status});
+      if (isIPad && readonly) deniedReads.set(key,{error,until:Date.now()+300000});
+      throw error;
+    }
+    let message = 'HTTP '+result.status;
+    try {message = (await result.json()).error || message} catch {}
+    throw Error(message);
+  } finally {clearTimeout(timeout)}
+}
+async function control(h,action,body){return request(h,'/api/central-control',{action,body})}function refused(error) { return error.status === 401 || error.status === 403; }
 function rememberReadings(station, sample, retainPrevious) {
   station.partialReadings = false;
   if (n(sample.cpu)!==null) station.series = [...station.series.slice(-29),sample.cpu];
@@ -207,6 +241,7 @@ function renderMachines(changedHost) {
 $('prev-machines').onclick = () => { if (machinePage > 0) { machinePage--; renderMachines(); } };
 $('next-machines').onclick = () => { if ((machinePage + 1) * machinesPerPage < hosts.length) { machinePage++; renderMachines(); } };
 function render(changedHost){
+ if (directIPad) return;
  if (tab==='overview') {patchMarkup($('totals'),totals());renderMachines(changedHost);}
  const live=hosts.filter(h=>state[h.id].ok),latest=Math.max(0,...hosts.map(h=>state[h.id].receivedAt||0));
  const denied = hosts.some(h=>state[h.id].manageInNative);
@@ -247,30 +282,35 @@ function refreshHost(host, scheduled=false) {
   return pending.then(()=>refreshNotices(host,scheduled));
 }
 function refresh(scheduled=false) {
-  if (operating || !navigator.onLine) return Promise.resolve();
+  if (directIPad || operating || !navigator.onLine) return Promise.resolve();
   DFTSync.check();
   return Promise.allSettled(hosts.map(host=>refreshHost(host,scheduled)));
 }
 function schedule() {
   clearInterval(timer);
-  if (!document.hidden && navigator.onLine) timer = setInterval(()=>refresh(true),1000);
+  if (!directIPad && !document.hidden && navigator.onLine) timer = setInterval(()=>refresh(true),1000);
 }
 function resumeUpdates() {
+  if (directIPad) return;
   schedule();
   if (!document.hidden && navigator.onLine) refresh();
   else render();
 }
 function select(section) {
   setMenu(false);
+  if (directIPad && section !== 'settings') section = 'overview';
   const menu = menus.find(([id]) => id === section) || menus[0];
   tab = menu[0];
   if (tab === 'overview') {
     $('machinefilter').value = 'all';
     $('search').value = '';
   }
+  const launcher = directIPad && tab === 'overview';
   const work = ['tasks','queue','history'].includes(tab);
+  $('ipad-launcher').hidden = !launcher;
+  $('scope-tabs').hidden = launcher;
   for (const id of ['overview','work','notifications','settings','mpi']) {
-    $(id).hidden = id !== (work ? 'work' : tab);
+    $(id).hidden = launcher || id !== (work ? 'work' : tab);
   }
   for (const button of $('nav').querySelectorAll('button')) {
     const current = button.dataset.tab === tab;
@@ -279,7 +319,7 @@ function select(section) {
     else button.removeAttribute('aria-current');
   }
   updateNavIndicator();
-  $('heading').innerHTML = icon(menu[1]) + esc(menu[2]);
+  $('heading').innerHTML = launcher ? icon('server') + 'Máy chủ' : icon(menu[1]) + esc(menu[2]);
   if (work) $('jobfilter').value = tab === 'queue' ? 'queued' : tab === 'history' ? 'finished' : 'all';
   const url = new URL(location.href);
   url.searchParams.delete('may');
@@ -374,7 +414,7 @@ $('rail-toggle').onclick = () => mobileNav.matches ? setMenu(false) : setRail(!d
 setRail(store.get('ui:rail-collapsed') ?? false);
 
 globalThis.DFTCanReload = () => !operating && !$('action-dialog').open && ![...document.querySelectorAll('input,textarea')].some(el=>el.value && document.activeElement === el);
-function startPreferences(){if(hosts.length)DFTSync.start({store,request,host:hosts.find(h=>h.id==='pc')||hosts[0],apply:p=>{
+function startPreferences(){if(hosts.length)DFTSync.start({store,request,localOnly:directIPad,host:hosts.find(h=>h.id==='pc')||hosts[0],apply:p=>{
   if(typeof p.artOff==='boolean' && p.artOff!==document.body.classList.contains('art-off'))setArt(p.artOff);
   if(typeof p.railCollapsed==='boolean' && p.railCollapsed!==document.body.classList.contains('rail-collapsed'))setRail(p.railCollapsed);
 }});}
@@ -382,7 +422,7 @@ addEventListener('online',resumeUpdates);addEventListener('offline',resumeUpdate
 function restoreView() {
   const params = new URL(location.href).searchParams;
   const saved = history.state?.dftView;
-  const host = hosts.find(h => h.id === (params.get('may') || (!params.has('muc') && saved?.scope)));
+  const host = machineFromLink();
   if (host) {
     location.replace(host.url + '/');
     return false;
@@ -417,5 +457,37 @@ for (const button of document.querySelectorAll('[data-install-console]')) {
     catch {return showInstallHelp();}
   };
 }
+function setupIPad() {
+  $('ipad-settings').hidden = false;
+  const toggle = $('ipad-live');
+  toggle.checked = !directIPad;
+  toggle.onchange = () => {
+    const live = toggle.checked;
+    if (operating) {toggle.checked = !directIPad;return;}
+    store.set(ipadLiveKey,live);
+    if (store.get(ipadLiveKey) !== live) {
+      toggle.checked = !directIPad;
+      ui.alert('Safari chưa lưu được lựa chọn cho thiết bị này.');
+      return;
+    }
+    location.reload();
+  };
+  if (!directIPad) return;
+  for (const button of $('nav').querySelectorAll('button')) {
+    button.hidden = !['overview','settings'].includes(button.dataset.tab);
+  }
+  const home = $('nav').querySelector('[data-tab="overview"]');
+  home.querySelector('.nav-label').textContent = home.title = 'Máy chủ';
+  home.setAttribute('aria-label','Máy chủ');
+  $('updated').hidden = $('bell').hidden = $('resources').hidden = true;
+  $('connection-status').textContent = 'Mở trực tiếp';
+  $('connection-status').classList.add('direct-status');
+  $('sync-status').textContent = 'Cài đặt hiển thị được lưu trên iPad này.';
+  $('machine-launch-links').innerHTML = hosts.map(host =>
+    `<a class="machine-launch" href="${esc(host.url)}/" rel="noreferrer" aria-label="Mở ứng dụng ${esc(host.name)}">
+      <span class="launch-mark host-symbol">${icon('server')}${host.image ? `<img class="tower" src="${esc(host.image)}" alt="">` : ''}</span><strong>${esc(host.name)}</strong>${icon('external')}</a>`
+  ).join('');
+}
 updateInstallButtons();
-if (restoreView()) {startPreferences();resumeUpdates();}
+if (isIPad) setupIPad();
+if (!initialMachine && restoreView()) {startPreferences();resumeUpdates();}
