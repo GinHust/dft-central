@@ -497,3 +497,8 @@ aside {
   .current { min-height: 32px; }
   .quick-grid button { line-height: 1.15; }
 }
+
+#host-handoff { align-self: stretch; }
+#host-handoff p { margin: 10px 0 16px; color: var(--secondary); }
+main:has(#overview[hidden]) .overview-install { display: none; }
+#dialog-native:not(:empty) { margin-block: 12px; }

@@ -3,8 +3,7 @@ globalThis.DFTSync = (() => {
   const key = 'ui:shared-preferences';
   let config, pending = {}, running = false, applying = false, timer;
   const allowed = value => Object.fromEntries(Object.entries(value || {}).filter(([k,v]) =>
-    (['artOff','railCollapsed'].includes(k) && typeof v === 'boolean') ||
-    (k === 'interval' && [0,5,10,30].includes(v))));
+    ['artOff','railCollapsed'].includes(k) && typeof v === 'boolean'));
   function persist() { config.store.set(key, {pending}); }
   function status(text) { const node = document.getElementById('sync-status'); if(node) node.textContent = text; }
   async function sync() {
@@ -21,7 +20,7 @@ globalThis.DFTSync = (() => {
       try {config.apply(preferences)} finally {applying = false}
       status(Object.keys(pending).length ? 'Đang đồng bộ thay đổi…' : 'Cài đặt đã đồng bộ · ' + new Date().toLocaleTimeString('vi-VN'));
     } catch(error) {
-      status('Cài đặt đang lưu tại thiết bị · ' + error.message + (Object.keys(pending).length ? ' · Sẽ tự gửi lại khi kết nối.' : ''));
+      status(Object.keys(pending).length ? 'Cài đặt lưu trên thiết bị. Console sẽ tự đồng bộ khi máy PC sẵn sàng.' : 'Cài đặt hiển thị đang lưu trên thiết bị.');
     } finally {running = false}
   }
   function change(name, value) {

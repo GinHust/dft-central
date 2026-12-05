@@ -1,8 +1,10 @@
-DFT Console v26.3
+DFT Console v26.4
 
-Nút **Mở web PC** và **Mở web HP Z840** dẫn đến web gốc của từng máy trong tab hiện tại. Dùng nút Quay lại của trình duyệt để về đúng màn hình Console. Nhấn tên máy để xem chi tiết hoặc chọn **Tác vụ** để mở danh sách của máy đó. Khi một máy chưa có số liệu, **Kiểm tra lại** truy vấn riêng API của máy.
+**Mở ứng dụng** trên thẻ máy đưa người dùng vào màn hình quản lý của DFT Console. Hai liên kết trong phạm vi ứng dụng là [PC](https://ginhust.github.io/dft-central/?may=pc) và [HP Z840](https://ginhust.github.io/dft-central/?may=truong). Trang nhớ máy và chức năng khi tải lại hoặc quay lại từ ứng dụng gốc.
 
-Mục **Giao diện gốc** cũng cung cấp đường dẫn trực tiếp. HP Z840 đang trả chính sách chặn iframe nên cấu hình của máy trong `hosts.js` dùng `webMode: 'direct'`. Nếu máy đã cho phép nhúng từ origin của Console, có thể kiểm tra bằng **Thử nhúng lại** rồi bỏ thuộc tính này để mở khung mặc định. Quyền đọc API được kiểm tra độc lập với việc mở web gốc.
+Console lấy dữ liệu tự động mỗi 5 giây khi đang mở, cập nhật khi trở lại màn hình hoặc có mạng, và chỉ chạy một lần lấy dữ liệu tại một thời điểm trên mỗi máy. Cấu hình “Thủ công” ở các phiên bản cũ không dừng lịch mới.
+
+Khi một API quản lý từ chối thiết bị, Console cung cấp liên kết **Mở ứng dụng gốc** của đúng máy. HP Z840 có manifest standalone riêng và chặn iframe. Nếu muốn mở với cửa sổ độc lập, cài DFT Console qua **Cài ứng dụng** và mở từ biểu tượng. Muốn dùng giao diện gốc của HP Z840 theo cách tương tự thì cài từ chính địa chỉ HP Z840 trên thiết bị đó. Quyết định mở liên kết ngoài phạm vi ứng dụng do hệ điều hành và trình duyệt quản lý.
 
 Trung tâm điều khiển đa máy chủ:
 
@@ -24,7 +26,7 @@ Triển khai giao diện:
 2. Sau lần tải bản này đầu tiên, các thiết bị đang mở web kiểm tra bản mới mỗi 60 giây và khi quay lại ứng dụng/có mạng. Service worker chỉ kích hoạt khi tải đủ bộ giao diện; tự tải lại sau khi thao tác API đang chạy hoàn tất. Thiết bị offline tiếp tục dùng bản đã lưu, cập nhật lại khi có mạng. Không có cơ chế tự đẩy thay đổi mã nguồn chưa triển khai từ máy tính này lên GitHub.
 3. Khi phát hành bản sau, đổi VERSION trong `sw.js`, phiên bản query của các file trong `index.html` và nhãn phiên bản. Không đặt token hoặc tệp cấu hình máy chủ trong GitHub Pages.
 
-Kết nối không nhập token và đồng bộ cài đặt cần nâng cấp API hiện có:
+Tùy chọn cho quản trị viên máy chủ muốn bật quản lý tập trung qua danh tính Tailscale:
 
 GitHub Pages là hosting tĩnh, không thể tự xác thực thay API hiện tại hoặc lưu cài đặt giữa thiết bị. Không cần thêm dịch vụ trung gian; phần mở rộng dưới đây chạy bên trong `monitor.py` hiện có. Bản code trong thư mục này chưa được cài lên PC/TRUONG và chưa được kiểm chứng với `monitor.py` thực của bạn.
 
@@ -39,7 +41,7 @@ GitHub Pages là hosting tĩnh, không thể tự xác thực thay API hiện t�
 
 3. Monitor phải chỉ lắng nghe `127.0.0.1` hoặc `::1`, được proxy bằng Tailscale Serve hiện có; không mở trực tiếp cổng monitor ra LAN. Phần mở rộng từ chối xác thực bằng identity header nếu listener không phải loopback. Thiết bị truy cập cần bật Tailscale và đăng nhập tài khoản có trong allowlist. Thiết bị gắn tag không có user identity; Funnel cũng không có identity này. Xem [Tailscale Serve: identity headers](https://tailscale.com/docs/features/tailscale-serve#identity-headers).
 4. Khởi động lại dịch vụ monitor hiện có sau khi kiểm tra cấu hình. Chưa có mã nguồn/dịch vụ thực nên không thể cung cấp chính xác cổng hoặc lệnh restart.
-5. Máy PC là nơi lưu cài đặt chung tại `.central-preferences/`, tách theo người dùng Tailscale và origin. Các thiết bị đồng bộ hiển thị ảnh, thu gọn sidebar và chu kỳ cập nhật mỗi 10 giây; chỉ gửi những trường đã thay đổi. Nếu cùng sửa một trường, lần ghi được máy chủ nhận sau cùng thắng. Nếu PC không truy cập được, thay đổi được giữ tại thiết bị để tự gửi lại; dữ liệu TRUONG vẫn được lấy độc lập. Thông báo/tác vụ tiếp tục sử dụng API của từng máy, không đồng bộ token qua cloud.
+5. Máy PC là nơi lưu cài đặt chung tại `.central-preferences/`, tách theo người dùng Tailscale và origin. Các thiết bị đồng bộ hiển thị ảnh và thu gọn sidebar mỗi 10 giây; chỉ gửi những trường đã thay đổi. Nếu cùng sửa một trường, lần ghi được máy chủ nhận sau cùng thắng. Nếu PC không truy cập được, thay đổi được giữ tại thiết bị để tự gửi lại; dữ liệu TRUONG vẫn được lấy độc lập. Thông báo/tác vụ tiếp tục sử dụng API của từng máy, không đồng bộ token qua cloud.
 
 Nhúng giao diện gốc và Web Push:
 

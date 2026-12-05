@@ -4,15 +4,15 @@ const fs = require('node:fs');
 const path = require('node:path');
 const http = require('node:http');
 const root = path.resolve(__dirname, '..');
-const staticFiles = ['index.html','styles.css','hosts.js','app.js','telemetry.js','device-sync.js','updates.js','sw.js','manifest.webmanifest','icon.svg','banner.webp','waves.webp','pc.webp','truong.webp'];
-let release = '26.3';
+const staticFiles = ['index.html','styles.css','hosts.js','app.js','telemetry.js','device-sync.js','updates.js','sw.js','manifest.webmanifest','icon.svg','icon-180.png','icon-192.png','icon-512.png','banner.webp','waves.webp','pc.webp','truong.webp'];
+let release = '26.4';
 const server = http.createServer((req,res) => {
   const file = new URL(req.url,'http://local').pathname.slice(1) || 'index.html';
   if (!staticFiles.includes(file)) {res.writeHead(404);res.end();return;}
-  const type = {'.html':'text/html','.css':'text/css','.js':'application/javascript','.svg':'image/svg+xml','.webp':'image/webp'};
+  const type = {'.html':'text/html','.css':'text/css','.js':'application/javascript','.svg':'image/svg+xml','.webp':'image/webp','.png':'image/png'};
   res.setHeader('Content-Type', type[path.extname(file)] || 'application/json');
   const contents=fs.readFileSync(path.join(root,file));
-  res.end(['index.html','sw.js'].includes(file)?contents.toString().replaceAll('26.3',release):contents);
+  res.end(['index.html','sw.js'].includes(file)?contents.toString().replaceAll('26.4',release):contents);
 });
 const snapshot = {
   cpu: 72.4, threads: 192, physical_cores: 96, cpu_model: 'AMD EPYC (test fixture)',
@@ -38,7 +38,7 @@ const snapshot = {
       if(disconnected||host===offlineHost)return route.abort('failed');
       const headers={'Access-Control-Allow-Origin':base,'Access-Control-Allow-Headers':'Content-Type','Access-Control-Allow-Methods':'GET, POST, OPTIONS','Content-Type':'application/json','Cache-Control':'no-store'};
       if(request.method()==='OPTIONS')return route.fulfill({status:204,headers});
-      if(unauthorized)return route.fulfill({status:401,headers,body:JSON.stringify({error:'Unauthorized'})});
+      if(unauthorized && new URL(request.url()).pathname.startsWith('/api/'))return route.fulfill({status:401,headers,body:JSON.stringify({error:'Unauthorized'})});
       if(new URL(request.url()).pathname==='/')return route.fulfill({status:200,headers:{...headers,'Content-Type':'text/html; charset=utf-8'},body:`<html lang="vi"><style>body{font-family:Arial}</style><button id="native-test" onclick="this.textContent='Đã chạy trên máy chủ'">Chức năng gốc ${host}</button></html>`});
       let data;
       if(request.url().endsWith('/api/central-preferences')){
@@ -106,13 +106,37 @@ const snapshot = {
   try {
     const a=await device(),b=await device();
     await a.page.evaluate(()=>{clearInterval(timer);return refresh()});
+    await b.page.goto(base+'/?may=truong');
+    await b.page.locator('#work:visible').waitFor();
+    assert.equal(await b.page.locator('#machinefilter').inputValue(),'truong');
+    await b.page.locator('[data-scope="all"]').click();
+    // Hold one machine's response open and advance two refreshes of the healthy peer.
+    let releasePC,enteredPC;
+    const waiting=new Promise(resolve=>{releasePC=resolve});
+    const entered=new Promise(resolve=>{enteredPC=resolve});
+    let pcAttempts=0;
+    const slowRoute='https://pc.tail9fca90.ts.net/api/central-detail';
+    await a.context.route(slowRoute,async route=>{pcAttempts++;enteredPC();await waiting;await route.fallback()});
+    try {
+      await a.page.evaluate(()=>{window.slowRefresh=refresh()});
+      await entered;
+      await a.page.waitForFunction(()=>!pendingPolls.has('truong'));
+      const hpResponse=a.page.waitForResponse(r=>r.url()==='https://truong.tail9fca90.ts.net/api/central-detail');
+      await a.page.evaluate(()=>{void refresh()});
+      await hpResponse;
+      assert.equal(pcAttempts,1);
+    } finally {releasePC();await a.page.evaluate(()=>window.slowRefresh);await a.context.unroute(slowRoute);}
     for(const [id,name] of [['pc','PC'],['truong','HP Z840']]){
       const card=a.page.locator('#machines .machine').filter({has:a.page.getByRole('heading',{name:new RegExp(name)})});
-      await card.getByRole('link',{name:'Mở web gốc '+name}).click();
-      assert.equal(a.page.url(),'https://'+id+'.tail9fca90.ts.net/');
-      await a.page.locator('#native-test').click();
+      await card.locator('[data-app-host]').click();
+      assert.equal(new URL(a.page.url()).origin,base);
+      assert.equal(new URL(a.page.url()).searchParams.get('may'),id);
+      assert.equal(await a.page.locator('#machinefilter').inputValue(),id);
+      await a.page.reload();
+      await a.page.locator('#work:visible').waitFor();
+      assert.equal(await a.page.locator('#machinefilter').inputValue(),id);
       await a.page.goBack();
-      await a.page.locator('#machines').waitFor();
+      await a.page.locator('#overview:visible').waitFor();
       await a.page.getByRole('button',{name:'Xem chi tiết '+name}).click();
       assert.match(await a.page.locator('#heading').innerText(),new RegExp(name));
       assert.equal(await a.page.locator('#host-web-action a').getAttribute('href'),'https://'+id+'.tail9fca90.ts.net/');
@@ -195,12 +219,11 @@ const snapshot = {
       await checkOverview(screen.page);
       if(scale===1 || scale===1.375) await screen.page.screenshot({path:path.join(root,'.preview','reference-'+scale+'.png')});
       if(scale===1) {
-        const requestsBefore=requests.length;
-        const retry=screen.page.waitForRequest(r=>r.url().endsWith('/api/central-summary'));
-        await screen.page.locator('#machines [data-connection="pc"]').click();
-        assert.equal(new URL((await retry).url()).hostname,'pc.tail9fca90.ts.net');
+        assert.equal(await screen.page.locator('[data-connection],#connections,#interval,#refresh').count(),0);
+        const retry=screen.page.waitForRequest(r=>r.url()==='https://pc.tail9fca90.ts.net/api/central-summary');
+        await screen.page.evaluate(()=>{localStorage.setItem('ui:interval','0');schedule()});
+        await retry;
         await screen.page.waitForFunction(()=>!busy);
-        assert(requests.slice(requestsBefore).some(r=>r.url.endsWith('/api/central-detail')));
         assert(await screen.page.locator('#overview').isVisible());
         await screen.page.getByRole('button',{name:'Xem chi tiết HP Z840'}).click();
         await screen.page.locator('#host-summary .instrument-grid').screenshot({path:path.join(root,'.preview','dong-ho-hp-z840.png')});
@@ -283,23 +306,53 @@ const snapshot = {
     await future.page.locator('[data-scope="hpc"]').click();assert.equal(await future.page.locator('#machinefilter').inputValue(),'hpc');assert.equal(await future.page.locator('#jobtable [data-host="pc"]').count(),0);await future.context.close();
     unauthorized=true;
     await a.page.evaluate(()=>{select('settings');return refresh()});
-    assert((await a.page.locator('#connections').innerText()).includes('API cần bật kết nối Tailscale tự động'));
+    await a.page.evaluate(()=>setScope('truong','queue'));
+    await a.page.locator('#host-handoff:visible').waitFor();
+    assert(await a.page.locator('#work').isHidden());
+    await a.page.locator('#host-handoff [data-install-host]').click();
+    assert((await a.page.locator('#dialog-message').innerText()).includes('truong.tail9fca90.ts.net'));
+    await a.page.locator('#dialog-confirm').click();
+    await a.page.locator('#host-handoff a').click();
+    assert.equal(a.page.url(),'https://truong.tail9fca90.ts.net/');
+    await a.page.locator('#native-test').click();
+    await a.page.goBack();await a.page.locator('#host-handoff:visible').waitFor();
+    assert(!((await a.page.locator('body').innerText()).includes('API cần quyền')));
+    unauthorized=false;await a.page.evaluate(()=>refresh());
+    await a.page.locator('#work:visible').waitFor();
+    assert(await a.page.locator('#host-handoff').isHidden());
+    await a.page.evaluate(()=>select('settings'));
+    await a.page.evaluate(()=>{installPrompt=null});
+    await a.page.locator('#settings [data-install-console]').click();
+    await a.page.waitForFunction(()=>document.querySelector('#action-dialog').open);
+    await a.page.locator('#dialog-confirm').click();
+    await a.page.evaluate(()=>{
+      const event=new Event('beforeinstallprompt',{cancelable:true});
+      event.prompt=async()=>{window.installInvoked=true};
+      event.userChoice=Promise.resolve({outcome:'accepted'});
+      dispatchEvent(event);
+    });
+    await a.page.locator('#settings [data-install-console]').click();
+    assert(await a.page.evaluate(()=>window.installInvoked));
+    const manifest=await a.page.evaluate(async()=> (await fetch(document.querySelector('link[rel=manifest]').href)).json());
+    assert.equal(manifest.display,'standalone');
+    assert(manifest.icons.some(i=>i.sizes==='512x512') && manifest.icons.some(i=>i.sizes==='192x192'));
+    assert.deepEqual(manifest.shortcuts.map(s=>new URL(s.url,base).searchParams.get('may')),['pc','truong']);
     assert.equal(await a.page.locator('input[type="password"]').count(),0);
     assert(requests.every(r=>!r.headers.authorization),'Token leaked into automatic requests');
     assert.equal(errors.length,0,errors.join('\n'));
     // The installed worker contains one complete release, with no machine APIs.
     const cached=await b.page.evaluate(async()=>{
       await navigator.serviceWorker.ready;
-      const cache=await caches.open('dft-central-v26.3');return (await cache.keys()).map(r=>r.url);
+      const cache=await caches.open('dft-central-v26.4');return (await cache.keys()).map(r=>r.url);
     });
-    assert(cached.some(url=>url.endsWith('telemetry.js?v=26.3')));
+    assert(cached.some(url=>url.endsWith('telemetry.js?v=26.4')));
     assert(!cached.some(url=>url.includes('/api/')));
-    release='26.3.1';
+    release='26.4.1';
     await b.page.evaluate(async()=>{const registration=await navigator.serviceWorker.getRegistration();await registration.update()});
-    await b.page.waitForFunction(()=>document.querySelector('.version')?.textContent.includes('26.3.1'));
+    await b.page.waitForFunction(()=>document.querySelector('.version')?.textContent.includes('26.4.1'));
     await b.context.setOffline(true);await b.page.reload();
     assert.equal(await b.page.locator('.metric-dial').count(),8);
-    assert((await b.page.locator('.version').innerText()).includes('26.3.1'));
+    assert((await b.page.locator('.version').innerText()).includes('26.4.1'));
     await b.context.setOffline(false);
     console.log('PASS: host command routing, MPI, queue controls, notifications, native UI, offline isolation; 1366x768/1920x1080/2560x1440, internal scrolling, Arial/header; real-value gauges, unknown sensors, 6 widths/all tabs, token-free requests, 2-device settings, offline retry, honest auth failure, release auto-update and offline reload.');
   } finally {await browser.close();await new Promise(resolve=>server.close(resolve))}
