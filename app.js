@@ -1,11 +1,11 @@
 
-const paths={home:'M3 10l9-7 9 7v11h-7v-7h-4v7H3z',layers:'M12 3 2 8l10 5 10-5-10-5z M2 12l10 5 10-5 M2 16l10 5 10-5',queue:'M4 4h16v5H4z M4 15h16v5H4z M8 6h1 M8 17h1',chart:'M4 20V12h3v8z M10 20V8h3v12z M16 20V3h3v17z',bell:'M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9 M10 21h4',settings:'M12 2l2 3 4 0 1 4 3 3-3 3-1 4h-4l-2 3-2-3H6l-1-4-3-3 3-3 1-4h4z M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6',grid:'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',server:'M3 3h18v7H3z M3 14h18v7H3z M6 6h1 M6 17h1 M11 6h7 M11 17h7',cpu:'M6 6h12v12H6z M9 2v4 M15 2v4 M9 18v4 M15 18v4 M2 9h4 M2 15h4 M18 9h4 M18 15h4 M9 9h6v6H9z',activity:'M2 12h5l3-9 4 18 3-9h5',play:'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20 M10 7l7 5-7 5z',folder:'M3 5h7l2 3h9v12H3z',refresh:'M20 7V2 M20 7h-5 M20 7a9 9 0 1 0 1 10',user:'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18 M12 7a3 3 0 1 0 0 6 3 3 0 0 0 0-6 M6 19v-2l3-2h6l3 2v2',bolt:'M13 2 4 14h7l-1 8 10-12h-8z',external:'M13 3h8v8 M21 3l-9 9 M10 3H3v18h18v-7',clock:'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20 M12 6v6l4 2'};const icon=k=>`<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="${paths[k]||paths.grid}"/></svg>`;
+const paths={hourglass:'M5 3h14M5 21h14M7 3v3c0 3 3 4 5 6-2 2-5 3-5 6v3m10 0v-3c0-3-3-4-5-6 2-2 5-3 5-6V3',home:'M3 10l9-7 9 7v11h-7v-7h-4v7H3z',layers:'M12 3 2 8l10 5 10-5-10-5z M2 12l10 5 10-5 M2 16l10 5 10-5',queue:'M4 4h16v5H4z M4 15h16v5H4z M8 6h1 M8 17h1',chart:'M4 20V12h3v8z M10 20V8h3v12z M16 20V3h3v17z',bell:'M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9 M10 21h4',settings:'M12 2l2 3 4 0 1 4 3 3-3 3-1 4h-4l-2 3-2-3H6l-1-4-3-3 3-3 1-4h4z M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6',grid:'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',server:'M3 3h18v7H3z M3 14h18v7H3z M6 6h1 M6 17h1 M11 6h7 M11 17h7',cpu:'M6 6h12v12H6z M9 2v4 M15 2v4 M9 18v4 M15 18v4 M2 9h4 M2 15h4 M18 9h4 M18 15h4 M9 9h6v6H9z',activity:'M2 12h5l3-9 4 18 3-9h5',play:'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20 M10 7l7 5-7 5z',folder:'M3 5h7l2 3h9v12H3z',refresh:'M20 7V2 M20 7h-5 M20 7a9 9 0 1 0 1 10',user:'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18 M12 7a3 3 0 1 0 0 6 3 3 0 0 0 0-6 M6 19v-2l3-2h6l3 2v2',bolt:'M13 2 4 14h7l-1 8 10-12h-8z',external:'M13 3h8v8 M21 3l-9 9 M10 3H3v18h18v-7',clock:'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20 M12 6v6l4 2'};const icon=k=>`<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="${paths[k]||paths.grid}"/></svg>`;
 const hosts=DFTHosts.filter((h,index,list)=>{try{const url=new URL(h.url);return /^[a-z0-9_-]+$/.test(h.id)&&typeof h.name==='string'&&url.protocol==='https:'&&!url.username&&!url.password&&url.pathname==='/'&&!url.search&&!url.hash&&list.findIndex(item=>item.id===h.id)===index}catch{return false}}).map(h=>({...h,url:new URL(h.url).origin}));const $=id=>document.getElementById(id);const store={get:k=>{try{return JSON.parse(localStorage.getItem(k))}catch{return null}},set:(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch{}}};const n=x=>typeof x==='number'&&Number.isFinite(x)?x:null;const fmt=(x,s='')=>n(x)===null?'—':Math.round(x*10)/10+s;const esc=v=>String(v??'').replace(/[&<>"']/g,x=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[x]));let state=Object.fromEntries(hosts.map(h=>[h.id,{data:store.get('snapshot:'+h.id),ok:false,detail:null,history:null,reason:'Chưa kết nối',series:[]} ]));let tab='overview',busy=false,operating=false,timer;const menus=[['overview','home','Tổng quan'],['tasks','layers','Quản lý tác vụ'],['queue','queue','Hàng đợi (TSP)'],['history','chart','Lịch sử tính toán'],['mpi','cpu','Tiến trình MPI'],['notifications','bell','Thông báo'],['settings','settings','Cài đặt']];$('nav').innerHTML=menus.map(([id,k,t])=>`<button data-tab="${id}" title="${t}" aria-label="${t}">${icon(k)}<span class="nav-label">${t}</span></button>`).join('');$('bell').innerHTML=icon('bell')+'<span id="badge" hidden></span>';$('user').innerHTML=icon('settings');
 $('scope-tabs').innerHTML='<button data-scope="all" class="scope-tab active">'+icon('grid')+'<span>Tổng quan</span></button>'+hosts.map(h=>'<a class="scope-tab" data-scope="'+h.id+'" href="'+esc(h.url)+'/" aria-label="Mở ứng dụng '+esc(h.name)+'" rel="noreferrer"><span class="host-dot" data-dot="'+h.id+'"></span><span>'+esc(h.name)+'</span>'+icon('external')+'</a>').join('');
 for(const id of ['machinefilter','notice-host'])$(id).innerHTML='<option value="all">Tất cả máy</option>'+hosts.map(h=>'<option value="'+esc(h.id)+'">'+esc(h.name)+'</option>').join('');
 const ui={ask(message,{input=false,info=false,host=null,title='Xác nhận thao tác'}={}){return new Promise(resolve=>{const dialog=$('action-dialog');$('dialog-title').textContent=title;$('dialog-message').textContent=message;$('dialog-native').innerHTML=host?webLink(host,'Mở ứng dụng '+host.name):'';$('dialog-label').hidden=!input;$('dialog-input').value='';$('dialog-cancel').hidden=info;$('dialog-confirm').textContent=info?'Đã hiểu':'Xác nhận';dialog.returnValue='cancel';dialog.addEventListener('close',()=>resolve(dialog.returnValue==='confirm'?(input?$('dialog-input').value.trim():true):false),{once:true});dialog.showModal();(input?$('dialog-input'):info?$('dialog-confirm'):$('dialog-cancel')).focus()})},alert(message){return this.ask(message,{info:true,title:'Thông tin'})}};
 
-function spark(s,id){let pts=s.series, c=id==='pc'?'#249b4d':'#368fd1';if(pts.length<2)return '<div class="spark-wrap"><div class="muted">'+(s.ok?'Chờ thêm mẫu':'Chưa có lịch sử')+'</div></div>';let a=pts.map((v,i)=>`${i*140/(pts.length-1)},${80-v*.7}`).join(' ');return `<div class="spark-wrap"><svg class="spark" viewBox="0 0 140 85" preserveAspectRatio="none"><defs><linearGradient id="spark-fill-${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="${c}" stop-opacity=".32"/><stop offset="100%" stop-color="${c}" stop-opacity="0"/></linearGradient></defs><polygon points="0,85 ${a} 140,85" fill="url(#spark-fill-${id})"/><polyline points="${a}" fill="none" stroke="${c}" stroke-width="2.2" vector-effect="non-scaling-stroke" stroke-linecap="round" stroke-linejoin="round"/></svg></div>`}function elapsed(x){let z=Number(x);if(x===null||x===undefined||x===''||!Number.isFinite(z))return esc(x||'—');return [Math.floor(z/3600),Math.floor(z%3600/60),Math.floor(z%60)].map(v=>String(v).padStart(2,'0')).join(':')}function stat(l,v,k){return `<div class="stat">${icon(k)}<div>${l}<b>${v}</b></div></div>`}function totals(){let live=hosts.filter(h=>state[h.id].ok).map(h=>state[h.id].data),sum=f=>live.length&&live.every(d=>n(f(d))!==null)?live.reduce((a,d)=>a+f(d),0):null;return stat('Máy chủ trực tuyến',live.length+' / '+hosts.length,'server')+stat('Tổng số luồng CPU',fmt(sum(d=>d.threads)),'cpu')+stat('Đang thực thi',fmt(sum(d=>d.queue_error?null:d.counts?.running)),'activity')+stat('Đang chờ',fmt(sum(d=>d.queue_error?null:d.counts?.queued)),'layers')}
+function spark(s,id){let pts=s.series, c=id==='pc'?'#249b4d':'#368fd1';if(pts.length<2)return '<div class="spark-wrap"><div class="muted">'+(s.ok?'Chờ thêm mẫu':'Chưa có lịch sử')+'</div></div>';let a=pts.map((v,i)=>`${i*140/(pts.length-1)},${80-v*.7}`).join(' ');return `<div class="spark-wrap"><svg class="spark" viewBox="0 0 140 85" preserveAspectRatio="none"><defs><linearGradient id="spark-fill-${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="${c}" stop-opacity=".32"/><stop offset="100%" stop-color="${c}" stop-opacity="0"/></linearGradient></defs><polygon points="0,85 ${a} 140,85" fill="url(#spark-fill-${id})"/><polyline points="${a}" fill="none" stroke="${c}" stroke-width="2.2" vector-effect="non-scaling-stroke" stroke-linecap="round" stroke-linejoin="round"/></svg></div>`}function elapsed(x){let z=Number(x);if(x===null||x===undefined||x===''||!Number.isFinite(z))return esc(x||'—');return [Math.floor(z/3600),Math.floor(z%3600/60),Math.floor(z%60)].map(v=>String(v).padStart(2,'0')).join(':')}function stat(l,v,k){return `<div class="stat">${icon(k)}<div>${l}<b>${v}</b></div></div>`}function totals(){let live=hosts.filter(h=>state[h.id].ok).map(h=>state[h.id].data),sum=f=>live.length&&live.every(d=>n(f(d))!==null)?live.reduce((a,d)=>a+f(d),0):null;return stat('Máy chủ trực tuyến',live.length+' / '+hosts.length,'server')+stat('Tổng số luồng CPU',fmt(sum(d=>d.threads)),'cpu')+stat('Đang chạy',fmt(sum(d=>d.queue_error?null:d.counts?.running)),'play')+stat('Đang chờ',fmt(sum(d=>d.queue_error?null:d.counts?.queued)),'hourglass')}
 function webLink(host, label = 'Mở ứng dụng gốc') {
   return `<a class="host-link" href="${esc(host.url)}/" aria-label="Mở ứng dụng gốc ${esc(host.name)}" rel="noreferrer">${esc(label)} ${icon('external')}</a>`;
 }
@@ -53,44 +53,41 @@ function patchMarkup(node, markup) {
   patchChildren(node,template.content);
   previousMarkup.set(node,markup);
 }
+function jobRow(host, stateKey, job, count) {
+  const snapshot = state[host.id];
+  const running = stateKey === 'running';
+  const label = running ? 'Đang chạy' : 'Đang chờ';
+  const fresh = snapshot.ok && snapshot.detail && !snapshot.detail.queue_error;
+  const canOpen = fresh && count > 0;
+  const title = job && (job.directory?.replace(/^\/home\/[^/]+\//,'') || job.command || 'Tác vụ #' + job.id);
+  const badge = `<span class="job-icon">${icon(running ? 'play' : 'hourglass')}</span>`;
+  const heading = `<span class="job-label">${label}</span><b class="job-count">${fmt(count)}</b>`;
+  const head = canOpen
+    ? `<button type="button" class="job-heading" data-job-list="${stateKey}" data-host="${host.id}" aria-label="Xem ${count} tác vụ ${label.toLowerCase()} của ${esc(host.name)}">${heading}<span class="job-arrow" aria-hidden="true">›</span></button>`
+    : `<div class="job-heading">${heading}</div>`;
+  const time = running && job?.elapsed != null && job.elapsed !== ''
+    ? `<span class="time">${icon('clock')}${elapsed(job.elapsed)}</span>` : '';
+  return `<div class="job-row ${stateKey}">${badge}<div class="job-body"><div class="job-top">${head}${time}</div>
+    ${title ? `<div class="job-name" title="${esc(title)}">${esc(title)}</div>` : ''}
+    ${title && !fresh ? '<span class="last-job">Ghi nhận gần nhất</span>' : ''}</div></div>`;
+}
 function machine(host) {
   const snapshot = state[host.id];
-  const data = snapshot.data || {};
-  const job = snapshot.activity;
-  const ranks = snapshot.activityRanks;
-  const model = typeof data.cpu_model === 'string' ? data.cpu_model : '';
-  const connected = snapshot.ok;
-  const counts = data.counts || {};
-  const photo = host.image
-    ? `<img class="tower" src="${esc(host.image)}" alt="">`
-    : '';
-  const status = connected ? 'Trực tuyến' : snapshot.manageInNative ? 'Ứng dụng gốc' : snapshot.reason === 'Chưa kết nối' ? 'Đang kết nối' : 'Ngoại tuyến';
-  const cached = snapshot.data && (!connected || snapshot.partialReadings);
-  const identity = cached ? 'Số liệu đã lưu' : model || new URL(host.url).host;
-  const identityTitle = cached ? [identity, data.updated, model].filter(Boolean).join(' · ') : model;
-  const signal = `<span class="pill ${connected ? '' : 'off'}" title="${esc(snapshot.reason || 'Dữ liệu trực tiếp')}">${status}</span>`;
-  const header = `<div class="hardware">${photo}
-    <div class="host-identity"><h3><a class="host-title" href="${esc(host.url)}/" rel="noreferrer" aria-label="Mở ứng dụng ${esc(host.name)}">${esc(host.name)} ${icon('external')}</a></h3><p class="${cached ? 'stale-note' : ''}" title="${esc(identityTitle || identity)}">${esc(identity)}</p></div>
-    ${signal}<div class="host-counts"><span><b>${fmt(counts.running)}</b> đang chạy</span><span><b>${fmt(counts.queued)}</b> chờ</span></div></div>`;
-  let content;
-  if (snapshot.data) {
-    const name = job?.directory?.replace(/^\/home\/[^/]+\//, '') || job?.command;
-    const activity = name || (connected && counts.running === 0 && !data.queue_error ? 'Chưa có tác vụ chạy' : 'Chưa có dữ liệu tác vụ');
-    content = `<div class="current">
-        <div><strong title="${esc(activity)}">${esc(activity)}</strong>${job && job.command !== activity ? `<small title="${esc(job.command)}">${esc(job.command)}${ranks ? ' · MPI '+fmt(ranks) : ''}</small>` : ''}</div>
-        ${job ? `<span class="time">${icon('clock')} ${elapsed(job.elapsed)}</span>` : ''}
-      </div>`;
-  } else {
-    const connecting = status === 'Đang kết nối';
-    const reason = snapshot.manageInNative ? 'Quản lý tác vụ bằng ứng dụng gốc của máy.' : 'Console sẽ tự cập nhật khi máy sẵn sàng.';
-    content = `<div class="current host-empty"><div><strong>${connecting ? 'Đang lấy số liệu…' : 'Chưa nhận được số liệu'}</strong>
-      ${connecting ? '' : `<small title="${esc(reason)}">${esc(reason)}</small>`}</div>
-      </div>`;
-  }
-  return `<article class="machine${snapshot.data ? '' : ' no-sample'}" data-machine="${host.id}" aria-label="${esc(host.name)}">${header}
-    <div class="job-tile${job ? ' running' : ''}"><div class="job-caption">${icon('folder')}${job ? (snapshot.detail && !snapshot.detail.queue_error ? 'Tác vụ đang thực thi' : 'Tác vụ ghi nhận gần nhất') : 'Tác vụ'}</div>${content}</div>
-    ${DFTTelemetry.render(data, cached)}
-    <div class="trend-row"><span>Xu hướng CPU</span>${spark(snapshot,host.id)}</div></article>`;
+  const data = snapshot.data;
+  const counts = data?.queue_error ? {} : data?.counts || {};
+  const status = snapshot.ok ? 'Trực tuyến' : snapshot.manageInNative ? 'Ứng dụng gốc'
+    : snapshot.reason === 'Chưa kết nối' ? 'Đang kết nối' : 'Ngoại tuyến';
+  const cached = data && (!snapshot.ok || snapshot.partialReadings);
+  const signal = `<span class="pill${snapshot.ok ? '' : ' off'}">${status}</span>`;
+  const note = cached ? 'Số liệu đã lưu' : data ? '' : 'Chưa có số liệu';
+  const portrait = `<span class="host-symbol">${icon('server')}${host.image ? `<img class="tower" src="${esc(host.image)}" alt="">` : ''}</span>`;
+  const trend = snapshot.series.length > 1
+    ? `<div class="trend-row"><span>Xu hướng CPU</span>${spark(snapshot,host.id)}</div>` : '';
+  const header = `<div class="hardware">${portrait}<h3><a class="host-title" href="${esc(host.url)}/" rel="noreferrer" aria-label="Mở ứng dụng ${esc(host.name)}">${esc(host.name)} ${icon('external')}</a></h3>
+    ${signal}<span class="sample-note"${note ? '' : ' hidden'}>${note}</span>${trend}</div>`;
+  return `<article class="machine${data ? '' : ' no-sample'}" data-machine="${host.id}" aria-label="${esc(host.name)}">${header}
+    ${data ? `<div class="job-tile">${jobRow(host,'running',snapshot.activity,counts.running)}${jobRow(host,'queued',snapshot.nextQueued,counts.queued)}</div>
+    ${DFTTelemetry.render(data,cached)}` : ''}</article>`;
 }
 async function request(h,path,body){const token=path==='/api/central-preferences'?null:store.get('token:'+h.id);const ctl=new AbortController(),t=setTimeout(()=>ctl.abort(),8000);try{let r=await fetch(h.url+path,{method:body?'POST':'GET',credentials:'omit',headers:{...(token?{Authorization:'Bearer '+token}:{}),...(body?{'Content-Type':'application/json'}:{})},body:body?JSON.stringify(body):undefined,cache:'no-store',signal:ctl.signal});if(!r.ok){if(r.status===401 || r.status===403){const error=new Error('Máy chủ sử dụng ứng dụng gốc cho thao tác này');error.status=r.status;throw error}let msg='HTTP '+r.status;try{msg=(await r.json()).error||msg}catch{}throw Error(msg)}return await r.json()}finally{clearTimeout(t)}}async function control(h,action,body){return request(h,'/api/central-control',{action,body})}function refused(error) { return error.status === 401 || error.status === 403; }
 function rememberReadings(station, sample, retainPrevious) {
@@ -121,7 +118,7 @@ async function poll(host) {
     station.detail = detail;
     if (!detail.queue_error) {
       station.activity = jobs.find(job=>job.state==='running') || null;
-      station.activityRanks = station.activity && mpi.find(item=>String(item.job_id)===String(station.activity.id))?.ranks;
+      station.nextQueued = jobs.find(job=>job.state==='queued') || null;
     }
     rememberReadings(station,{...summary,counts,mpi_ranks:mpi.reduce((sum,item) => sum+(Number(item.ranks)||0),0)},true);
     station.manageInNative = false;
@@ -132,13 +129,14 @@ async function poll(host) {
       rememberReadings(station,summary,!refused(error));
       if (!summary.queue_error && summary.counts?.running === 0) {
         station.activity = null;
-        station.activityRanks = null;
+
       }
+      if (!summary.queue_error && summary.counts?.queued === 0) station.nextQueued = null;
     } catch (summaryError) {
       station.manageInNative = refused(error) || refused(summaryError);
       station.detail = null;
       station.detailError = error.message;
-      if (station.manageInNative) station.activity = null;
+      if (station.manageInNative) {station.activity = null;station.nextQueued = null;}
       station.ok = false;
       station.reason = summaryError.message;
       station.history = null;
@@ -149,7 +147,7 @@ async function poll(host) {
     station.detail = null;
     station.manageInNative = refused(error);
     station.detailError = error.message;
-    if (station.manageInNative) station.activity = null;
+    if (station.manageInNative) {station.activity = null;station.nextQueued = null;}
   }
   station.ok = true;
   station.reason = '';
@@ -266,6 +264,10 @@ function select(section) {
   setMenu(false);
   const menu = menus.find(([id]) => id === section) || menus[0];
   tab = menu[0];
+  if (tab === 'overview') {
+    $('machinefilter').value = 'all';
+    $('search').value = '';
+  }
   const work = ['tasks','queue','history'].includes(tab);
   for (const id of ['overview','work','notifications','settings','mpi']) {
     $(id).hidden = id !== (work ? 'work' : tab);
@@ -308,13 +310,15 @@ document.addEventListener('click', async event => {
     if (host) showInstallHelp(host);
     return;
   }
-  if (button.dataset.metric) {
-    const name = button.closest('.machine').getAttribute('aria-label');
-    const label = button.querySelector('.metric-label').textContent;
-    await ui.ask(button.dataset.description,{info:true,title:name+' · '+label});
-    return;
+  if (button.dataset.jobList) {
+    const filter = button.dataset.jobList;
+    $('machinefilter').value = button.dataset.host;
+    $('search').value = '';
+    select(filter === 'queued' ? 'queue' : 'tasks');
+    $('jobfilter').value = filter;
+    renderJobs();
+    $('machinefilter').focus();
   }
-
 });
 document.addEventListener('click',async e=>{let b=e.target.closest('button');if(!b)return;if(b.dataset.scope==='all'){select('overview');return}if(b.dataset.tab)select(b.dataset.tab);if(b.dataset.action)await jobAction(b);if(b.dataset.push){let h=hosts.find(h=>h.id===b.dataset.host),x=state[h.id].history;if(!state[h.id].ok||!x||operating)return;if(!b.dataset.history&&!await ui.ask(b.textContent+' trên '+h.name+'?'))return;let through=Math.max(0,...(x.history||[]).map(i=>Number(i.history_id)||0));if(!Number.isInteger(through)){await ui.alert('Không xác định được mốc thông báo. Hãy tải lại dữ liệu trước khi thử lại.');return}operating=true;try{safelyApplyHistory(h,await control(h,'push/'+b.dataset.push,b.dataset.history?{history:true,history_id:Number(b.dataset.history)}:{history:true,through_id:through}))}catch(e){if(refused(e))await ui.ask('Mở ứng dụng của máy để quản lý thông báo.',{info:true,host:h,title:h.name});else await ui.alert(e.message)}finally{await pendingPolls.get(h.id);operating=false;await refreshHost(h)}}});for(let id of ['machinefilter','jobfilter','search'])$(id).addEventListener(id==='search'?'input':'change',renderJobs);$('notice-filter').onchange=renderNotices;$('notice-host').onchange=renderNotices;
 function setArt(off){document.body.classList.toggle('art-off',off);$('art-toggle').textContent=off?'Hiện ảnh máy chủ':'Ẩn ảnh máy chủ';$('art-toggle').setAttribute('aria-label',off?'Hiện ảnh máy chủ':'Ẩn ảnh máy chủ');$('art-toggle').title=off?'Hiện ảnh máy chủ':'Ẩn ảnh máy chủ';$('art-toggle').setAttribute('aria-pressed',String(off));store.set('ui:art-off',off);DFTSync.change('artOff',off)}

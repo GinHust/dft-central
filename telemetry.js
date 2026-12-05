@@ -62,9 +62,8 @@ globalThis.DFTTelemetry = (() => {
     const fraction = known ? Math.max(0,Math.min(1,value/maximum)) : 0;
     const [x,y] = point(fraction,32);
     const precise = known ? format(value) + unit : 'Chưa có số liệu';
-    const info = precise + ' · ' + detail;
-    return `<button type="button" class="metric-dial${known ? '' : ' unknown'}" data-metric="${key}" data-description="${escape(info)}" style="--accent:${color}"
-        aria-label="${label}, ${escape(precise)}. Xem thông số chi tiết" title="${escape(info)}">
+    return `<div class="metric-dial${known ? '' : ' unknown'}" data-metric="${key}" style="--accent:${color}"
+        role="group" aria-label="${label}, ${escape(precise)}">
       <span class="metric-head"><span class="metric-label"><svg class="metric-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="${icons[key]}"/></svg>${label}</span>
       <span class="metric-reading">${known ? Math.round(value) : '—'}${known ? `<small>${unit}</small>` : ''}</span></span>
       <svg class="gauge-face" aria-hidden="true" viewBox="0 0 128 93">
@@ -72,20 +71,18 @@ globalThis.DFTTelemetry = (() => {
         ${fraction > 0 ? `<path class="meter-fill" d="${arc}" pathLength="100" stroke-dasharray="${fraction*100} 101"/>` : ''}
         ${scales[maximum]}
         ${known ? `<line class="gauge-needle" x1="64" y1="60" x2="${x}" y2="${y}"/><circle class="gauge-hub" cx="64" cy="60" r="4.3"/>` : ''}
-      </svg></button>`;
+      </svg><span class="metric-detail">${escape(detail)}</span></div>`;
   }
   function render(data, stale = false) {
     const {cpu, threads, ram, disk, temperature} = read(data);
-    const memory = ram.total === null ? '—' : `${format(ram.used)} / ${format(ram.total)} GiB`;
-    const storage = disk.total === null ? '—' : `${bytes(disk.available)} / ${bytes(disk.total)}`;
-    const sensor = temperature.value === null ? 'Máy chưa cung cấp nhiệt độ' : temperature.source;
-    const limit = temperature.critical === null ? '' : ` · Ngưỡng cảm biến ${format(temperature.critical)} °C`;
+    const memory = ram.total === null ? '' : `${format(ram.used)} / ${format(ram.total)} GiB`;
+    const storage = disk.total === null ? '' : `${bytes(disk.available)} / ${bytes(disk.total)}`;
     return `<div class="instruments${stale ? ' is-stale' : ''}"><div class="instrument-grid">
-      ${dial('cpu','CPU',cpu,'#197eae',threads === null ? 'Tải CPU' : format(threads)+' luồng xử lý')}
-      ${dial('ram','RAM',ram.percent,'#218944','Đã dùng / tổng bộ nhớ: '+memory)}
-      ${dial('temperature','Nhiệt CPU',temperature.value,'#ed394b',sensor+limit+' · Thang 0–120 °C','°C',120)}
-      ${dial('disk','Ổ trống',disk.availablePercent,'#078c83','Khả dụng / tổng dung lượng: '+storage)}
-      </div>${ram.total !== null || disk.total !== null ? `<div class="capacity-strip"><span><b>RAM</b> ${escape(memory)}</span><span><b>Ổ trống</b> ${escape(storage)}</span></div>` : ''}</div>`;
+      ${dial('cpu','CPU',cpu,'#1673ad',threads === null ? '' : format(threads)+' luồng')}
+      ${dial('ram','RAM',ram.percent,'#238748',memory)}
+      ${dial('temperature','Nhiệt CPU',temperature.value,'#d7384c',temperature.value === null ? '' : '0–120 °C','°C',120)}
+      ${dial('disk','Ổ trống',disk.availablePercent,'#00877f',storage)}
+      </div></div>`;
   }
   return {read, render, bytes};
 })();

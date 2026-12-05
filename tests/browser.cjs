@@ -5,14 +5,14 @@ const path = require('node:path');
 const http = require('node:http');
 const root = path.resolve(__dirname, '..');
 const staticFiles = ['index.html','styles.css','hosts.js','app.js','telemetry.js','device-sync.js','updates.js','sw.js','manifest.webmanifest','icon.svg','icon-180.png','icon-192.png','icon-512.png','banner.webp','waves.webp','pc.webp','truong.webp'];
-let release = '26.5';
+let release = '26.6';
 const server = http.createServer((req,res) => {
   const file = new URL(req.url,'http://local').pathname.slice(1) || 'index.html';
   if (!staticFiles.includes(file)) {res.writeHead(404);res.end();return;}
   const type = {'.html':'text/html','.css':'text/css','.js':'application/javascript','.svg':'image/svg+xml','.webp':'image/webp','.png':'image/png'};
   res.setHeader('Content-Type', type[path.extname(file)] || 'application/json');
   const contents=fs.readFileSync(path.join(root,file));
-  res.end(['index.html','sw.js'].includes(file)?contents.toString().replaceAll('26.5',release):contents);
+  res.end(['index.html','sw.js'].includes(file)?contents.toString().replaceAll('26.6',release):contents);
 });
 const snapshot = {
   cpu: 72.4, threads: 192, physical_cores: 96, cpu_model: 'AMD EPYC (test fixture)',
@@ -79,7 +79,7 @@ const snapshot = {
         if (['auto','scroll'].includes(style.overflowY) && element.scrollHeight > element.clientHeight + 1) issues.push('Vertical scrollbar: '+element.className);
       }
       if (document.documentElement.scrollHeight > innerHeight || document.documentElement.scrollWidth > innerWidth) issues.push('Page overflow');
-      for (const el of document.querySelectorAll('#scope-tabs a,#totals .stat,#machines .hardware,#machines .job-tile,#machines .trend-row,#machines .capacity-strip,#machines .metric-dial')) {
+      for (const el of document.querySelectorAll('#scope-tabs a,#totals .stat,#machines .hardware,#machines .job-tile,#machines .trend-row,#machines .metric-detail,#machines .metric-dial')) {
         if (!visible(el)) issues.push('Outside viewport: '+el.className);
       }
       for (const card of cards) {
@@ -98,6 +98,9 @@ const snapshot = {
           if (metric.getBoundingClientRect().left < card.querySelector('.job-tile').getBoundingClientRect().right - 1) issues.push('Job overlap');
         }
         if (!visible(card)) issues.push('Card outside viewport');
+      }
+      for (const label of document.querySelectorAll('#nav .nav-label,.rail-mini-brand')) {
+        if (label.clientWidth && label.scrollWidth > label.clientWidth + 1) issues.push('Clipped navigation: '+label.textContent);
       }
       return issues;
     });
@@ -132,10 +135,10 @@ const snapshot = {
     const savedSample=structuredClone(dataByHost.truong);
     await a.page.evaluate(async()=>{await refresh();await refresh()});
     await hpCard.evaluate(card=>{
-      const selectors=['.capacity-strip','.capacity-strip span','.spark polyline','.current strong','.time','[data-metric="cpu"]','.gauge-face'];
+      const selectors=['[data-metric="ram"] .metric-detail','[data-metric="disk"] .metric-detail','.spark polyline','.running .job-name','.time','.host-title','.gauge-face'];
       window.watchNodes=selectors.map(selector=>card.querySelector(selector));
       if(window.watchNodes.some(node=>!node))throw Error('Missing initial telemetry');
-      card.querySelector('[data-metric="cpu"]').focus();
+      card.querySelector('.host-title').focus();
     });
     dataByHost.truong.ram.used=101;
     dataByHost.truong.disk.available_bytes=512*1024**3;
@@ -147,7 +150,7 @@ const snapshot = {
     await a.context.route(noticeRoute,async route=>{noticeEntered();await waitingNotice;await route.fallback()});
     try {
       await a.page.evaluate(()=>{window.reading=refresh()});await noticeStarted;
-      assert.match(await hpCard.locator('.capacity-strip').innerText(),/101 \/ 256 GiB/);
+      assert.match(await hpCard.locator('[data-metric="ram"] .metric-detail').innerText(),/101 \/ 256 GiB/);
       assert.match(await hpCard.locator('.time').innerText(),/02:00:01/);
       dataByHost.truong.jobs[0].elapsed=7202;
       await a.page.evaluate(()=>{void refresh()});
@@ -160,22 +163,33 @@ const snapshot = {
     await a.context.route(hpSummary,route=>route.fulfill({headers:{'Access-Control-Allow-Origin':base},json:{cpu:42,counts:{running:runningCount,queued:0}}}));
     try {
       await a.page.evaluate(()=>refresh());
-      assert.match(await hpCard.locator('.job-caption').innerText(),/ghi nhận gần nhất/);
-      assert.match(await hpCard.locator('.current strong').innerText(),/simulation\/test/);
-      assert.match(await hpCard.locator('.capacity-strip').innerText(),/512 GiB/);
+      assert.match(await hpCard.locator('.running .last-job').innerText(),/Ghi nhận gần nhất/);
+      assert.match(await hpCard.locator('.running .job-name').innerText(),/simulation\/test/);
+      assert.match(await hpCard.locator('[data-metric="disk"] .metric-detail').innerText(),/512 GiB/);
       assert.match(await hpCard.locator('.time').innerText(),/02:00:02/);
       assert.equal(await hpCard.locator('[data-metric="cpu"] .metric-reading').innerText(),'42%');
       assert(await a.page.evaluate(()=>watchNodes.every(node=>node.isConnected) && document.activeElement===watchNodes[5]));
       assert.equal(await a.page.evaluate(()=>state.truong.detail),null);
       runningCount=0;
       await a.page.evaluate(()=>refresh());
-      assert.match(await hpCard.locator('.current strong').innerText(),/Chưa có tác vụ chạy/);
+      assert.equal(await hpCard.locator('.running .job-count').innerText(),'0');
+      assert.equal(await hpCard.locator('.running .job-name').count(),0);
       assert.equal(await hpCard.locator('.time').count(),0);
     } finally {
       await a.context.unroute(hpSummary);await a.context.unroute(hpDetail);
       dataByHost.truong=savedSample;await a.page.evaluate(()=>refresh());
     }
-    assert.match(await hpCard.locator('.job-caption').innerText(),/đang thực thi/i);
+    assert.equal(await hpCard.locator('.running .job-count').innerText(),'1');
+    assert.equal(await hpCard.locator('.queued .job-count').innerText(),'3');
+    assert.match(await hpCard.locator('.queued .job-name').innerText(),/queue one/);
+    for (const [stateKey, expectedRows] of [['running',1],['queued',3]]) {
+      await hpCard.locator('[data-job-list="'+stateKey+'"]').click();
+      assert.equal(await a.page.locator('#machinefilter').inputValue(),'truong');
+      assert.equal(await a.page.locator('#jobfilter').inputValue(),stateKey);
+      assert.equal(await a.page.locator('#jobtable tbody tr').count(),expectedRows);
+      assert.equal(await a.page.locator('#jobtable [data-host="pc"]').count(),0);
+      await a.page.locator('[data-scope="all"]').click();
+    }
     for(const [id,name] of [['pc','PC'],['truong','HP Z840']]){
       await a.page.locator('[data-scope="'+id+'"]').click();
       assert.equal(a.page.url(),'https://'+id+'.tail9fca90.ts.net/');
@@ -197,7 +211,8 @@ const snapshot = {
     const missingSpace=await a.page.evaluate(()=>DFTTelemetry.read({disk:{total_bytes:100,free_bytes:40}}).disk.availablePercent);
     assert.equal(missingSpace,null);
     await a.page.locator('#machines [data-metric="disk"]').first().click();
-    assert((await a.page.locator('#dialog-message').innerText()).includes('37,5%'));await a.page.locator('#dialog-confirm').click();
+    assert.equal(await a.page.locator('#action-dialog').evaluate(el=>el.open),false);
+    assert.equal(await a.page.locator('.metric-dial:is(button,a,[tabindex],[title],[role="button"])').count(),0);
     assert.equal(telemetry.ram.percent,37.5);assert.equal(telemetry.cores,96);
     const invalid=await a.page.evaluate(()=>DFTTelemetry.read({cpu:150,threads:0,ram:{used:8,total:4},disk:{total_bytes:0,available_bytes:0},cpu_temperature:{celsius:null}}));
     assert.equal(invalid.cpu,null);assert.equal(invalid.disk.percent,null);assert.equal(invalid.ram.percent,null);assert.equal(invalid.temperature.value,null);
@@ -243,7 +258,7 @@ const snapshot = {
     dataByHost.truong.mpi[0].ranks=68;
     dataByHost.truong.jobs[0].directory='/home/user/test/InSeCl (copy)/PBE/0.0 percent';
     dataByHost.truong.jobs[0].command='mpirun --use-hwthread-cpus -np 68 pw.x';
-    for(const scale of [1,1.25,1.375,1.5]){
+    for(const scale of [1,1.1,1.25,1.375,1.5]){
       const viewport={width:Math.round(1902/scale),height:Math.round(866/scale)};
       const screen=await device(false,{viewport,deviceScaleFactor:scale});
       await screen.page.evaluate(async()=>{clearInterval(timer);await refresh()});
@@ -252,8 +267,10 @@ const snapshot = {
       assert.deepEqual(await hp.locator('.metric-reading').allTextContents(),['98%','12%','91°C','4%']);
       assert.equal(await hp.locator('.gauge-needle').count(),4);
       assert.equal(await screen.page.locator('#machines .machine').first().locator('.gauge-needle').count(),0);
+      assert.equal(await screen.page.locator('[data-machine="pc"] .metric-dial').count(),0);
+      assert.equal(await screen.page.locator('[data-machine="pc"] .job-count').count(),0);
       await checkOverview(screen.page);
-      if(scale===1 || scale===1.375) await screen.page.screenshot({path:path.join(root,'.preview','reference-'+scale+'.png')});
+      if(scale===1 || scale===1.1 || scale===1.375) await screen.page.screenshot({path:path.join(root,'.preview','reference-'+scale+'.png')});
       if(scale===1) {
         assert.equal(await screen.page.locator('[data-connection],#connections,#interval,#refresh').count(),0);
         const retry=screen.page.waitForRequest(r=>r.url()==='https://pc.tail9fca90.ts.net/api/central-summary');
@@ -373,16 +390,16 @@ const snapshot = {
     // The installed worker contains one complete release, with no machine APIs.
     const cached=await b.page.evaluate(async()=>{
       await navigator.serviceWorker.ready;
-      const cache=await caches.open('dft-central-v26.5');return (await cache.keys()).map(r=>r.url);
+      const cache=await caches.open('dft-central-v26.6');return (await cache.keys()).map(r=>r.url);
     });
-    assert(cached.some(url=>url.endsWith('telemetry.js?v=26.5')));
+    assert(cached.some(url=>url.endsWith('telemetry.js?v=26.6')));
     assert(!cached.some(url=>url.includes('/api/')));
-    release='26.5.1';
+    release='26.6.1';
     await b.page.evaluate(async()=>{const registration=await navigator.serviceWorker.getRegistration();await registration.update()});
-    await b.page.waitForFunction(()=>document.querySelector('.version')?.textContent.includes('26.5.1'));
+    await b.page.waitForFunction(()=>document.querySelector('.version')?.textContent.includes('26.6.1'));
     await b.context.setOffline(true);await b.page.reload();
     assert.equal(await b.page.locator('.metric-dial').count(),8);
-    assert((await b.page.locator('.version').innerText()).includes('26.5.1'));
+    assert((await b.page.locator('.version').innerText()).includes('26.6.1'));
     await b.context.setOffline(false);
     console.log('PASS: host command routing, MPI, queue controls, notifications, native UI, offline isolation; 1366x768/1920x1080/2560x1440, internal scrolling, Arial/header; real-value gauges, unknown sensors, 6 widths/all tabs, token-free requests, 2-device settings, offline retry, honest auth failure, release auto-update and offline reload.');
   } finally {await browser.close();await new Promise(resolve=>server.close(resolve))}
