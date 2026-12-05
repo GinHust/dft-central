@@ -1,4 +1,4 @@
-const VERSION = '26.1';
+const VERSION = '26.3';
 const CACHE = 'dft-central-v' + VERSION;
 const FILES = ['./', './index.html', './styles.css?v=' + VERSION,
   './hosts.js?v=' + VERSION, './telemetry.js?v=' + VERSION, './device-sync.js?v=' + VERSION,
@@ -6,7 +6,7 @@ const FILES = ['./', './index.html', './styles.css?v=' + VERSION,
   './manifest.webmanifest', './icon.svg', './banner.webp', './waves.webp', './pc.webp', './truong.webp'];
 // Install fails atomically if any release file is unavailable.
 self.addEventListener('install', event => event.waitUntil(
-  caches.open(CACHE).then(cache => cache.addAll(FILES)).then(() => self.skipWaiting())
+  caches.open(CACHE).then(cache => cache.addAll(FILES.map(file => new Request(file, {cache: 'reload'})))).then(() => self.skipWaiting())
 ));
 self.addEventListener('activate', event => event.waitUntil(
   caches.keys().then(keys => Promise.all(keys.filter(key => key.startsWith('dft-central-') && key !== CACHE)

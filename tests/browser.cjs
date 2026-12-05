@@ -5,14 +5,14 @@ const path = require('node:path');
 const http = require('node:http');
 const root = path.resolve(__dirname, '..');
 const staticFiles = ['index.html','styles.css','hosts.js','app.js','telemetry.js','device-sync.js','updates.js','sw.js','manifest.webmanifest','icon.svg','banner.webp','waves.webp','pc.webp','truong.webp'];
-let release = '26.1';
+let release = '26.3';
 const server = http.createServer((req,res) => {
   const file = new URL(req.url,'http://local').pathname.slice(1) || 'index.html';
   if (!staticFiles.includes(file)) {res.writeHead(404);res.end();return;}
   const type = {'.html':'text/html','.css':'text/css','.js':'application/javascript','.svg':'image/svg+xml','.webp':'image/webp'};
   res.setHeader('Content-Type', type[path.extname(file)] || 'application/json');
   const contents=fs.readFileSync(path.join(root,file));
-  res.end(['index.html','sw.js'].includes(file)?contents.toString().replaceAll('26.1',release):contents);
+  res.end(['index.html','sw.js'].includes(file)?contents.toString().replaceAll('26.3',release):contents);
 });
 const snapshot = {
   cpu: 72.4, threads: 192, physical_cores: 96, cpu_model: 'AMD EPYC (test fixture)',
@@ -31,8 +31,8 @@ const snapshot = {
   let offlineHost=null;
   const dataByHost=Object.fromEntries(['pc','truong'].map(id=>[id,structuredClone(snapshot)]));
   const notices=Object.fromEntries(['pc','truong'].map(id=>[id,{count:1,history:[{id:101,history_id:1,code:0,command:id+' notification',read:false}]}]));
-  async function device(extra=false){
-    const context=await browser.newContext({viewport:{width:1440,height:900},serviceWorkers:'allow'});
+  async function device(extra=false, options={}){
+    const context=await browser.newContext({viewport:{width:1440,height:900},serviceWorkers:'allow',...options});
     await context.route('https://*.tail9fca90.ts.net/**',async route=>{
       const request=route.request();requests.push({url:request.url(),headers:request.headers(),body:request.postDataJSON()});const host=new URL(request.url()).hostname.split('.')[0];
       if(disconnected||host===offlineHost)return route.abort('failed');
@@ -63,16 +63,78 @@ const snapshot = {
     });
     if(extra)await context.addInitScript(()=>{globalThis.DFTHosts=[{id:'pc',name:'PC',url:'https://pc.tail9fca90.ts.net'},{id:'truong',name:'HP Z840',url:'https://truong.tail9fca90.ts.net'},{id:'hpc',name:'HPC mới',url:'https://hpc.tail9fca90.ts.net'}]});
     const page=await context.newPage();page.setDefaultTimeout(10000);page.on('pageerror',e=>{errors.push(e.message);console.error(e.message)});
-    await page.goto(base);await page.waitForFunction(()=>document.querySelector('.pill')?.textContent.includes('Trực tuyến'));
+    await page.goto(base);await page.waitForFunction(()=>[...document.querySelectorAll('#machines .pill')].some(el=>el.textContent.includes('Trực tuyến')) && !busy);
     return {context,page};
+  }
+  async function checkOverview(page) {
+    const issues = await page.evaluate(() => {
+      const issues = [];
+      const cards = [...document.querySelectorAll('#machines .machine')];
+      const visible = element => {
+        const r = element.getBoundingClientRect();
+        return r.width && r.height && r.left >= -1 && r.right <= innerWidth+1 && r.top >= -1 && r.bottom <= innerHeight+1;
+      };
+      for (const element of document.querySelectorAll('header,#sidebar,#nav,main,#overview,#overview *')) {
+        const style = getComputedStyle(element);
+        if (['auto','scroll'].includes(style.overflowY) && element.scrollHeight > element.clientHeight + 1) issues.push('Vertical scrollbar: '+element.className);
+      }
+      if (document.documentElement.scrollHeight > innerHeight || document.documentElement.scrollWidth > innerWidth) issues.push('Page overflow');
+      for (const el of document.querySelectorAll('#totals .stat,.quick,#quick button,#machines .machine-foot,#machines .metric-dial')) {
+        if (!visible(el)) issues.push('Outside viewport: '+el.className);
+      }
+      for (const card of cards) {
+        const metrics = [...card.querySelectorAll('.metric-dial')];
+        if (!metrics.every(el => el.getBoundingClientRect().top === metrics[0].getBoundingClientRect().top)) issues.push('Gauges wrap');
+        for (const metric of metrics) {
+          const reading = metric.querySelector('.metric-reading');
+          const label = metric.querySelector('.metric-label');
+          if (parseFloat(getComputedStyle(reading).fontSize) < 28 || parseFloat(getComputedStyle(label).fontSize) < 16) issues.push('Small text');
+          const range = document.createRange();
+          range.selectNodeContents(reading);
+          const textBox = range.getBoundingClientRect();
+          const gauge = metric.querySelector('.gauge-face').getBoundingClientRect();
+          const tile = metric.getBoundingClientRect();
+          if (gauge.width < 80 || textBox.left < tile.left || textBox.right > tile.right || textBox.bottom > gauge.top + 1) issues.push('Gauge does not fit');
+          if (metric.getBoundingClientRect().bottom > card.querySelector('.trend-row').getBoundingClientRect().top + 1) issues.push('Trend overlap');
+        }
+        if (card.getBoundingClientRect().bottom > document.querySelector('.quick').getBoundingClientRect().top + 1) issues.push('Shortcut overlap');
+      }
+      return issues;
+    });
+    assert.deepEqual(issues,[],JSON.stringify(page.viewportSize()));
   }
   try {
     const a=await device(),b=await device();
     await a.page.evaluate(()=>{clearInterval(timer);return refresh()});
-    assert.equal(await a.page.locator('.instrument-grid').count(),2);
-    assert.equal(await a.page.locator('.metric-dial').count(),8);
+    for(const [id,name] of [['pc','PC'],['truong','HP Z840']]){
+      const card=a.page.locator('#machines .machine').filter({has:a.page.getByRole('heading',{name:new RegExp(name)})});
+      await card.getByRole('link',{name:'Mở web gốc '+name}).click();
+      assert.equal(a.page.url(),'https://'+id+'.tail9fca90.ts.net/');
+      await a.page.locator('#native-test').click();
+      await a.page.goBack();
+      await a.page.locator('#machines').waitFor();
+      await a.page.getByRole('button',{name:'Xem chi tiết '+name}).click();
+      assert.match(await a.page.locator('#heading').innerText(),new RegExp(name));
+      assert.equal(await a.page.locator('#host-web-action a').getAttribute('href'),'https://'+id+'.tail9fca90.ts.net/');
+      await a.page.locator('#host-web-action a').click();
+      await a.page.goBack();
+      await a.page.locator('#detail:visible').waitFor();
+      await a.page.locator('#detail [data-tab="queue"]').click();
+      assert.equal(await a.page.locator('#machinefilter').inputValue(),id);
+      await a.page.locator('[data-scope="all"]').click();
+    }
+    await a.page.evaluate(async()=>{clearInterval(timer);await refresh();await refresh()});
+    assert.equal(await a.page.locator('#machines .instrument-grid').count(),2);
+    assert.equal(await a.page.locator('#machines .metric-dial').count(),8);
     const telemetry=await a.page.evaluate(()=>DFTTelemetry.read(state.pc.data));
     assert.equal(telemetry.disk.percent,62.5);assert.equal(telemetry.temperature.value,68.5);
+    assert.equal(telemetry.disk.availablePercent,37.5);
+    assert.equal(await a.page.locator('#machines .metric-dial').first().locator('.scale-labels text').count(),5);
+    assert.deepEqual(await a.page.locator('#machines .machine').first().locator('[data-metric="temperature"] .scale-labels text').allTextContents(),['0','30','60','90','120']);
+    const missingSpace=await a.page.evaluate(()=>DFTTelemetry.read({disk:{total_bytes:100,free_bytes:40}}).disk.availablePercent);
+    assert.equal(missingSpace,null);
+    await a.page.locator('#machines [data-metric="disk"]').first().click();
+    assert((await a.page.locator('#dialog-message').innerText()).includes('37,5%'));await a.page.locator('#dialog-confirm').click();
     assert.equal(telemetry.ram.percent,37.5);assert.equal(telemetry.cores,96);
     const invalid=await a.page.evaluate(()=>DFTTelemetry.read({cpu:150,threads:0,ram:{used:8,total:4},disk:{total_bytes:0,available_bytes:0},cpu_temperature:{celsius:null}}));
     assert.equal(invalid.cpu,null);assert.equal(invalid.disk.percent,null);assert.equal(invalid.ram.percent,null);assert.equal(invalid.temperature.value,null);
@@ -110,8 +172,42 @@ const snapshot = {
         };
       });
       assert(overview.visible && overview.label >= 16 && overview.reading >= 27, `Overview readability at ${width}: ${JSON.stringify(overview)}`);
+      await checkOverview(a.page);
       await a.page.screenshot({path:path.join(root,'.preview','console-'+width+'x'+height+'.png')});
     }
+    // Exercise the offline PC and the loaded HP card at the screenshot's dimensions and display scaling.
+    offlineHost='pc';
+    const previousHP=dataByHost.truong;
+    dataByHost.truong={...structuredClone(snapshot),cpu:97.8,threads:72,cpu_model:'Intel Xeon',ram:{used:7.8,total:62.8},disk:{total_bytes:Math.round(914.8*1024**3),available_bytes:36*1024**3},cpu_temperature:{celsius:91,source:'Package id 1'}};
+    dataByHost.truong.jobs=dataByHost.truong.jobs.filter(job=>job.state==='running');
+    dataByHost.truong.mpi[0].ranks=68;
+    dataByHost.truong.jobs[0].directory='/home/user/test/InSeCl (copy)/PBE/0.0 percent';
+    dataByHost.truong.jobs[0].command='mpirun --use-hwthread-cpus -np 68 pw.x';
+    for(const scale of [1,1.25,1.375,1.5]){
+      const viewport={width:Math.round(1902/scale),height:Math.round(866/scale)};
+      const screen=await device(false,{viewport,deviceScaleFactor:scale});
+      await screen.page.evaluate(async()=>{clearInterval(timer);await refresh()});
+      assert.match(await screen.page.locator('#machines .machine').first().innerText(),/Ngoại tuyến/);
+      const hp=screen.page.locator('#machines .machine').last();
+      assert.deepEqual(await hp.locator('.metric-reading').allTextContents(),['98%','12%','91°C','4%']);
+      assert.equal(await hp.locator('.gauge-needle').count(),4);
+      assert.equal(await screen.page.locator('#machines .machine').first().locator('.gauge-needle').count(),0);
+      await checkOverview(screen.page);
+      if(scale===1 || scale===1.375) await screen.page.screenshot({path:path.join(root,'.preview','reference-'+scale+'.png')});
+      if(scale===1) {
+        const requestsBefore=requests.length;
+        const retry=screen.page.waitForRequest(r=>r.url().endsWith('/api/central-summary'));
+        await screen.page.locator('#machines [data-connection="pc"]').click();
+        assert.equal(new URL((await retry).url()).hostname,'pc.tail9fca90.ts.net');
+        await screen.page.waitForFunction(()=>!busy);
+        assert(requests.slice(requestsBefore).some(r=>r.url.endsWith('/api/central-detail')));
+        assert(await screen.page.locator('#overview').isVisible());
+        await screen.page.getByRole('button',{name:'Xem chi tiết HP Z840'}).click();
+        await screen.page.locator('#host-summary .instrument-grid').screenshot({path:path.join(root,'.preview','dong-ho-hp-z840.png')});
+      }
+      await screen.context.close();
+    }
+    offlineHost=null;dataByHost.truong=previousHP;
     const wrongFonts=await a.page.evaluate(()=>[...document.querySelectorAll('body *')].filter(el=>!getComputedStyle(el).fontFamily.startsWith('Arial')).map(el=>el.tagName));
     assert.deepEqual(wrongFonts,[],'Mixed fonts');
     // Long lists scroll inside their own table area.
@@ -152,7 +248,11 @@ const snapshot = {
     await action('[data-push="clear"]');assert.equal(notices.truong.history.length,0);
     // Original UI stays in the same browser tab and targets the selected host.
     const pageCount=a.context.pages().length;
-    await a.page.evaluate(()=>select('native'));await a.page.frameLocator('#frame').locator('#native-test').click();assert.equal(a.context.pages().length,pageCount);assert((await a.page.frameLocator('#frame').locator('#native-test').innerText()).includes('Đã chạy'));
+    await a.page.evaluate(()=>select('native'));
+    assert(await a.page.locator('#frame').isHidden());
+    assert.equal(await a.page.locator('#native-chooser .host-link').getAttribute('href'),'https://truong.tail9fca90.ts.net/');
+    await a.page.locator('#native-chooser [data-embed="truong"]').click();
+    await a.page.frameLocator('#frame').locator('#native-test').click();assert.equal(a.context.pages().length,pageCount);assert((await a.page.frameLocator('#frame').locator('#native-test').innerText()).includes('Đã chạy'));
     assert.equal(await a.page.locator('#frame').getAttribute('src'),'https://truong.tail9fca90.ts.net/');
     offlineHost='truong';await a.page.evaluate(()=>refresh());assert((await a.page.locator('#connection-status').innerText()).includes('ngoại tuyến'));
     await a.page.locator('[data-scope="pc"]').click();assert((await a.page.locator('#connection-status').innerText()).includes('trực tuyến'));assert(await a.page.locator('#jobtable [data-action="cancel"]').count()>0);
@@ -176,6 +276,10 @@ const snapshot = {
     dataByHost.hpc=structuredClone(snapshot);notices.hpc={count:0,history:[]};
     const future=await device(true);
     assert.equal(await future.page.locator('[data-scope]').count(),4);
+    await future.page.locator('#next-machines').click();
+    assert.equal(await future.page.getByRole('button',{name:'Xem chi tiết HPC mới'}).count(),1);
+    await future.page.locator('#prev-machines').click();
+    assert.equal(await future.page.locator('#machines .machine').count(),2);
     await future.page.locator('[data-scope="hpc"]').click();assert.equal(await future.page.locator('#machinefilter').inputValue(),'hpc');assert.equal(await future.page.locator('#jobtable [data-host="pc"]').count(),0);await future.context.close();
     unauthorized=true;
     await a.page.evaluate(()=>{select('settings');return refresh()});
@@ -186,16 +290,16 @@ const snapshot = {
     // The installed worker contains one complete release, with no machine APIs.
     const cached=await b.page.evaluate(async()=>{
       await navigator.serviceWorker.ready;
-      const cache=await caches.open('dft-central-v26.1');return (await cache.keys()).map(r=>r.url);
+      const cache=await caches.open('dft-central-v26.3');return (await cache.keys()).map(r=>r.url);
     });
-    assert(cached.some(url=>url.endsWith('telemetry.js?v=26.1')));
+    assert(cached.some(url=>url.endsWith('telemetry.js?v=26.3')));
     assert(!cached.some(url=>url.includes('/api/')));
-    release='26.1.1';
+    release='26.3.1';
     await b.page.evaluate(async()=>{const registration=await navigator.serviceWorker.getRegistration();await registration.update()});
-    await b.page.waitForFunction(()=>document.querySelector('.version')?.textContent.includes('26.1.1'));
+    await b.page.waitForFunction(()=>document.querySelector('.version')?.textContent.includes('26.3.1'));
     await b.context.setOffline(true);await b.page.reload();
     assert.equal(await b.page.locator('.metric-dial').count(),8);
-    assert((await b.page.locator('.version').innerText()).includes('26.1.1'));
+    assert((await b.page.locator('.version').innerText()).includes('26.3.1'));
     await b.context.setOffline(false);
     console.log('PASS: host command routing, MPI, queue controls, notifications, native UI, offline isolation; 1366x768/1920x1080/2560x1440, internal scrolling, Arial/header; real-value gauges, unknown sensors, 6 widths/all tabs, token-free requests, 2-device settings, offline retry, honest auth failure, release auto-update and offline reload.');
   } finally {await browser.close();await new Promise(resolve=>server.close(resolve))}

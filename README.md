@@ -1,4 +1,8 @@
-DFT Console v26.1
+DFT Console v26.3
+
+Nút **Mở web PC** và **Mở web HP Z840** dẫn đến web gốc của từng máy trong tab hiện tại. Dùng nút Quay lại của trình duyệt để về đúng màn hình Console. Nhấn tên máy để xem chi tiết hoặc chọn **Tác vụ** để mở danh sách của máy đó. Khi một máy chưa có số liệu, **Kiểm tra lại** truy vấn riêng API của máy.
+
+Mục **Giao diện gốc** cũng cung cấp đường dẫn trực tiếp. HP Z840 đang trả chính sách chặn iframe nên cấu hình của máy trong `hosts.js` dùng `webMode: 'direct'`. Nếu máy đã cho phép nhúng từ origin của Console, có thể kiểm tra bằng **Thử nhúng lại** rồi bỏ thuộc tính này để mở khung mặc định. Quyền đọc API được kiểm tra độc lập với việc mở web gốc.
 
 Trung tâm điều khiển đa máy chủ:
 
@@ -12,7 +16,7 @@ Thêm máy chủ:
 
 Thêm một mục trong `hosts.js` với `id` ổn định, `name`, `url` HTTPS gốc và `image` tùy chọn. Các tab, bộ lọc, tổng số máy và vùng quản lý được sinh từ danh sách này. Máy mới cần API central V2 tương thích và cấu hình Origin giống DFT Console. Không đổi ID máy đã có hoặc đưa token vào file công khai. PC vẫn là nơi lưu cài đặt dùng chung kể cả khi đổi thứ tự danh sách.
 
-Giao diện vẫn chạy trên GitHub Pages. Đồng hồ CPU, RAM, ổ đĩa và nhiệt độ đọc từ API từng máy; không dùng số liệu mẫu trong ứng dụng. Thiếu cảm biến thì hiện “Chưa có dữ liệu”; khi mất kết nối, số liệu gần nhất được đánh dấu là dữ liệu cũ. Thông số RAM từ monitor hiện tại được tính bằng GiB. Ổ đĩa dùng `total_bytes`, `available_bytes` và, nếu có, `used_bytes`/`free_bytes`; khi chỉ có available, phần vòng biểu diễn dung lượng không khả dụng (gồm cả dự trữ hệ thống). Không suy đoán nhiệt độ hoặc số nhân vật lý.
+Trên GitHub Pages, mỗi máy có bốn đồng hồ kim theo thứ tự CPU, RAM, nhiệt CPU và ổ trống. CPU, RAM và ổ trống dùng thang 0–100%. Nhiệt độ dùng thang 0–120 °C. Số trên mặt đồng hồ được làm tròn, kim dùng giá trị gốc. Nhấn đồng hồ để xem số chi tiết và thông tin cảm biến hoặc dung lượng. RAM và dung lượng đĩa được hiển thị ngay dưới dãy đồng hồ. Phần trăm ổ trống được tính từ `available_bytes / total_bytes × 100`. Nếu thiếu số liệu, đồng hồ hiện dấu gạch và bỏ kim. Số liệu lưu trên thiết bị được đánh dấu khi máy mất kết nối.
 
 Triển khai giao diện:
 
