@@ -1,0 +1,195 @@
+import json
+import pathlib
+import subprocess
+import sys
+import tempfile
+import threading
+import unittest
+import urllib.error
+import urllib.request
+import ast
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
+from central_auto import install
+
+ORIGIN = 'https://example.github.io'
+
+
+class AutoConnectionTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.root = pathlib.Path(self.temp.name)
+        (self.root / '.central-users.json').write_text(json.dumps(['alice@example.com', 'bob@example.com']))
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def send(self, status, data, content_type='application/json'):
+                body = data.encode()
+                self.send_response(status)
+                self.send_header('Content-Type', content_type)
+                self.send_header('Content-Length', str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def central_auth(self):
+                return self.headers.get('Origin') == ORIGIN and self.headers.get('Authorization') == 'Bearer legacy'
+
+            def do_GET(self):
+                if self.path == '/':
+                    return self.send(200, '<!doctype html><html><head><title>Original</title></head><body><button id="original-action">Run</button><script>window.original=true</script></body></html>', 'text/html')
+                if self.path == '/api/central-summary':
+                    return self._central()
+                self.central_verified = self.headers.get('Origin') == ORIGIN
+                self.send(200 if self.central_auth() else 401, '{}')
+
+            def do_POST(self):
+                self.do_GET()
+
+            def do_OPTIONS(self):
+                self.send(404, '{}')
+
+            def _central(self, preflight=False):
+                self.send(204 if preflight else (200 if self.central_auth() else 401), '{}')
+
+            def end_headers(self):
+                if getattr(self, 'central_verified', False):
+                    self.send_header('Access-Control-Allow-Origin', ORIGIN)
+                    self.send_header('Vary', 'Origin')
+                super().end_headers()
+
+        install(Handler, self.root / 'monitor.py', ORIGIN,
+                lambda: {'cpu': 48.2, 'threads': 96, 'disk': {'total_bytes': 1000, 'available_bytes': 400}, 'jobs': [{'state': 'running'}]}, 'test')
+        self.server = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self.thread.start()
+
+    def tearDown(self):
+        self.server.shutdown()
+        self.server.server_close()
+        self.thread.join()
+        self.temp.cleanup()
+
+    def request(self, path='/api/central-preferences', patch=None, user='alice@example.com', origin=ORIGIN, method=None, extra=None):
+        headers = {'Origin': origin, 'Tailscale-User-Login': user, **(extra or {})}
+        data = None if patch is None else json.dumps({'patch': patch}).encode()
+        if data:
+            headers['Content-Type'] = 'application/json'
+        req = urllib.request.Request(f'http://127.0.0.1:{self.server.server_port}' + path,
+                                     data=data, headers=headers, method=method)
+        try:
+            response = urllib.request.urlopen(req)
+        except urllib.error.HTTPError as error:
+            response = error
+        body = response.read()
+        return response.status, dict(response.headers), json.loads(body) if body else None
+
+    def test_token_free_data_and_real_summary(self):
+        status, headers, data = self.request('/api/central-detail')
+        self.assertEqual(status, 200)
+        self.assertEqual(headers['Cache-Control'], 'no-store')
+        status, _, data = self.request('/api/central-summary')
+        self.assertEqual(status, 200)
+        self.assertEqual(data['cpu'], 48.2)
+        self.assertEqual(data['disk']['total_bytes'], 1000)
+        self.assertEqual(data['counts']['running'], 1)
+        self.assertNotIn('jobs', data)
+
+    def test_user_origin_and_listener_are_required(self):
+        self.assertEqual(self.request(user='mallory@example.com')[0], 401)
+        self.assertEqual(self.request(user='')[0], 401)
+        self.assertEqual(self.request(origin='https://attacker.example')[0], 401)
+        original = self.server.server_address
+        self.server.server_address = ('0.0.0.0', original[1])
+        self.assertEqual(self.request()[0], 401)
+        self.server.server_address = original
+
+    def test_shared_settings_merge_and_user_isolation(self):
+        self.assertEqual(self.request(patch={'artOff': True})[0], 200)
+        status, _, data = self.request(patch={'interval': 30})
+        self.assertEqual(data, {'revision': 2, 'preferences': {'artOff': True, 'interval': 30}})
+        self.assertEqual(self.request()[2], data)
+        self.assertEqual(self.request(user='bob@example.com')[2]['preferences'], {})
+        self.assertEqual(self.request(patch={'token': 'secret'})[0], 400)
+        self.assertEqual(self.request(patch={'interval': True})[0], 400)
+        self.assertEqual(self.request(patch={'interval': 1})[0], 400)
+        self.assertEqual(self.request()[2]['revision'], 2)
+
+    def test_preflight_and_legacy_auth(self):
+        status, headers, _ = self.request(method='OPTIONS', user='')
+        self.assertEqual(status, 204)
+        self.assertEqual(headers['Access-Control-Allow-Origin'], ORIGIN)
+        self.assertEqual(self.request(method='OPTIONS', origin='https://attacker.example')[0], 403)
+        self.assertEqual(self.request('/api/central-detail', user='', extra={'Authorization': 'Bearer legacy'})[0], 200)
+        self.assertEqual(self.request(user='', extra={'Authorization': 'Bearer legacy'})[0], 401)
+
+    def test_framing_only_changes_original_document(self):
+        handler = self.server.RequestHandlerClass
+        class Probe(handler):
+            def __init__(self):
+                self._headers_buffer = []
+        probe = Probe()
+        probe.request_version = 'HTTP/1.1'
+        probe.path = '/'
+        probe.send_header('X-Frame-Options', 'DENY')
+        probe.send_header('Content-Security-Policy', "default-src 'none'; frame-ancestors 'none'; base-uri 'none'")
+        headers = b''.join(probe._headers_buffer).decode()
+        self.assertNotIn('X-Frame-Options', headers)
+        self.assertIn("frame-ancestors 'self' " + ORIGIN, headers)
+        self.assertIn("default-src 'none'", headers)
+        probe._headers_buffer = []
+        probe.path = '/api/central-detail'
+        probe.send_header('X-Frame-Options', 'DENY')
+        self.assertIn(b'X-Frame-Options: DENY', b''.join(probe._headers_buffer))
+
+    def test_original_ui_scripts_remain_and_font_is_normalized(self):
+        with urllib.request.urlopen(f'http://127.0.0.1:{self.server.server_port}/') as response:
+            body = response.read()
+            self.assertEqual(int(response.headers['Content-Length']), len(body))
+            self.assertEqual(response.headers['Content-Security-Policy'], "frame-ancestors 'self' " + ORIGIN)
+            self.assertIn(b'font-family:Arial,"Segoe UI",sans-serif', body)
+            self.assertIn(b'<button id="original-action">Run</button>', body)
+            self.assertIn(b'<script>window.original=true</script>', body)
+
+
+class InstallerTests(unittest.TestCase):
+    def test_patch_backup_execution_and_repeat_guard(self):
+        with tempfile.TemporaryDirectory() as temp:
+            monitor = pathlib.Path(temp) / 'monitor.py'
+            source = '''# DFT_CENTRAL_V2
+from pathlib import Path
+SOURCE_FILE = Path(__file__)
+CENTRAL_ORIGIN = 'https://example.github.io'
+UI_VERSION = 'test'
+def snapshot(): return {}
+class Handler:
+    def central_auth(self): return False
+    def do_GET(self): pass
+    def do_POST(self): pass
+    def do_OPTIONS(self): pass
+    def _central(self, preflight=False): pass
+    def end_headers(self): pass
+    def send_header(self, name, value): pass
+    def send(self, *args, **kwargs): pass
+print('monitor loaded')
+'''
+            monitor.write_text(source)
+            script = pathlib.Path(__file__).resolve().parents[1] / 'upgrade_auto.py'
+            command = [sys.executable, '-B', str(script), '--file', str(monitor), '--user', 'alice@example.com']
+            result = subprocess.run(command, capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            ast.parse(monitor.read_text())
+            self.assertEqual(monitor.with_name('monitor.py.auto-backup').read_text(), source)
+            run = subprocess.run([sys.executable, '-B', str(monitor)], capture_output=True, text=True)
+            self.assertEqual(run.returncode, 0, run.stderr)
+            self.assertIn('monitor loaded', run.stdout)
+            updated = monitor.read_text()
+            repeated = subprocess.run(command, capture_output=True, text=True)
+            self.assertNotEqual(repeated.returncode, 0)
+            self.assertEqual(monitor.read_text(), updated)
+
+
+if __name__ == '__main__':
+    unittest.main()

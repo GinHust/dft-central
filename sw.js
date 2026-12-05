@@ -1,1 +1,26 @@
-const CACHE='dft-central-v25-6';const FILES=['./','./index.html','./manifest.webmanifest','./icon.svg','./banner.webp','./waves.webp','./pc.webp','./truong.webp'];self.addEventListener('install',e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(FILES)).then(()=>self.skipWaiting())));self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k.startsWith('dft-central-')&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));self.addEventListener('fetch',e=>{if(e.request.method!=='GET'||new URL(e.request.url).origin!==self.location.origin||!e.request.url.startsWith(self.registration.scope))return;e.respondWith(fetch(e.request).then(r=>{if(r.ok){let copy=r.clone();caches.open(CACHE).then(c=>c.put(e.request,copy))}return r}).catch(()=>caches.match(e.request).then(r=>r||(e.request.mode==='navigate'?caches.match('./'):Response.error()))))});
+const VERSION = '26.0';
+const CACHE = 'dft-central-v' + VERSION;
+const FILES = ['./', './index.html', './styles.css?v=' + VERSION,
+  './hosts.js?v=' + VERSION, './telemetry.js?v=' + VERSION, './device-sync.js?v=' + VERSION,
+  './app.js?v=' + VERSION, './updates.js?v=' + VERSION,
+  './manifest.webmanifest', './icon.svg', './banner.webp', './waves.webp', './pc.webp', './truong.webp'];
+// Install fails atomically if any release file is unavailable.
+self.addEventListener('install', event => event.waitUntil(
+  caches.open(CACHE).then(cache => cache.addAll(FILES)).then(() => self.skipWaiting())
+));
+self.addEventListener('activate', event => event.waitUntil(
+  caches.keys().then(keys => Promise.all(keys.filter(key => key.startsWith('dft-central-') && key !== CACHE)
+    .map(key => caches.delete(key)))).then(() => self.clients.claim())
+));
+self.addEventListener('fetch', event => {
+  const url = new URL(event.request.url);
+  if (event.request.method !== 'GET' || url.origin !== self.location.origin ||
+      !url.href.startsWith(self.registration.scope) || url.pathname.includes('/api/')) return;
+  const relative = './' + url.href.slice(self.registration.scope.length);
+  if (event.request.mode !== 'navigate' && !FILES.includes(relative)) return;
+  // One matching cached release for HTML, CSS and JS, even while deploying.
+  event.respondWith(caches.open(CACHE).then(async cache => {
+    const cached = await cache.match(event.request.mode === 'navigate' ? './index.html' : event.request);
+    return cached || fetch(event.request);
+  }));
+});
