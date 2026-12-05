@@ -5,14 +5,14 @@ const path = require('node:path');
 const http = require('node:http');
 const root = path.resolve(__dirname, '..');
 const staticFiles = ['index.html','styles.css','hosts.js','app.js','telemetry.js','device-sync.js','updates.js','sw.js','manifest.webmanifest','icon.svg','banner.webp','waves.webp','pc.webp','truong.webp'];
-let release = '26.0';
+let release = '26.1';
 const server = http.createServer((req,res) => {
   const file = new URL(req.url,'http://local').pathname.slice(1) || 'index.html';
   if (!staticFiles.includes(file)) {res.writeHead(404);res.end();return;}
   const type = {'.html':'text/html','.css':'text/css','.js':'application/javascript','.svg':'image/svg+xml','.webp':'image/webp'};
   res.setHeader('Content-Type', type[path.extname(file)] || 'application/json');
   const contents=fs.readFileSync(path.join(root,file));
-  res.end(['index.html','sw.js'].includes(file)?contents.toString().replaceAll('26.0',release):contents);
+  res.end(['index.html','sw.js'].includes(file)?contents.toString().replaceAll('26.1',release):contents);
 });
 const snapshot = {
   cpu: 72.4, threads: 192, physical_cores: 96, cpu_model: 'AMD EPYC (test fixture)',
@@ -100,6 +100,16 @@ const snapshot = {
         }
       }
       await a.page.evaluate(()=>{setScope('all');select('overview')});await a.page.waitForTimeout(300);
+      const overview = await a.page.evaluate(() => {
+        const grid = document.querySelector('#machines').getBoundingClientRect();
+        const cards = [...document.querySelectorAll('#machines .machine')];
+        return {
+          visible: cards.every(card => card.getBoundingClientRect().bottom <= grid.bottom + 1),
+          label: parseFloat(getComputedStyle(document.querySelector('.metric-label')).fontSize),
+          reading: parseFloat(getComputedStyle(document.querySelector('.metric-reading')).fontSize)
+        };
+      });
+      assert(overview.visible && overview.label >= 16 && overview.reading >= 27, `Overview readability at ${width}: ${JSON.stringify(overview)}`);
       await a.page.screenshot({path:path.join(root,'.preview','console-'+width+'x'+height+'.png')});
     }
     const wrongFonts=await a.page.evaluate(()=>[...document.querySelectorAll('body *')].filter(el=>!getComputedStyle(el).fontFamily.startsWith('Arial')).map(el=>el.tagName));
@@ -176,16 +186,16 @@ const snapshot = {
     // The installed worker contains one complete release, with no machine APIs.
     const cached=await b.page.evaluate(async()=>{
       await navigator.serviceWorker.ready;
-      const cache=await caches.open('dft-central-v26.0');return (await cache.keys()).map(r=>r.url);
+      const cache=await caches.open('dft-central-v26.1');return (await cache.keys()).map(r=>r.url);
     });
-    assert(cached.some(url=>url.endsWith('telemetry.js?v=26.0')));
+    assert(cached.some(url=>url.endsWith('telemetry.js?v=26.1')));
     assert(!cached.some(url=>url.includes('/api/')));
-    release='26.0.1';
+    release='26.1.1';
     await b.page.evaluate(async()=>{const registration=await navigator.serviceWorker.getRegistration();await registration.update()});
-    await b.page.waitForFunction(()=>document.querySelector('.version')?.textContent.includes('26.0.1'));
+    await b.page.waitForFunction(()=>document.querySelector('.version')?.textContent.includes('26.1.1'));
     await b.context.setOffline(true);await b.page.reload();
     assert.equal(await b.page.locator('.metric-dial').count(),8);
-    assert((await b.page.locator('.version').innerText()).includes('26.0.1'));
+    assert((await b.page.locator('.version').innerText()).includes('26.1.1'));
     await b.context.setOffline(false);
     console.log('PASS: host command routing, MPI, queue controls, notifications, native UI, offline isolation; 1366x768/1920x1080/2560x1440, internal scrolling, Arial/header; real-value gauges, unknown sensors, 6 widths/all tabs, token-free requests, 2-device settings, offline retry, honest auth failure, release auto-update and offline reload.');
   } finally {await browser.close();await new Promise(resolve=>server.close(resolve))}

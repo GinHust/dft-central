@@ -1,4 +1,4 @@
-const VERSION = '26.0';
+const VERSION = '26.1';
 const CACHE = 'dft-central-v' + VERSION;
 const FILES = ['./', './index.html', './styles.css?v=' + VERSION,
   './hosts.js?v=' + VERSION, './telemetry.js?v=' + VERSION, './device-sync.js?v=' + VERSION,

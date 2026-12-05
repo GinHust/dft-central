@@ -1,4 +1,4 @@
-DFT Console v26.0
+DFT Console v26.1
 
 Trung tâm điều khiển đa máy chủ:
 

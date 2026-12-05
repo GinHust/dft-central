@@ -31,33 +31,30 @@ globalThis.DFTTelemetry = (() => {
       temperature: {value: temperature, critical, limit: critical ?? 100, source: typeof sensor.source === 'string' ? sensor.source : 'Cảm biến CPU'}
     };
   }
-  function dial({label, value, unit = '%', max = 100, color, detail, note, stale = false}) {
-    const known = number(value) !== null;
-    const progress = known ? Math.max(0, Math.min(1, value / max)) : 0;
-    const angle = -130 + 260 * progress;
-    const ticks = Array.from({length: 27}, (_, i) => `<line x1="80" y1="17" x2="80" y2="${i % 5 === 0 ? 23 : 20}" transform="rotate(${-130 + i * 10} 80 80)"/>`).join('');
-    return `<div class="metric-dial ${known ? '' : 'metric-unknown'} ${stale ? 'metric-stale' : ''}" style="--dial-color:${color}">
-      <div class="metric-label">${escape(label)}</div>
-      <svg viewBox="0 0 160 140" role="img" aria-label="${escape(label)}: ${known ? format(value) + unit : 'Chưa có dữ liệu'}${stale ? ', dữ liệu cũ' : ''}">
-        <g class="dial-ticks">${ticks}</g>
-        <circle class="dial-track" cx="80" cy="80" r="48" pathLength="360" stroke-dasharray="260 100" transform="rotate(140 80 80)"/>
-        <circle class="dial-fill" cx="80" cy="80" r="48" pathLength="360" stroke-dasharray="${(progress * 260).toFixed(2)} 360" transform="rotate(140 80 80)"/>
-        ${known ? `<g class="dial-needle" transform="rotate(${angle} 80 80)"><path d="M78 43 82 43 81 54 79 54Z"/></g>` : ''}
-        <text x="80" y="84" class="dial-number" text-anchor="middle">${known ? format(value) : '—'}</text>
-        <text x="80" y="101" class="dial-unit" text-anchor="middle">${known ? escape(unit) : 'Chưa có dữ liệu'}</text>
-        <text x="28" y="131" class="dial-scale">0</text><text x="132" y="131" text-anchor="end" class="dial-scale">${format(max)}</text>
+  function dial(label, value, color, detail, description, unit = '%', maximum = 100) {
+    const known = value !== null;
+    const fill = known ? Math.max(0, Math.min(100, 100 * value / maximum)) : 0;
+    return `<div class="metric-dial" style="--accent:${color}" title="${escape(description)}">
+      <span class="metric-label">${escape(label)}</span>
+      <span class="metric-reading">${format(value)}${known ? `<small>${unit}</small>` : ''}</span>
+      <svg class="meter" aria-hidden="true" viewBox="0 0 48 42">
+        <path class="meter-track" pathLength="100" d="M8 35 A20 20 0 1 1 40 35"/>
+        ${fill > 0 ? `<path class="meter-fill" pathLength="100" stroke-dasharray="${fill} 100" d="M8 35 A20 20 0 1 1 40 35"/>` : ''}
       </svg>
-      <div class="metric-detail">${escape(detail)}</div><div class="metric-note">${escape(note)}</div>
+      <span class="metric-detail">${escape(detail)}</span>
     </div>`;
   }
+
   function render(data, stale = false) {
-    const m = read(data), disk = m.disk, thermal = m.temperature;
-    const usageColor = (value, normal) => value >= 95 ? '#dc655b' : value >= 85 ? '#d79a36' : normal;
-    return `<div class="instrument-grid">
-      ${dial({label: 'CPU', value: m.cpu, color: usageColor(m.cpu, '#1a9c77'), detail: m.threads === null ? 'Chưa có thông số CPU' : `${format(m.threads)} luồng xử lý`, note: 'Mức sử dụng hiện tại', stale})}
-      ${dial({label: 'Bộ nhớ RAM', value: m.ram.percent, color: usageColor(m.ram.percent, '#4d8fca'), detail: `${format(m.ram.used)} / ${format(m.ram.total)} GiB`, note: 'Đã dùng / tổng dung lượng', stale})}
-      ${dial({label: 'Ổ lưu trữ', value: disk.percent, color: usageColor(disk.percent, '#8a78c4'), detail: `${bytes(disk.available)} / ${bytes(disk.total)}`, note: disk.percent === null ? 'Chưa có thông số ổ đĩa' : disk.reservedIncluded ? 'Khả dụng / tổng · vòng gồm dự trữ' : 'Khả dụng / tổng · vòng đã dùng', stale})}
-      ${dial({label: 'Nhiệt độ CPU', value: thermal.value, unit: '°C', max: thermal.limit, color: thermal.critical !== null && thermal.value >= thermal.critical ? '#dc655b' : '#d99543', detail: thermal.critical === null ? thermal.source : `Ngưỡng cảm biến: ${format(thermal.critical)} °C`, note: thermal.value === null ? 'Máy chưa cung cấp cảm biến' : thermal.critical === null ? 'Thang đo 0–100 °C' : 'Theo giới hạn cảm biến máy', stale})}
+    const {cpu, threads, ram, disk, temperature} = read(data);
+    const diskSpace = disk.total === null ? 'Chưa có dung lượng' : `Trống ${bytes(disk.available)} / ${bytes(disk.total)}`;
+    const memory = ram.total === null ? 'Chưa có dung lượng' : `Dùng ${format(ram.used)} / ${format(ram.total)} GiB`;
+    const sensor = temperature.value === null ? 'Chưa có cảm biến' : temperature.critical === null ? temperature.source : `Giới hạn ${format(temperature.critical)} °C`;
+    return `<div class="instrument-grid${stale ? ' is-stale' : ''}">
+      ${dial('CPU', cpu, '#097b69', threads === null ? 'Chưa có số luồng' : format(threads) + ' luồng xử lý', 'Mức sử dụng CPU')}
+      ${dial('Bộ nhớ RAM', ram.percent, '#3872b2', memory, 'Bộ nhớ đã dùng')}
+      ${dial('Ổ đĩa', disk.percent, '#8261a8', diskSpace, disk.reservedIncluded ? 'Phần không khả dụng gồm cả dung lượng dự trữ' : 'Dung lượng đã dùng')}
+      ${dial('Nhiệt độ CPU', temperature.value, '#c37229', sensor, 'Nhiệt độ theo cảm biến máy chủ', '°C', temperature.limit)}
     </div>`;
   }
   return {read, render, bytes};
