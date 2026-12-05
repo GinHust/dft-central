@@ -2,9 +2,11 @@
 """Install token-free Tailscale auth and shared settings into an existing V2 monitor."""
 import argparse
 import ast
+import hashlib
 import json
 import os
 import pathlib
+import re
 import shutil
 import sys
 
@@ -52,16 +54,17 @@ def main():
         print('Monitor:', path)
     else:
         path = pathlib.Path(args.file).expanduser().resolve()
-    source = path.read_text()
+    source = path.read_text(encoding='utf-8')
     extension = pathlib.Path(__file__).with_name('central_auto.py').resolve()
     extension_source = extension.read_text(encoding='utf-8')
     ast.parse(extension_source)
+    revision = '# DFT_CONSOLE_EXTENSION ' + hashlib.sha256(extension.read_bytes()).hexdigest()[:16]
     if 'DFT_CENTRAL_AUTO_V1' in source:
         if args.discover and 'from central_auto import install as _install_central_auto' in source:
             destination = path.with_name('central_auto.py')
             if not destination.is_file():
                 parser.error('Thiếu central_auto.py cạnh monitor đang chạy.')
-            if destination.read_bytes() == extension.read_bytes() and 'DFT_CONSOLE_PUSH_V1' in source:
+            if destination.read_bytes() == extension.read_bytes() and revision in source:
                 print('Monitor đã được cập nhật.')
                 return
             backup_module = destination.with_name('central_auto.py.pre-push')
@@ -70,12 +73,13 @@ def main():
             temp_module = destination.with_name('central_auto.py.push-tmp')
             shutil.copy2(extension, temp_module)
             os.replace(temp_module, destination)
-            if 'DFT_CONSOLE_PUSH_V1' not in source:
+            if revision not in source:
                 temp = path.with_name(path.name + '.push-tmp')
-                temp.write_text(source + '\n# DFT_CONSOLE_PUSH_V1\n')
+                source = re.sub(r'^# DFT_CONSOLE_EXTENSION [0-9a-f]+\n', '', source, flags=re.M)
+                temp.write_text(source + '\n' + revision + '\n', encoding='utf-8')
                 shutil.copymode(path, temp)
                 os.replace(temp, path)
-            print('Đã cập nhật Web Push. Nếu monitor không tự tải lại, khởi động lại dịch vụ monitor hiện có.')
+            print('Đã cập nhật chế độ duyệt trình duyệt. Monitor đang theo dõi mã nguồn sẽ tự tải lại.')
             return
         parser.error('Already upgraded; update central_auto.py only for future extension fixes.')
     if 'DFT_CENTRAL_V2' not in source:
@@ -95,7 +99,7 @@ def main():
     if not users or any(len(user) > 256 for user in users):
         parser.error('At least one valid allowed Tailscale login is required.')
     lines = source.splitlines(keepends=True)
-    lines.insert(classes[0].end_lineno, '\n# DFT_CENTRAL_AUTO_V1\n# DFT_CONSOLE_PUSH_V1\nfrom central_auto import install as _install_central_auto\n_install_central_auto(Handler, SOURCE_FILE, CENTRAL_ORIGIN, snapshot, UI_VERSION)\n\n')
+    lines.insert(classes[0].end_lineno, '\n# DFT_CENTRAL_AUTO_V1\n# DFT_CONSOLE_PUSH_V1\n' + revision + '\nfrom central_auto import install as _install_central_auto\n_install_central_auto(Handler, SOURCE_FILE, CENTRAL_ORIGIN, snapshot, UI_VERSION)\n\n')
     updated = ''.join(lines)
     ast.parse(updated)
     backup = path.with_name(path.name + '.auto-backup')
@@ -114,7 +118,7 @@ def main():
         json.dump(users, output)
     shutil.copy2(path, backup)
     temp = path.with_name(path.name + '.auto-tmp')
-    temp.write_text(updated)
+    temp.write_text(updated, encoding='utf-8')
     shutil.copymode(path, temp)
     os.replace(temp, path)
     print('Updated:', path, '\nBackup:', backup)

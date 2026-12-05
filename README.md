@@ -1,4 +1,4 @@
-DFT Console v26.10
+DFT Console v26.11
 
 Chọn tab **PC**, **HP Z840** hoặc tên máy trên thẻ Tổng quan để mở trực tiếp ứng dụng gốc trong cùng cửa sổ. Các lối tắt đã lưu [PC](https://ginhust.github.io/dft-central/?may=pc) và [HP Z840](https://ginhust.github.io/dft-central/?may=truong) cũng chuyển đến ứng dụng tương ứng.
 
@@ -48,6 +48,18 @@ tailscale serve status
 ```
 
 Trạng thái cần thấy là `:8443 (tailnet only)`. Thiết bị truy cập cần có quyền tới cổng này trong tailnet. [Tailscale Serve và danh tính người dùng](https://tailscale.com/docs/features/tailscale-serve#identity-headers)
+
+#### Duyệt Safari một lần trên HP Z840
+
+Trên HP, chạy gói cập nhật ở trên bằng người dùng đang chạy monitor. Mở Console trên iPad và chọn **Duyệt trình duyệt này** trên thẻ HP hoặc trong Cài đặt. Console hiện mã dùng trong 10 phút. Tại Terminal của HP, chạy lệnh mà Console hiển thị. Ví dụ dưới đây sẽ hỏi mã ngay tại Terminal:
+
+```sh
+python3 ~/JobMonitor/central_auto.py approve
+```
+
+Safari tự nhận kết quả và dùng địa chỉ HTTPS công khai của HP cho số liệu, thao tác và thông báo. Việc gỡ ứng dụng VPN trên iPad không ảnh hưởng kết nối này. Giữ Funnel trên HP để địa chỉ đó còn truy cập được từ Internet. Quyền gắn với nơi lưu dữ liệu của trình duyệt trên thiết bị. Khi chuyển sang một trình duyệt khác hoặc xóa dữ liệu trang, hãy duyệt lại. Nếu ứng dụng thêm vào Màn hình chính có bộ nhớ riêng, thực hiện bước duyệt trong chính ứng dụng đó.
+
+Người dùng monitor có thể xem các trình duyệt đã duyệt bằng `python3 ~/JobMonitor/central_auto.py list` và thu hồi bằng `python3 ~/JobMonitor/central_auto.py revoke MÃ`. Thông tin xác thực riêng cho từng trình duyệt chỉ đi qua HTTPS tới máy đã cấp quyền. Monitor lưu bản băm và tài khoản trong thư mục `.central-browsers` bên cạnh `monitor.py`. Chỉ duyệt mã hiển thị trên thiết bị bạn đang cầm.
 
 #### Cài từ mã nguồn
 

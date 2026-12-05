@@ -12,7 +12,7 @@ import ast
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
-from central_auto import install
+from central_auto import BrowserAccess, install
 
 ORIGIN = 'https://example.github.io'
 
@@ -62,11 +62,16 @@ class AutoConnectionTests(unittest.TestCase):
                 super().end_headers()
 
         self.subscriptions = []
+        self.devices = {}
         def push_action(path, body):
             self.subscriptions.append((path, body))
             return 200, {'token': 'fixture-device-reference'}
         for name, value in {
             'PUSH_PUBLIC': 'fixture-public-key',
+            'PUSH_LOCK': threading.Lock(),
+            'PUSH_STATE': {'devices':self.devices},
+            'push_save': lambda: None,
+            'push_delivery_once': lambda retry: list(self.devices),
             'push_action': push_action,
             'delivery_payload': lambda event, count, token, sub: {
                 'web_push': 8030, 'token': token, 'notification': {'title': 'DFT', 'body': 'done'}},
@@ -130,6 +135,41 @@ class AutoConnectionTests(unittest.TestCase):
         self.assertEqual(self.request(patch={'interval': True})[0], 400)
         self.assertEqual(self.request(patch={'interval': 1})[0], 400)
         self.assertEqual(self.request()[2]['revision'], 2)
+
+    def test_browser_requires_local_approval_and_is_revocable(self):
+        route = '/api/central-browser'
+        self.assertEqual(self.request(route,user='',origin='https://wrong.invalid',body={'action':'pair'})[0],403)
+        status,_,entry = self.request(route,user='',body={'action':'pair'})
+        self.assertEqual(status,201)
+        auth = {'Authorization':'Bearer '+entry['credential']}
+        access = BrowserAccess(self.root)
+        self.assertEqual(self.request(route,user='',extra=auth)[2],{'approved':False})
+        self.assertEqual(self.request('/api/central-detail',user='',extra=auth)[0],401)
+        code = entry['code'].replace('-','')
+        self.assertFalse(access.approve(code,'unlisted@example.invalid'))
+        self.assertTrue(access.approve(code,'alice@example.com'))
+        self.assertFalse(access.approve(code,'bob@example.com'))
+        self.assertEqual(self.request('/api/central-detail',user='',extra=auth)[0],200)
+        self.assertEqual(self.request('/api/central-summary',user='',extra=auth)[2]['cpu'],48.2)
+        self.assertEqual(self.request('/api/central-session',user='',extra=auth)[2]['mode'],'browser')
+        self.assertEqual(self.request(route,user='',origin='https://wrong.invalid',extra=auth)[0],401)
+        self.assertEqual(self.request('/api/central-push',user='',extra=auth,body={'subscription':{'endpoint':'fixture','keys':{}}})[0],200)
+        self.assertEqual(len(self.subscriptions[-1][1]['subscription']['_dft_browser']),64)
+        deliver = sys.modules[__name__].push_delivery_once
+        self.devices.update(browser={'subscription':self.subscriptions[-1][1]['subscription']},native={'subscription':{}})
+        self.assertEqual(set(deliver({})),{'browser','native'})
+        self.assertTrue(access.revoke(code))
+        self.assertEqual(deliver({}),['native'])
+        self.assertEqual(self.request('/api/central-detail',user='',extra=auth)[0],401)
+        self.assertEqual(self.request(route,user='',extra=auth)[0],401)
+
+    def test_pairing_code_expires_and_database_contains_no_bearer(self):
+        access = BrowserAccess(self.root)
+        with patch('central_auto.time.time',return_value=10):
+            _,entry = access.issue(ORIGIN)
+        self.assertFalse(access.approve(entry['code'].replace('-',''),'alice@example.com'))
+        self.assertIsNone(access.lookup(access.digest(ORIGIN,'Bearer '+entry['credential'])))
+        self.assertNotIn(entry['credential'].encode(),access.database.read_bytes())
 
     def test_console_push_uses_approved_identity_and_the_existing_sender(self):
         route = '/api/central-push'

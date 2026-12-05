@@ -4,15 +4,15 @@ const fs = require('node:fs');
 const path = require('node:path');
 const http = require('node:http');
 const root = path.resolve(__dirname, '..');
-const staticFiles = ['index.html','styles.css','hosts.js','app.js','telemetry.js','device-sync.js','device-notices.js','notify-worker.js','updates.js','sw.js','manifest.webmanifest','icon.svg','lotus.svg','icon-180.png','icon-192.png','icon-512.png','banner.webp','waves.webp','pc.webp','truong.webp'];
-let release = '26.10';
+const staticFiles = ['index.html','styles.css','hosts.js','browser-access.js','app.js','telemetry.js','device-sync.js','device-notices.js','notify-worker.js','updates.js','sw.js','manifest.webmanifest','icon.svg','lotus.svg','icon-180.png','icon-192.png','icon-512.png','banner.webp','waves.webp','pc.webp','truong.webp'];
+let release = '26.11';
 const server = http.createServer((req,res) => {
   const file = new URL(req.url,'http://local').pathname.slice(1) || 'index.html';
   if (!staticFiles.includes(file)) {res.writeHead(404);res.end();return;}
   const type = {'.html':'text/html','.css':'text/css','.js':'application/javascript','.svg':'image/svg+xml','.webp':'image/webp','.png':'image/png'};
   res.setHeader('Content-Type', type[path.extname(file)] || 'application/json');
   const contents=fs.readFileSync(path.join(root,file));
-  res.end(['index.html','sw.js'].includes(file)?contents.toString().replaceAll('26.10',release):contents);
+  res.end(['index.html','sw.js'].includes(file)?contents.toString().replaceAll('26.11',release):contents);
 });
 const snapshot = {
   cpu: 72.4, threads: 192, physical_cores: 96, cpu_model: 'AMD EPYC (test fixture)',
@@ -146,6 +146,39 @@ const snapshot = {
         assert.equal(publicWrites.length,0,'Replayed a failed write via Funnel');
         assert.equal(await fresh.page.locator('#scope-tabs [data-scope="truong"]').getAttribute('href'),'https://truong.tail9fca90.ts.net/');
       } finally {await fresh.context.close();}
+      const paired=await device(false,{...devices['iPad (gen 7)'],serviceWorkers:'block'},undefined,tabletEngine);
+      try {
+        const {context,page}=paired;
+        let approved=false,issued=0;
+        const credential='dftb1.'+'M'.repeat(43);
+        const attempts=[];
+        context.on('request',req=>{if(req.url().includes('.ts.net'))attempts.push({url:req.url(),auth:req.headers().authorization})});
+        await context.route('https://truong.tail9fca90.ts.net/api/**',r=>{
+          const req=r.request(),path=new URL(req.url()).pathname;
+          const headers={'Access-Control-Allow-Origin':base,'Access-Control-Allow-Headers':'Content-Type, Authorization','Access-Control-Allow-Methods':'GET, POST, OPTIONS'};
+          if(req.method()==='OPTIONS')return r.fulfill({status:204,headers});
+          if(path==='/api/central-browser' && req.method()==='POST'){
+            issued++;
+            return r.fulfill({status:201,headers,json:{credential,code:'ABCD-2345',expires:Math.floor(Date.now()/1000)+600}});
+          }
+          if(req.headers().authorization!=='Bearer '+credential || (!approved && path!=='/api/central-browser')) return r.fulfill({status:401,headers,json:{}});
+          return r.fulfill({headers,json:path==='/api/central-browser'?{approved}:path==='/api/central-control'?notices.truong:dataByHost.truong});
+        });
+        await page.evaluate(()=>refresh());
+        await page.locator('#machines [data-pair-host="truong"]').click();
+        await page.waitForFunction(()=>document.querySelector('#browser-code').textContent==='ABCD-2345');
+        assert.match(await page.locator('#browser-command').innerText(),/approve ABCD-2345/);
+        assert.equal(await page.evaluate(()=>state.truong.ok),false);
+        approved=true;
+        await page.waitForFunction(()=>state.truong.ok && !!state.truong.history);
+        await page.reload();
+        await page.waitForFunction(()=>state.truong.ok && !!state.truong.detail);
+        await page.evaluate(()=>control(hosts.find(h=>h.id==='truong'),'push/status',{history:true}));
+        assert.equal(issued,1);
+        assert(attempts.some(r=>r.auth==='Bearer '+credential && r.url.endsWith('/api/central-detail')));
+        assert(attempts.every(r=>r.auth!=='Bearer '+credential || new URL(r.url).origin==='https://truong.tail9fca90.ts.net'));
+        assert(attempts.every(r=>!r.url.includes(credential)));
+      } finally {await paired.context.close();}
       for (const desktopUA of [false,true]) {
         const api=[];
         const profile={...devices['iPad (gen 7)'],serviceWorkers:'block'};
@@ -592,16 +625,16 @@ const snapshot = {
     // The installed worker contains one complete release, with no machine APIs.
     const cached=await b.page.evaluate(async()=>{
       await navigator.serviceWorker.ready;
-      const cache=await caches.open('dft-central-v26.10');return (await cache.keys()).map(r=>r.url);
+      const cache=await caches.open('dft-central-v26.11');return (await cache.keys()).map(r=>r.url);
     });
-    assert(cached.some(url=>url.endsWith('telemetry.js?v=26.10')));
+    assert(cached.some(url=>url.endsWith('telemetry.js?v=26.11')));
     assert(!cached.some(url=>url.includes('/api/')));
-    release='26.10.1';
+    release='26.11.1';
     await b.page.evaluate(async()=>{const registration=await navigator.serviceWorker.getRegistration();await registration.update()});
-    await b.page.waitForFunction(()=>document.querySelector('.version')?.textContent.includes('26.10.1'));
+    await b.page.waitForFunction(()=>document.querySelector('.version')?.textContent.includes('26.11.1'));
     await b.context.setOffline(true);await b.page.reload();
     assert.equal(await b.page.locator('.metric-dial').count(),8);
-    assert((await b.page.locator('.version').innerText()).includes('26.10.1'));
+    assert((await b.page.locator('.version').innerText()).includes('26.11.1'));
     await b.context.setOffline(false);
     console.log('PASS: host command routing, MPI, queue controls, notifications, native UI, offline isolation; 1366x768/1920x1080/2560x1440, internal scrolling, Arial/header; real-value gauges, unknown sensors, 6 widths/all tabs, token-free requests, 2-device settings, offline retry, honest auth failure, release auto-update and offline reload.');
   } finally {await browser.close();await new Promise(resolve=>server.close(resolve))}

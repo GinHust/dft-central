@@ -5,7 +5,7 @@
   --cobalt: #103f91;
   --cyan: #57d9f5;
   --lime: #c3f657;
-  --lotus:url('./lotus.svg?v=26.10');
+  --lotus:url('./lotus.svg?v=26.11');
   --ink: #102949;
   --secondary: #425c74;
   --muted: #526a81;
@@ -275,6 +275,13 @@ dialog::backdrop { background: #0a264e70; }
 #dialog-input { display: block; width: 100%; }
 #dialog-confirm { background: #125ba7; color: #fff; }
 #dialog-message { overflow-wrap: anywhere; }
+#browser-approval { max-width:min(480px,94vw); border:1px solid var(--line); border-radius:14px; padding:20px; color:var(--ink); }
+#browser-approval::backdrop { background:#10294966; }
+#browser-message { margin:12px 0; }
+#browser-code,#browser-command { display:block; margin:10px 0; }
+#browser-code { font-size:24px; letter-spacing:.08em; }
+#browser-command { padding:10px; border-radius:8px; background:#edf4fa; font-family:var(--font-ui); overflow-wrap:anywhere; user-select:all; }
+#browser-approval [hidden] { display:none; }
 
 @media (min-width:1101px) {
   html,body { height:100dvh; overflow:hidden; }

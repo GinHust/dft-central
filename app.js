@@ -96,22 +96,27 @@ function machine(host) {
   const trend = snapshot.series.length > 1
     ? `<div class="trend-row"><span>Xu hướng CPU</span>${spark(snapshot,host.id)}</div>` : '';
   const header = `<div class="hardware">${portrait}<h3><a class="host-title" href="${esc(host.url)}/" rel="noreferrer" aria-label="Mở ứng dụng ${esc(host.name)}">${esc(host.name)} ${icon('external')}</a></h3>
-    ${signal}<span class="sample-note"${note ? '' : ' hidden'}>${note}</span>${trend}</div>`;
+    ${signal}<span class="sample-note"${note ? '' : ' hidden'}>${note}</span>${host.browserPairing && snapshot.accessStatus ? '<button type="button" data-pair-host="'+host.id+'">Duyệt trình duyệt này</button>' : ''}${trend}</div>`;
   return `<article class="machine${data ? '' : ' no-sample'}" data-machine="${host.id}" aria-label="${esc(host.name)}">${header}
     ${data ? `<div class="job-tile">${jobRow(host,'running',snapshot.activity,counts.running)}${jobRow(host,'queued',snapshot.nextQueued,counts.queued)}</div>
     ${DFTTelemetry.render(data,cached)}` : ''}</article>`;
 }
 // Only cache explicit access denials for reads. Each endpoint has its own permissions.
 const deniedReads = new Map();
-addEventListener('storage',event=>{
-  const host = hosts.find(item=>event.key==='token:'+item.id);
+function refreshAccess(host) {
   if (!host) return;
   for (const key of deniedReads.keys()) if (key.startsWith(host.id+'/')) deniedReads.delete(key);
   state[host.id].nextRetry = state[host.id].nextNotices = 0;
   if (!document.hidden) refresh();
+}
+addEventListener('storage',event=>refreshAccess(hosts.find(item=>event.key==='token:'+item.id)));
+addEventListener('dft-browser-change',event=>{
+  tailnetRoutes.delete(event.detail);
+  refreshAccess(hosts.find(item=>item.id===event.detail));
 });
 async function fetchHost(host,origin,path,body,timeoutMs=8000) {
-  const token = origin === host.url && path !== '/api/central-preferences' ? store.get('token:'+host.id) : null;
+  const browserKey = origin === host.url ? DFTBrowser.credential(host) : null;
+  const token = browserKey || (origin === host.url && path !== '/api/central-preferences' ? store.get('token:'+host.id) : null);
   const controller = new AbortController();
   const timeout = setTimeout(()=>controller.abort(),timeoutMs);
   try {
@@ -122,6 +127,7 @@ async function fetchHost(host,origin,path,body,timeoutMs=8000) {
     });
     if (result.ok) return await result.json();
     if (refused(result)) {
+      if (result.status===401 && browserKey) void DFTBrowser.check(host);
       const error = Object.assign(Error('Thao tác này nằm trong ứng dụng của máy'),{status:result.status});
       throw error;
     }
