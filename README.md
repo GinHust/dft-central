@@ -1,17 +1,17 @@
-DFT Console v26.4
+DFT Console v26.5
 
-**Mở ứng dụng** trên thẻ máy đưa người dùng vào màn hình quản lý của DFT Console. Hai liên kết trong phạm vi ứng dụng là [PC](https://ginhust.github.io/dft-central/?may=pc) và [HP Z840](https://ginhust.github.io/dft-central/?may=truong). Trang nhớ máy và chức năng khi tải lại hoặc quay lại từ ứng dụng gốc.
+Chọn tab **PC**, **HP Z840** hoặc tên máy trên thẻ Tổng quan để mở trực tiếp ứng dụng gốc trong cùng cửa sổ. Các lối tắt đã lưu [PC](https://ginhust.github.io/dft-central/?may=pc) và [HP Z840](https://ginhust.github.io/dft-central/?may=truong) cũng chuyển đến ứng dụng tương ứng.
 
-Console lấy dữ liệu tự động mỗi 5 giây khi đang mở, cập nhật khi trở lại màn hình hoặc có mạng, và chỉ chạy một lần lấy dữ liệu tại một thời điểm trên mỗi máy. Cấu hình “Thủ công” ở các phiên bản cũ không dừng lịch mới.
+Khi Console hiển thị trên màn hình, mỗi máy có thể nhận một lượt đọc mới mỗi giây. Kết quả hiển thị ngay khi máy trả lời. Một yêu cầu đang chờ sẽ hoàn tất trước khi máy đó được hỏi tiếp. Khi mất liên lạc, Console giữ bản đọc gần nhất, giãn dần thời gian thử lại đến 15 giây và thử ngay khi thiết bị có mạng hoặc khi mở lại ứng dụng. Thông báo và cài đặt cá nhân được đồng bộ độc lập với số đo.
 
 Khi một API quản lý từ chối thiết bị, Console cung cấp liên kết **Mở ứng dụng gốc** của đúng máy. HP Z840 có manifest standalone riêng và chặn iframe. Nếu muốn mở với cửa sổ độc lập, cài DFT Console qua **Cài ứng dụng** và mở từ biểu tượng. Muốn dùng giao diện gốc của HP Z840 theo cách tương tự thì cài từ chính địa chỉ HP Z840 trên thiết bị đó. Quyết định mở liên kết ngoài phạm vi ứng dụng do hệ điều hành và trình duyệt quản lý.
 
 Trung tâm điều khiển đa máy chủ:
 
-- Tab header gồm Tổng quan, PC và HP Z840. Chọn máy sẽ chuyển toàn bộ menu, tác vụ, hàng đợi, MPI, lịch sử, thông báo và tài nguyên sang đúng máy đó. ID `pc`/`truong`, URL API và các khóa cấu hình/token đã lưu được giữ nguyên; HP Z840 là tên hiển thị của máy `truong`.
+- Thanh điều hướng bên trái thuộc không gian Tổng quan. Các mục tác vụ, hàng đợi, MPI, lịch sử và thông báo tổng hợp dữ liệu từ các máy. Bộ lọc trong bảng giới hạn kết quả theo máy. HP Z840 là tên hiển thị của máy `truong`.
 - Điều khiển tác vụ tái sử dụng `/api/central-control`: dừng/xóa, giữ, tiếp tục, chạy lại, đổi thứ tự và hoán đổi. MPI được đọc từ `/api/central-detail`; nút dừng MPI điều khiển tác vụ DFT tương ứng, không tự thêm API kill PID chưa có trên máy chủ. Hàng đợi gửi kèm thứ tự dự kiến để giữ nguyên cơ chế kiểm tra xung đột của backend.
-- Giao diện gốc mở bên trong trang để sử dụng các chức năng riêng, tạo tác vụ và chức năng chưa có API trung tâm. Đây là UI thực của máy, không phải bản mô phỏng. Không báo tải thành công chỉ dựa vào sự kiện iframe load: máy chủ phải cho phép nhúng bằng CSP trước. Tải mới tự động được hoãn khi đang thao tác, mở hộp thoại hoặc đang dùng giao diện gốc để tránh mất dữ liệu đang nhập.
-- Một máy mất kết nối không chặn kết quả cập nhật của máy khác. Dữ liệu cũ được đánh dấu, không được cộng vào tổng; máy đang chọn vẫn hiển thị trạng thái ngoại tuyến và menu vẫn hoạt động.
+- Giao diện riêng của máy dùng địa chỉ HTTPS gốc và chức năng do máy chủ cung cấp. Nút Quay lại của trình duyệt đưa về Console. Console giữ màn hình nhập liệu khi cài bản cập nhật ứng dụng.
+- Một máy mất kết nối không chặn kết quả của máy khác. Trang Tổng quan đánh dấu dữ liệu cũ và chỉ cộng số liệu của máy trực tuyến.
 - Desktop từ 1101 px sử dụng Grid/Flex với `100dvh`, không cuộn toàn trang. Bảng tác vụ, MPI, danh sách thông báo và vùng nội dung dài có cuộn riêng. Điện thoại/máy tính bảng tiếp tục cuộn trang. Font thống nhất `Arial, "Segoe UI", sans-serif`, bao gồm SVG và hộp thoại xác nhận.
 
 Thêm máy chủ:

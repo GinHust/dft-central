@@ -1,11 +1,11 @@
 /* Shared preferences live on the existing PC monitor, scoped to Tailscale user. */
 globalThis.DFTSync = (() => {
   const key = 'ui:shared-preferences';
-  let config, pending = {}, running = false, applying = false, timer;
+  let config, pending = {}, running = false, applying = false, timer, nextReadAt = 0;
   const allowed = value => Object.fromEntries(Object.entries(value || {}).filter(([k,v]) =>
     ['artOff','railCollapsed'].includes(k) && typeof v === 'boolean'));
   function persist() { config.store.set(key, {pending}); }
-  function status(text) { const node = document.getElementById('sync-status'); if(node) node.textContent = text; }
+  function status(text) { const node = document.getElementById('sync-status'); if(node && node.textContent !== text) node.textContent = text; }
   async function sync() {
     if (!config || running || !navigator.onLine) return;
     running = true;
@@ -18,8 +18,10 @@ globalThis.DFTSync = (() => {
       const preferences = {...allowed(result.preferences), ...pending};
       applying = true;
       try {config.apply(preferences)} finally {applying = false}
-      status(Object.keys(pending).length ? 'Đang đồng bộ thay đổi…' : 'Cài đặt đã đồng bộ · ' + new Date().toLocaleTimeString('vi-VN'));
+      nextReadAt = Date.now() + (Object.keys(pending).length ? 0 : 5000);
+      status(Object.keys(pending).length ? 'Đang đồng bộ thay đổi…' : 'Cài đặt đã đồng bộ');
     } catch(error) {
+      nextReadAt = Date.now() + 30000;
       status(Object.keys(pending).length ? 'Cài đặt lưu trên thiết bị. Console sẽ tự đồng bộ khi máy PC sẵn sàng.' : 'Cài đặt hiển thị đang lưu trên thiết bị.');
     } finally {running = false}
   }
@@ -30,10 +32,11 @@ globalThis.DFTSync = (() => {
   function start(options) {
     config = options;
     pending = allowed(config.store.get(key)?.pending);
-    sync(); setInterval(sync, 10000);
+    sync();
     addEventListener('online', sync);
     addEventListener('offline', () => status('Thiết bị mất mạng · Cài đặt thay đổi được giữ lại để tự đồng bộ khi kết nối.'));
     document.addEventListener('visibilitychange', () => {if(!document.hidden) sync()});
   }
-  return {start, change, sync};
+  function check() { if (!document.hidden && Date.now() >= nextReadAt) return sync(); }
+  return {start, change, sync, check};
 })();

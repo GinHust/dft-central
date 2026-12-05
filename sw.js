@@ -1,9 +1,9 @@
-const VERSION = '26.4';
+const VERSION = '26.5';
 const CACHE = 'dft-central-v' + VERSION;
 const FILES = ['./', './index.html', './styles.css?v=' + VERSION,
   './hosts.js?v=' + VERSION, './telemetry.js?v=' + VERSION, './device-sync.js?v=' + VERSION,
   './app.js?v=' + VERSION, './updates.js?v=' + VERSION,
-  './manifest.webmanifest', './icon.svg', './icon-192.png', './icon-512.png', './icon-180.png', './banner.webp', './waves.webp', './pc.webp', './truong.webp'];
+  './manifest.webmanifest?v=' + VERSION, './icon.svg?v=' + VERSION, './icon-192.png?v=' + VERSION, './icon-512.png?v=' + VERSION, './icon-180.png?v=' + VERSION, './banner.webp', './waves.webp', './pc.webp', './truong.webp'];
 // Install fails atomically if any release file is unavailable.
 self.addEventListener('install', event => event.waitUntil(
   caches.open(CACHE).then(cache => cache.addAll(FILES.map(file => new Request(file, {cache: 'reload'})))).then(() => self.skipWaiting())

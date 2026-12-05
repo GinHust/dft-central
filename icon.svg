@@ -1,1 +1,8 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192"><rect width="192" height="192" rx="38" fill="#164967"/><g fill="none" stroke="#fff" stroke-width="8"><rect x="38" y="38" width="116" height="48" rx="10"/><rect x="38" y="106" width="116" height="48" rx="10"/><path d="M58 62h6m-6 68h6m20-68h50m-50 68h50"/></g></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <defs><linearGradient id="surface" x2="1" y2="1" gradientUnits="objectBoundingBox"><stop stop-color="#082d7b"/><stop offset=".6" stop-color="#1358bb"/><stop offset="1" stop-color="#0788bb"/></linearGradient></defs>
+  <rect x="2" y="2" width="124" height="124" rx="28" fill="url(#surface)" stroke="#6adcff" stroke-width="3"/>
+  <g id="atom-mark" transform="translate(64 64)">
+    <g fill="none" stroke="#f5fffa" stroke-width="4.4"><ellipse rx="45" ry="17" transform="rotate(-30)"/><ellipse rx="45" ry="17" transform="rotate(30)"/><ellipse rx="45" ry="17" transform="rotate(90)"/></g>
+    <circle r="8.5" fill="#c8f857"/><circle cx="0" cy="-45" r="5.5" fill="#74f1ff"/><circle cx="39" cy="22.5" r="5.5" fill="#74f1ff"/>
+  </g>
+</svg>
