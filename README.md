@@ -1,1 +1,1 @@
-DFT Console v25.4 - redesigned responsive UI with collapsible sidebar and premium gauges.
+V25.5: upload index.html and sw.js to existing GitHub Pages. Existing tokens retained locally. Use Settings > Ghép nối thiết bị to export encrypted configuration from a configured device, then import with the same password on another device. No cloud token synchronization. No Ubuntu changes. Zoom restrictions are best effort on iOS.
