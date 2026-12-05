@@ -5,14 +5,14 @@ const path = require('node:path');
 const http = require('node:http');
 const root = path.resolve(__dirname, '..');
 const staticFiles = ['index.html','styles.css','hosts.js','app.js','telemetry.js','device-sync.js','device-notices.js','notify-worker.js','updates.js','sw.js','manifest.webmanifest','icon.svg','lotus.svg','icon-180.png','icon-192.png','icon-512.png','banner.webp','waves.webp','pc.webp','truong.webp'];
-let release = '26.9';
+let release = '26.10';
 const server = http.createServer((req,res) => {
   const file = new URL(req.url,'http://local').pathname.slice(1) || 'index.html';
   if (!staticFiles.includes(file)) {res.writeHead(404);res.end();return;}
   const type = {'.html':'text/html','.css':'text/css','.js':'application/javascript','.svg':'image/svg+xml','.webp':'image/webp','.png':'image/png'};
   res.setHeader('Content-Type', type[path.extname(file)] || 'application/json');
   const contents=fs.readFileSync(path.join(root,file));
-  res.end(['index.html','sw.js'].includes(file)?contents.toString().replaceAll('26.9',release):contents);
+  res.end(['index.html','sw.js'].includes(file)?contents.toString().replaceAll('26.10',release):contents);
 });
 const snapshot = {
   cpu: 72.4, threads: 192, physical_cores: 96, cpu_model: 'AMD EPYC (test fixture)',
@@ -34,6 +34,7 @@ const snapshot = {
   async function device(extra=false, options={}, setup, engine=browser){
     const context=await engine.newContext({viewport:{width:1440,height:900},serviceWorkers:'allow',...options});
     if (setup) await setup(context);
+    await context.route('https://truong.tail9fca90.ts.net:8443/**',r=>r.abort('failed'));
     await context.route('https://*.tail9fca90.ts.net/**',async route=>{
       const request=route.request();requests.push({url:request.url(),headers:request.headers(),body:request.postDataJSON()});const host=new URL(request.url()).hostname.split('.')[0];
       if(disconnected||host===offlineHost)return route.abort('failed');
@@ -115,6 +116,35 @@ const snapshot = {
         assert(await fresh.page.locator('#overview').isVisible());
         assert.equal(await fresh.page.locator('#connection-status').textContent(),'2/2 máy có số liệu');
         assert.equal(await fresh.page.locator('#machines .metric-reading').count(),8);
+        const privateCalls=[], publicWrites=[];
+        const cors={'Access-Control-Allow-Origin':base,'Access-Control-Allow-Methods':'GET, POST, OPTIONS','Access-Control-Allow-Headers':'Authorization, Content-Type'};
+        await fresh.page.evaluate(()=>{clearInterval(timer);return refresh()});
+        await fresh.context.route('https://truong.tail9fca90.ts.net/api/**',r=>{
+          const req=r.request();
+          if(req.method()==='OPTIONS')return r.fulfill({status:204,headers:cors});
+          if(req.method()==='POST' && req.postDataJSON()?.action!=='push/status')publicWrites.push(req.postDataJSON());
+          return r.fulfill({status:401,headers:cors,json:{error:'Unauthorized'}});
+        });
+        await fresh.context.route('https://truong.tail9fca90.ts.net:8443/api/**',r=>{
+          const req=r.request(),path=new URL(req.url()).pathname;
+          if(req.method()==='OPTIONS')return r.fulfill({status:204,headers:cors});
+          privateCalls.push({path,auth:req.headers().authorization,action:req.postDataJSON()?.action});
+          if(req.postDataJSON()?.action==='push/clear')return r.abort('failed');
+          const data=path==='/api/central-session'?{mode:'tailscale',preferences:true}:path==='/api/central-control'?notices.truong:dataByHost.truong;
+          return r.fulfill({headers:cors,json:data});
+        });
+        await fresh.page.evaluate(()=>{store.set('token:truong','obsolete-fixture-only');return refresh()});
+        assert(await fresh.page.evaluate(()=>state.truong.ok && !!state.truong.detail && !!state.truong.history));
+        assert.equal(privateCalls.filter(r=>r.path==='/api/central-session').length,1);
+        assert(privateCalls.some(r=>r.path==='/api/central-detail') && privateCalls.some(r=>r.action==='push/status'));
+        const counts=await fresh.page.evaluate(async()=>{
+          try {await control(hosts.find(h=>h.id==='truong'),'push/clear',{through_id:0});return false;} catch {return true;}
+        });
+        assert(counts);
+        assert(privateCalls.every(r=>!r.auth));
+        assert.equal(privateCalls.filter(r=>r.action==='push/clear').length,1);
+        assert.equal(publicWrites.length,0,'Replayed a failed write via Funnel');
+        assert.equal(await fresh.page.locator('#scope-tabs [data-scope="truong"]').getAttribute('href'),'https://truong.tail9fca90.ts.net/');
       } finally {await fresh.context.close();}
       for (const desktopUA of [false,true]) {
         const api=[];
@@ -562,16 +592,16 @@ const snapshot = {
     // The installed worker contains one complete release, with no machine APIs.
     const cached=await b.page.evaluate(async()=>{
       await navigator.serviceWorker.ready;
-      const cache=await caches.open('dft-central-v26.9');return (await cache.keys()).map(r=>r.url);
+      const cache=await caches.open('dft-central-v26.10');return (await cache.keys()).map(r=>r.url);
     });
-    assert(cached.some(url=>url.endsWith('telemetry.js?v=26.9')));
+    assert(cached.some(url=>url.endsWith('telemetry.js?v=26.10')));
     assert(!cached.some(url=>url.includes('/api/')));
-    release='26.9.1';
+    release='26.10.1';
     await b.page.evaluate(async()=>{const registration=await navigator.serviceWorker.getRegistration();await registration.update()});
-    await b.page.waitForFunction(()=>document.querySelector('.version')?.textContent.includes('26.9.1'));
+    await b.page.waitForFunction(()=>document.querySelector('.version')?.textContent.includes('26.10.1'));
     await b.context.setOffline(true);await b.page.reload();
     assert.equal(await b.page.locator('.metric-dial').count(),8);
-    assert((await b.page.locator('.version').innerText()).includes('26.9.1'));
+    assert((await b.page.locator('.version').innerText()).includes('26.10.1'));
     await b.context.setOffline(false);
     console.log('PASS: host command routing, MPI, queue controls, notifications, native UI, offline isolation; 1366x768/1920x1080/2560x1440, internal scrolling, Arial/header; real-value gauges, unknown sensors, 6 widths/all tabs, token-free requests, 2-device settings, offline retry, honest auth failure, release auto-update and offline reload.');
   } finally {await browser.close();await new Promise(resolve=>server.close(resolve))}

@@ -1,4 +1,4 @@
-DFT Console v26.9
+DFT Console v26.10
 
 Chọn tab **PC**, **HP Z840** hoặc tên máy trên thẻ Tổng quan để mở trực tiếp ứng dụng gốc trong cùng cửa sổ. Các lối tắt đã lưu [PC](https://ginhust.github.io/dft-central/?may=pc) và [HP Z840](https://ginhust.github.io/dft-central/?may=truong) cũng chuyển đến ứng dụng tương ứng.
 
@@ -39,6 +39,15 @@ python3 dft-monitor-update.pyz
 Gói tìm tiến trình Python của monitor V2 đang chạy. Trong lần cài đầu, nhập địa chỉ đăng nhập Tailscale mà bạn dùng trên iPad và desktop. Từ lần đó các thiết bị dùng cùng danh tính sẽ tự đọc số liệu và hộp thư qua Tailscale Serve. Trình cài sao lưu monitor trước khi thêm phần mở rộng. Monitor có chức năng theo dõi mã nguồn sẽ tự tải lại. Nếu dịch vụ không có chức năng này, khởi động lại dịch vụ monitor đang dùng. Khi có nhiều monitor, thêm `--file /đường/dẫn/monitor.py --user địa_chỉ_Tailscale` để chọn đúng bản.
 
 Mở **Thông báo → Bật thông báo trên thiết bị** trong DFT Console. Trên iPad hoặc iPhone từ phiên bản 16.4, thêm chính DFT Console vào Màn hình chính rồi mở biểu tượng đó để cấp quyền thông báo của hệ điều hành. Hộp thư hợp nhất vẫn dùng được trong tab trình duyệt khi các nguồn cho phép đọc. PC và HP Z840 giữ khóa gửi Web Push riêng. Mỗi máy gửi sự kiện tới đăng ký của nó thuộc cùng Console. Chạm thông báo sẽ mở hộp thư chung. Trạng thái **Đã bật gửi nền** chỉ xuất hiện sau khi monitor đã lưu đăng ký. [WebKit](https://webkit.org/blog/13878/web-push-for-web-apps-on-ios-and-ipados/)
+
+HP Z840 dùng hai cổng cho cùng monitor ở `127.0.0.1:8080`. Liên kết mở ứng dụng gốc dùng cổng 443. Khi một lượt đọc qua cổng đó bị từ chối hoặc mất kết nối, Console thử xác minh tài khoản qua `/api/central-session` tại cổng 8443 của cùng máy. Sau khi xác minh thành công, số liệu, thông báo và thao tác quản lý dùng kết nối riêng qua Tailscale Serve. Nếu cổng riêng chưa được thiết lập, chạy trên HP Z840:
+
+```sh
+sudo tailscale serve --bg --https=8443 http://127.0.0.1:8080
+tailscale serve status
+```
+
+Trạng thái cần thấy là `:8443 (tailnet only)`. Thiết bị truy cập cần có quyền tới cổng này trong tailnet. [Tailscale Serve và danh tính người dùng](https://tailscale.com/docs/features/tailscale-serve#identity-headers)
 
 #### Cài từ mã nguồn
 

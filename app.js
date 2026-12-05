@@ -90,7 +90,8 @@ function machine(host) {
     : snapshot.reason === 'Chưa kết nối' ? 'Đang kết nối' : 'Chưa đọc được API';
   const cached = data && (!snapshot.ok || snapshot.partialReadings);
   const signal = `<span class="pill${snapshot.ok ? '' : ' off'}">${status}</span>`;
-  const note = cached ? 'Số liệu đã lưu' : data ? '' : snapshot.accessStatus ? 'HTTP '+snapshot.accessStatus : 'Chưa có số liệu';
+  const routeNote = tailnetRoutes.get(host.id)?.note;
+  const note = cached ? 'Số liệu đã lưu' : data ? '' : routeNote || (snapshot.accessStatus ? 'HTTP '+snapshot.accessStatus : 'Chưa có số liệu');
   const portrait = `<span class="host-symbol">${icon('server')}${host.image ? `<img class="tower" src="${esc(host.image)}" alt="">` : ''}</span>`;
   const trend = snapshot.series.length > 1
     ? `<div class="trend-row"><span>Xu hướng CPU</span>${spark(snapshot,host.id)}</div>` : '';
@@ -109,6 +110,49 @@ addEventListener('storage',event=>{
   state[host.id].nextRetry = state[host.id].nextNotices = 0;
   if (!document.hidden) refresh();
 });
+async function fetchHost(host,origin,path,body,timeoutMs=8000) {
+  const token = origin === host.url && path !== '/api/central-preferences' ? store.get('token:'+host.id) : null;
+  const controller = new AbortController();
+  const timeout = setTimeout(()=>controller.abort(),timeoutMs);
+  try {
+    const result = await fetch(origin+path,{
+      method:body?'POST':'GET', credentials:'omit', redirect:'error',
+      headers:{...(token?{Authorization:'Bearer '+token}:{}),...(body?{'Content-Type':'application/json'}:{})},
+      body:body?JSON.stringify(body):undefined, cache:'no-store',signal:controller.signal
+    });
+    if (result.ok) return await result.json();
+    if (refused(result)) {
+      const error = Object.assign(Error('Thao tác này nằm trong ứng dụng của máy'),{status:result.status});
+      throw error;
+    }
+    let message = 'HTTP '+result.status;
+    try {message = (await result.json()).error || message} catch {}
+    throw Error(message);
+  } finally {clearTimeout(timeout)}
+}
+const tailnetRoutes = new Map();
+function confirmTailnet(host,route) {
+  if (route.active) return Promise.resolve(true);
+  if (route.probe) return route.probe;
+  if (Date.now() < route.retryAt) return Promise.resolve(false);
+  route.probe = fetchHost(host,host.tailnetOrigin,'/api/central-session',null,3500)
+    .then(session=>{
+      route.note=session?.mode === 'tailscale' ? '' : 'Monitor chưa xác nhận phiên Tailscale';
+      return session?.mode === 'tailscale';
+    })
+    .catch(error=>{
+      const port = new URL(host.tailnetOrigin).port;
+      route.note=refused(error) ? 'Monitor chưa nhận diện tài khoản Tailscale ('+error.status+')' : 'Chưa xác minh được kết nối Tailscale qua cổng '+port;
+      return false;
+    })
+    .then(accepted=>{
+      route.active = accepted;
+      route.retryAt = Date.now()+30000;
+      if (accepted) for (const key of deniedReads.keys()) if (key.startsWith(host.id+'/')) deniedReads.delete(key);
+      return accepted;
+    }).finally(()=>{route.probe=null;});
+  return route.probe;
+}
 async function request(host,path,body) {
   const noticeCall = path === '/api/central-push' || (path === '/api/central-control' && ['push/status','push/read','push/clear'].includes(body?.action));
   if (directIPad && !noticeCall) throw Error('Mở ứng dụng máy chủ');
@@ -116,28 +160,31 @@ async function request(host,path,body) {
   const key = host.id + path;
   const denied = isIPad && readonly && deniedReads.get(key);
   if (denied && Date.now() < denied.until) throw denied.error;
-  const token = path === '/api/central-preferences' ? null : store.get('token:'+host.id);
-  const controller = new AbortController();
-  const timeout = setTimeout(()=>controller.abort(),8000);
+  let route = tailnetRoutes.get(host.id);
+  if (!route && host.tailnetOrigin) {
+    route = {active:false,retryAt:0,probe:null};
+    tailnetRoutes.set(host.id,route);
+  }
+  const origin = route?.active ? host.tailnetOrigin : host.url;
   try {
-    const result = await fetch(host.url+path,{
-      method:body?'POST':'GET', credentials:'omit', redirect:'error',
-      headers:{...(token?{Authorization:'Bearer '+token}:{}),...(body?{'Content-Type':'application/json'}:{})},
-      body:body?JSON.stringify(body):undefined, cache:'no-store',signal:controller.signal
-    });
-    if (result.ok) {
-      if (readonly) deniedReads.delete(key);
-      return await result.json();
-    }
-    if (refused(result)) {
-      const error = Object.assign(Error('Thao tác này nằm trong ứng dụng của máy'),{status:result.status});
-      if (isIPad && readonly) deniedReads.set(key,{error,until:Date.now()+30000});
+    try {return await fetchHost(host,origin,path,body);}
+    catch(error) {
+      const connectionError = refused(error) || error.name === 'TypeError' || error.name === 'AbortError';
+      if (!route || !connectionError) throw error;
+      if (origin === host.tailnetOrigin) {
+        if (error.status === 403) throw error;
+        route.active=false;
+        route.retryAt=Date.now()+30000;
+        if (readonly) return await fetchHost(host,host.url,path,body);
+      } else if (readonly && await confirmTailnet(host,route)) {
+        return await fetchHost(host,host.tailnetOrigin,path,body);
+      }
       throw error;
     }
-    let message = 'HTTP '+result.status;
-    try {message = (await result.json()).error || message} catch {}
-    throw Error(message);
-  } finally {clearTimeout(timeout)}
+  } catch(error) {
+    if (isIPad && readonly && refused(error)) deniedReads.set(key,{error,until:Date.now()+30000});
+    throw error;
+  }
 }
 async function control(h,action,body){return request(h,'/api/central-control',{action,body})}function refused(error) { return error.status === 401 || error.status === 403; }
 function rememberReadings(station, sample, retainPrevious) {
