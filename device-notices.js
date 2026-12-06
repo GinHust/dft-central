@@ -4,87 +4,166 @@ globalThis.DFTDeviceNotices = (() => {
   const status = new Map();
   const button = document.getElementById('enable-notices');
   const hint = document.getElementById('device-notice-status');
-  let lastError = '';
-  const supported = 'Notification' in window && 'serviceWorker' in navigator && 'PushManager' in window;
+  const privateRoute = '/api/central-push', publicRoute = '/api/central-overview-push';
+  const supported = 'Notification' in window && 'serviceWorker' in navigator &&
+    ('PushManager' in window || 'pushManager' in (globalThis.ServiceWorkerRegistration?.prototype || {}));
   const apple = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-  const installed = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
+  const installed = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
   const needsInstall = apple && !installed;
-  const active = () => supported && Notification.permission === 'granted' && store.get(enabledKey) === true;
+  let optedIn = store.get(enabledKey) === true, asking = false, permissionHint = '';
+  const active = () => supported && Notification.permission === 'granted' && optedIn;
+  for (const host of hosts) status.set(host.id,{busy:false,registered:false,retry:0});
   function render() {
-    button.hidden = needsInstall || !supported || active() || Notification.permission === 'denied';
+    const records = [...status.values()];
+    const allowed = supported && Notification.permission === 'granted';
+    const denied = supported && Notification.permission === 'denied';
     let markup;
-    if (needsInstall) markup = statusBadge('info','Để nhận khi đóng ứng dụng, thêm DFT Console vào Màn hình chính rồi mở từ biểu tượng chung.');
-    else if (!supported) markup = statusBadge('info','Trình duyệt này chỉ hỗ trợ xem hộp thư trong Console.');
-    else if (Notification.permission === 'denied') markup = statusBadge('denied','Thiết bị đang chặn thông báo của DFT Console. Bạn có thể cho phép trong cài đặt thông báo.');
-    else if (!active()) markup = statusBadge(lastError ? 'hold_review' : 'info',lastError || 'Bật một lần trên thiết bị này để nhận tin từ các máy.');
-    else markup = visibleHosts().map(host=>{
-      const record = status.get(host.id);
-      return statusBadge(record?.kind || 'loading',host.name+' · '+(record?.label || 'Đang đăng ký'));
-    }).join(' ');
+    button.hidden = needsInstall || !supported || denied || (active() && records.every(r=>r.registered));
+    button.disabled = asking || (active() && !records.some(r=>!r.registered && !r.busy));
+    button.textContent = active() ? 'Thử lại đăng ký' : 'Bật thông báo trên thiết bị';
+    if (needsInstall) markup = statusBadge('info','Trong Safari, chọn Chia sẻ → Thêm vào Màn hình chính. Mở biểu tượng DFT Console, vào Thông báo rồi chạm Bật.');
+    else if (!supported) markup = statusBadge('info',apple ? 'Thông báo nền cần iOS hoặc iPadOS 16.4 trở lên và ứng dụng trên Màn hình chính.' : 'Trình duyệt này chỉ hỗ trợ xem hộp thư trong Console.');
+    else if (denied) markup = statusBadge('denied',apple ? 'Trên thiết bị, mở Cài đặt → Thông báo → DFT Console và bật Cho phép thông báo.' : 'Hãy cho phép thông báo cho DFT Console trong cài đặt trình duyệt.');
+    else {
+      const permission = allowed ? (optedIn ? 'Thiết bị đã cho phép thông báo' : 'Thiết bị đã cho phép. Chạm Bật để nhận tin từ các máy.')
+        : permissionHint || 'Chạm Bật, sau đó chọn Cho phép khi thiết bị hỏi.';
+      markup = statusBadge(allowed ? 'success' : 'info',permission);
+      if (optedIn || records.some(r=>r.problem)) markup += visibleHosts().map(host=>{
+        const r=status.get(host.id);
+        return statusBadge(r.kind || 'loading',host.name+' · '+(r.label || 'Đang chuẩn bị'));
+      }).join(' ');
+    }
     patchMarkup(hint,markup);
   }
-  async function register(host, record) {
-    try {
-      const {publicKey} = await request(host,'/api/central-push');
-      if (!publicKey) throw Error();
-      const key = Uint8Array.from(atob(publicKey.replace(/-/g,'+').replace(/_/g,'/')), ch => ch.charCodeAt(0));
-      if (key.length !== 65 || key[0] !== 4) throw Error();
-      const script = new URL('./notify-worker.js', location.href);
-      script.searchParams.set('host',host.id);
-      script.searchParams.set('name',host.name);
-      const registration = await navigator.serviceWorker.register(script, {scope:'./notify/'+host.id+'/',updateViaCache:'none'});
-      if (!registration.active) await new Promise((resolve,reject) => {
-        const worker = registration.installing || registration.waiting;
-        if (!worker) return reject(Error());
-        const check = () => {
-          if (worker.state === 'activated' || worker.state === 'redundant') {
-            worker.removeEventListener('statechange',check);
-            if (worker.state === 'activated') resolve(); else reject(Error());
-          }
-        };
-        worker.addEventListener('statechange',check);
-        check();
-      });
-      let sub = await registration.pushManager.getSubscription();
-      if (sub && sub.options.applicationServerKey) {
-        const old = new Uint8Array(sub.options.applicationServerKey);
-        if (old.length !== key.length || !old.every((v,i) => v === key[i])) {
-          await sub.unsubscribe();
-          sub = null;
-        }
+  function waitActive(registration) {
+    if (registration.active?.state==='activated') return Promise.resolve();
+    return new Promise((resolve,reject)=>{
+      const worker=registration.installing || registration.waiting || registration.active;
+      if (!worker) {reject(Error('Ứng dụng chưa sẵn sàng nhận thông báo'));return;}
+      const timer=setTimeout(()=>finish(Error('Ứng dụng chưa khởi động xong dịch vụ thông báo')),12000);
+      function finish(error) {
+        clearTimeout(timer);
+        worker.removeEventListener('statechange',check);
+        if (error) reject(error); else resolve();
       }
-      if (!sub) sub = await registration.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:key});
-      const result = await request(host,'/api/central-push',{subscription:sub.toJSON()});
-      if (result.registered !== true) throw Error();
-      record.label = 'Đã bật gửi nền';
-      record.kind = 'success';
-      record.registered = true;
-      record.retry = Date.now() + 6 * 3600000;
-    } catch (error) {
-      record.label = refused(error) ? 'Chưa có quyền đăng ký' : 'Chưa xác nhận gửi nền';
-      record.kind = refused(error) ? 'denied' : 'hold_review';
-      record.registered = false;
-      record.retry = Date.now() + 60000;
-    } finally {record.busy = false;render();}
+      function check() {
+        if (worker.state==='activated') finish();
+        if (worker.state==='redundant') finish(Error('Dịch vụ thông báo chưa khởi động được'));
+      }
+      worker.addEventListener('statechange',check);
+      check();
+    });
+  }
+  function overviewPush(host,body) {return fetchHost(host,host.url,publicRoute,body);}
+  async function prepare(host,r) {
+    let info;
+    r.rotate=false;
+    r.route=privateRoute;
+    try { info=await request(host,privateRoute); }
+    catch (error) {
+      if (!refused(error)) throw error;
+      r.route=publicRoute;
+      try {info=await overviewPush(host);}
+      catch (publicError) {
+        if ([401,403,404].includes(publicError.status) || publicError.name==='TypeError') {
+          throw Error('Máy chưa cung cấp đăng ký thông báo Tổng quan. Kiểm tra bản monitor.');
+        }
+        throw publicError;
+      }
+    }
+    if (typeof info?.publicKey!=='string') throw Error('Monitor chưa có khóa Web Push');
+    const key=Uint8Array.from(atob(info.publicKey.replace(/-/g,'+').replace(/_/g,'/')),ch=>ch.charCodeAt(0));
+    if (key.length!==65 || key[0]!==4) throw Error('Khóa Web Push của máy không hợp lệ');
+    const script=new URL('./notify-worker.js',location.href);
+    script.searchParams.set('host',host.id);
+    script.searchParams.set('name',host.name);
+    const reg=await navigator.serviceWorker.register(script,{scope:'./notify/'+host.id+'/',updateViaCache:'none'});
+    await waitActive(reg);
+    const manager=reg.pushManager;
+    if (!manager) throw Error('Thiết bị chưa hỗ trợ nhận thông báo nền');
+    let sub=await manager.getSubscription();
+    if (sub?.options?.applicationServerKey) {
+      const previous=new Uint8Array(sub.options.applicationServerKey);
+      if (previous.length!==key.length || !previous.every((v,i)=>v===key[i])) {
+        if (active()) {await sub.unsubscribe();sub=null;}
+        else {r.rotate=true;}
+      }
+    }
+    r.manager=manager;r.key=key;r.sub=sub;
+    if (sub && !r.rotate && Notification.permission==='granted') rememberOptIn();
+  }
+  function rememberOptIn() { optedIn=true;store.set(enabledKey,true);permissionHint=''; }
+  async function enroll(host,r) {
+    if (r.rotate) {
+      await r.sub.unsubscribe();
+      r.rotate=false;r.sub=null;
+      // Safari can require a fresh tap after changing a server key.
+    }
+    if (!r.sub) r.sub=await r.manager.subscribe({userVisibleOnly:true,applicationServerKey:r.key});
+    rememberOptIn();
+    const body={subscription:r.sub.toJSON()};
+    const result=r.route===publicRoute ? await overviewPush(host,body) : await request(host,privateRoute,body);
+    if (result?.registered!==true) throw Error('Monitor chưa xác nhận đăng ký');
+    r.registered=true;r.problem=false;r.gesture=false;
+    r.kind='success';r.label=r.route===publicRoute ? 'Đã bật gửi nền · Tổng quan' : 'Đã bật gửi nền';
+    r.retry=Date.now()+6*3600000;
+  }
+  function failure(r,error) {
+    r.problem=true;r.registered=false;r.kind='hold_review';r.retry=Date.now()+60000;
+    if (refused(error) || error.name==='InvalidStateError') r.manager=null;
+    if (error.name==='NotAllowedError') {
+      r.gesture=true;r.label='Chạm nút để hoàn tất cấp quyền trên thiết bị';
+    } else if (refused(error)) r.label='Monitor chưa cho phép đăng ký';
+    else if (error.status===409) r.label='Máy đã đạt giới hạn hoặc có đăng ký trùng';
+    else if (error.status===503) r.label='Web Push chưa sẵn sàng trên máy';
+    else if (error.name==='AbortError' || error.name==='TypeError') r.label='Chưa liên lạc được với máy';
+    else r.label=error.message || 'Chưa xác nhận đăng ký';
+  }
+  function run(host,r,work) {
+    r.busy=true;r.problem=false;
+    // Run immediately. A prepared subscribe() must start in the tap handler on iOS.
+    return work().catch(error=>failure(r,error)).finally(()=>{r.busy=false;render();});
   }
   function sync() {
-    if (!active() || document.hidden || !navigator.onLine) return;
+    if (!supported || needsInstall || document.hidden || !navigator.onLine || Notification.permission==='denied') return;
+    if (!optedIn && tab!=='notifications') return;
     for (const host of hosts) {
-      const record = status.get(host.id) || {};
-      if (record.busy || record.retry > Date.now()) continue;
-      record.busy = true;
-      status.set(host.id,record);
-      void register(host,record);
+      const r=status.get(host.id);
+      if (r.busy || r.gesture || Date.now()<r.retry || (r.manager && !active())) continue;
+      if (r.registered) {r.manager=null;r.sub=null;r.registered=false;}
+      void run(host,r,async()=>{
+        if (!r.manager) await prepare(host,r);
+        if (active()) await enroll(host,r);
+        else {r.kind='info';r.label='Sẵn sàng nhận thông báo';}
+      });
     }
   }
-  button.onclick = async () => {
-    button.disabled = true;
+  button.onclick=async()=>{
+    if (asking || !supported) return;
+    asking=true;render();
+    const ready=hosts.filter(h=>{const r=status.get(h.id);return r.manager && !r.busy && !r.registered;});
     try {
-      if (await Notification.requestPermission() === 'granted') {store.set(enabledKey,true);sync();}
-      else lastError = 'Thiết bị chưa cho phép gửi thông báo.';
-    } catch {lastError = 'Thiết bị chưa hoàn tất cấp quyền thông báo.';}
-    finally {button.disabled = false;render();}
+      if (ready.length) {
+        // Let the first ready host present the system prompt once. Others follow after permission is granted.
+        const targets=Notification.permission==='granted' ? ready : ready.slice(0,1);
+        await Promise.all(targets.map(h=>{const r=status.get(h.id);r.gesture=false;return run(h,r,()=>enroll(h,r));}));
+      } else if (Notification.permission!=='granted') {
+        await Notification.requestPermission();
+      }
+      if (Notification.permission==='granted') rememberOptIn();
+      else permissionHint='Thông báo chưa được cho phép. Chạm Bật để thử lại.';
+      for (const h of hosts) if (!ready.includes(h) && !status.get(h.id).registered) status.get(h.id).retry=0;
+    } catch {permissionHint='Thiết bị chưa hoàn tất cấp quyền. Chạm Bật để thử lại.';}
+    finally {asking=false;sync();render();}
   };
+  function resume() {
+    if (document.hidden) return;
+    for (const r of status.values()) if (!r.registered) r.retry=0;
+    sync();render();
+  }
+  addEventListener('online',resume);
+  addEventListener('pageshow',resume);
+  document.addEventListener('visibilitychange',resume);
   // A monitor awaiting its push upgrade can still notify on new, readable history
   // while the Console is active. Do not replay the initial history.
   async function received(host, history) {
@@ -101,8 +180,8 @@ globalThis.DFTDeviceNotices = (() => {
         const registration = await navigator.serviceWorker.getRegistration(location.href);
         if (!registration?.active) return;
         for (const item of fresh) await registration.showNotification(host.name+' · '+(item.title || 'Tác vụ #'+item.id),{
-          body: String(item.body || item.directory || item.command || ''),lang:'vi',icon:'./icon-192.png?v=26.17',
-          tag:'dft-'+host.id+'-'+item.history_id
+          body: String(item.body || item.directory || item.command || ''),lang:'vi',icon:'./icon-192.png?v=26.18',
+          data:{host:host.id},tag:'dft-'+host.id+'-'+item.history_id
         });
       }
       if (last !== newest) store.set(key,newest);
@@ -112,6 +191,7 @@ globalThis.DFTDeviceNotices = (() => {
   navigator.serviceWorker?.addEventListener('message',event=>{
     if (!event.source?.scriptURL || new URL(event.source.scriptURL).origin !== location.origin) return;
     if (event.data?.type==='dft-inbox') {workHost=hosts.find(h=>h.id===event.data.host) || null;select('notifications');refresh();}
+    if (event.data?.type==='dft-overview') {select('overview');refresh();}
     if (event.data?.type==='dft-notice') {
       const host=hosts.find(h=>h.id===event.data.host);
       if(host) refreshNotices(host,false);

@@ -3,6 +3,7 @@
 No new HTTP service. Only an exact allowed Origin and an explicitly allowed
 Tailscale user can use identity authentication. The monitor MUST bind loopback.
 """
+import base64
 import hashlib
 import ipaddress
 import json
@@ -17,6 +18,7 @@ import tempfile
 import threading
 import time
 from contextlib import contextmanager
+from urllib.parse import urlsplit
 
 
 def allowed_users(root):
@@ -168,6 +170,34 @@ def public_overview(sample):
     }
 
 
+def overview_subscription(sub, origin):
+    """A public subscriber can supply only a push-service endpoint and its browser keys."""
+    if not isinstance(sub, dict):
+        raise ValueError()
+    endpoint = sub.get('endpoint')
+    if not isinstance(endpoint, str) or len(endpoint) > 2048:
+        raise ValueError()
+    url = urlsplit(endpoint)
+    host = url.hostname or ''
+    apple = host.endswith('.push.apple.com')
+    google = host == 'fcm.googleapis.com' and url.path.startswith(('/fcm/send/', '/wp/'))
+    mozilla = host == 'updates.push.services.mozilla.com' and url.path.startswith('/wpush/')
+    if not (apple or google or mozilla) or url.scheme != 'https' or url.netloc not in (host, host+':443'):
+        raise ValueError()
+    if url.query or url.fragment or not re.fullmatch(r'/[A-Za-z0-9/_=.-]+',url.path) or '..' in url.path:
+        raise ValueError()
+    keys = {}
+    for name, length in [('p256dh',65), ('auth',16)]:
+        value = sub['keys'][name]
+        if not isinstance(value, str) or not re.fullmatch(r'[A-Za-z0-9_-]{20,90}',value):
+            raise ValueError()
+        decoded = base64.urlsafe_b64decode(value+'='*(-len(value)%4))
+        if len(decoded) != length or (name == 'p256dh' and decoded[0] != 4):
+            raise ValueError()
+        keys[name] = value
+    return {'endpoint':endpoint, 'keys':keys, '_dft_console':origin, '_dft_overview':True}
+
+
 def install(handler, source_file, origin, snapshot, ui_version):
     root = pathlib.Path(source_file).resolve().parent
     lock = threading.Lock()
@@ -182,14 +212,18 @@ def install(handler, source_file, origin, snapshot, ui_version):
     overview_until = 0.0
     overview_result = None
     push_route = '/api/central-push'
+    public_push_route = '/api/central-overview-push'
     browser_route = '/api/central-browser'
-    routes = ('/api/central-session', '/api/central-preferences', push_route, browser_route)
+    routes = ('/api/central-session', '/api/central-preferences', push_route, public_push_route, browser_route)
     browsers = BrowserAccess(root)
     monitor = vars(sys.modules[handler.__module__])
     deliver = monitor.get('delivery_payload')
     deliver_batch = monitor.get('push_delivery_once')
     if callable(deliver):
         def delivery_payload(event, count, token, subscription):
+            if subscription.get('_dft_overview') is True and subscription.get('_dft_console') == origin:
+                return {'overview':True, 'title':'Tác vụ vừa kết thúc',
+                        'body':'Mở Tổng quan để xem số tác vụ đang chạy và đang chờ.'}
             payload = deliver(event, count, token, subscription)
             if subscription.get('_dft_console') != origin:
                 return payload
@@ -313,9 +347,44 @@ def install(handler, source_file, origin, snapshot, ui_version):
         except OSError:
             return reply(self, 503, {'error': 'Preferences storage unavailable'})
 
+    def save_overview_subscription(subscription):
+        # Share the native queue and lock, and reserve capacity for existing private clients.
+        with monitor['PUSH_LOCK']:
+            devices = monitor['PUSH_STATE']['devices']
+            for device in devices.values():
+                old = device['subscription']
+                if old['endpoint'] != subscription['endpoint']:
+                    continue
+                if old.get('_dft_console') != origin or old.get('keys') != subscription['keys']:
+                    return 409, {'error':'Endpoint already registered'}
+                if old == subscription:
+                    return 200, {'registered':True}
+                # The same device now requests public alerts only.
+                device['subscription'] = subscription
+                try:
+                    monitor['push_save']()
+                except OSError:
+                    device['subscription'] = old
+                    raise
+                return 200, {'registered':True}
+            if len(devices) >= 20 or sum(d['subscription'].get('_dft_overview') is True for d in devices.values()) >= 8:
+                return 409, {'error':'Public notification slots are full'}
+            token = secrets.token_urlsafe(32)
+            devices[token] = {'subscription':subscription,'serial':0,'outbox':[]}
+            try:
+                monitor['push_save']()
+            except OSError:
+                del devices[token]
+                raise
+            return 200, {'registered':True}
+
     def console_push(self, write=False):
-        if self.headers.get('Origin') != origin or not auth(self):
+        public = self.path == public_push_route
+        if self.headers.get('Origin') != origin or (not public and not auth(self)):
             return reply(self, 401, {'error': 'Monitor access required'})
+        if public and (not callable(deliver_batch) or not callable(monitor.get('push_save')) or
+                       not isinstance(monitor.get('PUSH_STATE',{}).get('devices'),dict) or 'PUSH_LOCK' not in monitor):
+            return reply(self, 503, {'error': 'Monitor Web Push is unavailable'})
         key = monitor.get('PUSH_PUBLIC')
         action = monitor.get('push_action')
         if not key or not callable(action) or not callable(deliver):
@@ -328,6 +397,9 @@ def install(handler, source_file, origin, snapshot, ui_version):
                 raise ValueError()
             data = json.loads(self.rfile.read(length))
             sub = data['subscription']
+            if public:
+                result = save_overview_subscription(overview_subscription(sub, origin))
+                return reply(self, *result)
             subscription = {'endpoint': sub['endpoint'], 'keys': sub['keys'], '_dft_console': origin}
             row = browser_row(self)
             if row and row[0]:
@@ -365,7 +437,7 @@ def install(handler, source_file, origin, snapshot, ui_version):
                 return reply(self, 401, {'error':'Phiên duyệt đã hết hạn hoặc bị thu hồi.'})
             except (OSError, sqlite3.Error):
                 return reply(self, 503, {'error':'Chưa đọc được trạng thái thiết bị.'})
-        if self.path == push_route:
+        if self.path in (push_route, public_push_route):
             return console_push(self)
         if self.path in routes:
             return preferences(self)
@@ -389,7 +461,7 @@ def install(handler, source_file, origin, snapshot, ui_version):
                 return reply(self, 400, {'error':'Yêu cầu duyệt không hợp lệ.'})
             except (OSError, sqlite3.Error):
                 return reply(self, 503, {'error':'Chưa lưu được yêu cầu duyệt.'})
-        if self.path == push_route:
+        if self.path in (push_route, public_push_route):
             return console_push(self, True)
         if self.path == '/api/central-preferences':
             return preferences(self, True)
@@ -468,7 +540,6 @@ def install(handler, source_file, origin, snapshot, ui_version):
 
 if __name__ == '__main__':
     import argparse
-    from urllib.parse import urlsplit
     parser = argparse.ArgumentParser(description='Quản lý kết nối HTTPS của DFT Console.')
     parser.add_argument('action', choices=['link','approve','revoke','list'])
     parser.add_argument('code', nargs='?')

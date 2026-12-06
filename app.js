@@ -169,8 +169,9 @@ addEventListener('dft-browser-change',event=>{
   refreshAccess(hosts.find(item=>item.id===event.detail));
 });
 async function fetchHost(host,origin,path,body,timeoutMs=8000) {
-  const browserKey = origin === host.url ? DFTBrowser.credential(host) : null;
-  const legacy = origin === host.url && path !== '/api/central-preferences' ? store.get('token:'+host.id) : null;
+  const signed = origin === host.url && path !== '/api/central-overview-push';
+  const browserKey = signed ? DFTBrowser.credential(host) : null;
+  const legacy = signed && path !== '/api/central-preferences' ? store.get('token:'+host.id) : null;
   const useLegacy = legacy && legacyFirst.has(host.id);
   const primary = useLegacy ? legacy : browserKey || legacy;
   const other = useLegacy ? browserKey : legacy;
@@ -198,7 +199,7 @@ async function fetchHost(host,origin,path,body,timeoutMs=8000) {
     }
     let message = 'HTTP '+result.status;
     try {message = (await result.json()).error || message} catch {}
-    throw Error(message);
+    throw Object.assign(Error(message),{status:result.status});
   } finally {clearTimeout(timeout)}
 }
 const tailnetRoutes = new Map();
@@ -525,6 +526,7 @@ function select(section, keepFilter = false) {
     }
     if (tab === 'notifications') {
       setText($('inbox-title'),workHost ? 'Hộp thư '+workHost.name : 'Hộp thư chung');
+      globalThis.DFTDeviceNotices?.sync();
       globalThis.DFTDeviceNotices?.render();
     }
   }

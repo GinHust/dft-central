@@ -1,4 +1,4 @@
-DFT Console v26.17
+DFT Console v26.18
 
 Chạm tên **PC** hoặc **HP Z840** trên thẻ Tổng quan để mở trực tiếp ứng dụng gốc trong cùng cửa sổ. Các lối tắt đã lưu [PC](https://ginhust.github.io/dft-central/?may=pc) và [HP Z840](https://ginhust.github.io/dft-central/?may=truong) cũng chuyển đến ứng dụng tương ứng.
 
@@ -39,7 +39,9 @@ python3 dft-monitor-update.pyz
 
 Gói tìm monitor V2 của tài khoản đang chạy và sao lưu trước khi cập nhật. Chạy gói một lần trên mỗi máy phục vụ số liệu. API chỉ đọc `/api/central-overview` công bố số đo, hai số đếm và tên thư mục đầu tiên đang chạy hoặc đang chờ cho người có thể truy cập địa chỉ máy. Tên dưới thư mục cá nhân hiển thị theo đường dẫn tương đối. Với thư mục tuyệt đối ở nơi khác, monitor gửi tên cuối. Các lệnh điều khiển, đường dẫn tuyệt đối, danh sách tác vụ, thông báo và cài đặt cá nhân tiếp tục dùng API riêng. Nếu monitor không tự tải lại mã nguồn, khởi động lại dịch vụ monitor. Nếu có nhiều monitor, dùng `--file /đường/dẫn/monitor.py` để chọn. Danh sách tài khoản quản lý hiện có được giữ nguyên. Với bản cài mới có thể thêm `--user` để bật danh tính Tailscale cho quản lý. Những lần cập nhật giao diện sau đó không yêu cầu chạy lại gói này.
 
-Mở **Thông báo → Bật thông báo trên thiết bị** trong DFT Console. Trên iPad hoặc iPhone từ phiên bản 16.4, thêm chính DFT Console vào Màn hình chính rồi mở biểu tượng đó để cấp quyền thông báo của hệ điều hành. Hộp thư hợp nhất vẫn dùng được trong tab trình duyệt khi các nguồn cho phép đọc. PC và HP Z840 giữ khóa gửi Web Push riêng. Mỗi máy gửi sự kiện tới đăng ký của nó thuộc cùng Console. Chạm thông báo sẽ mở hộp thư của máy gửi trong Console. Trạng thái **Đã bật gửi nền** chỉ xuất hiện sau khi monitor đã lưu đăng ký. [WebKit](https://webkit.org/blog/13878/web-push-for-web-apps-on-ios-and-ipados/)
+Trên iPhone hoặc iPad từ phiên bản 16.4, mở DFT Console từ Màn hình chính, chạm **Thông báo → Bật thông báo trên thiết bị → Cho phép**. Console chuẩn bị khóa và dịch vụ nhận tin trước khi chạm. Mỗi máy chỉ hiện **Đã bật gửi nền** sau khi monitor lưu đăng ký. Có thể thử lại riêng các nguồn còn thiếu bằng nút trong hộp thư. Nếu trước đó đã từ chối, vào **Cài đặt → Thông báo → DFT Console** để cho phép. [WebKit](https://webkit.org/blog/13878/web-push-for-web-apps-on-ios-and-ipados/)
+
+Máy có phiên quản lý vẫn nhận thông báo chi tiết qua `/api/central-push`. Với monitor từ v26.18, người xem Tổng quan có thể đăng ký qua `/api/central-overview-push` để nhận tin chung khi một tác vụ kết thúc. Chạm tin chung sẽ mở Tổng quan. Nội dung riêng và lịch sử tác vụ vẫn dùng quyền quản lý. Monitor dùng khóa Web Push của chính máy và dành tối đa tám chỗ cho thông báo Tổng quan trong giới hạn hai mươi thiết bị của dịch vụ. Một máy ngoại tuyến không cản việc đăng ký máy còn lại.
 
 HP Z840 dùng hai cổng cho cùng monitor ở `127.0.0.1:8080`. Liên kết mở ứng dụng gốc dùng cổng 443. Khi một lượt đọc qua cổng đó bị từ chối hoặc mất kết nối, Console thử xác minh tài khoản qua `/api/central-session` tại cổng 8443 của cùng máy. Sau khi xác minh thành công, số liệu, thông báo và thao tác quản lý dùng kết nối riêng qua Tailscale Serve. Nếu cổng riêng chưa được thiết lập, chạy trên HP Z840:
 

@@ -6,7 +6,7 @@
   --cyan: #57d9f5;
   --shell:radial-gradient(ellipse at 2% 100%,#a6dff5,transparent 57%),linear-gradient(110deg,#e4f6ff,#f6fcff 42%,#bfe9fa 78%,#a9e8f3);
   --canvas:var(--lotus) right 12px bottom 6px / clamp(210px,23vw,415px) auto no-repeat,radial-gradient(ellipse at 99% 0%,#d2f4fd,transparent 55%),linear-gradient(142deg,#f3fbff,#fafdff 54%,#e9f7ff);
-  --lotus:url('./lotus.svg?v=26.17');
+  --lotus:url('./lotus.svg?v=26.18');
   --ink:#102947;
   --secondary:#304d68;
   --muted:#405c74;
@@ -294,6 +294,8 @@ button.job-heading:hover:not(:disabled) { color:#754204; background:transparent;
 .resource-card dt { font-size:14px; color:var(--secondary); }
 .resource-card dd { margin:0; font-weight:600; }
 .resource-health { flex-wrap:wrap; margin-top:6px; }
+#device-notice-status { display:flex; flex-wrap:wrap; gap:5px; }
+.device-notice-head > div { min-width:0; }
 #device-notice-status .status-chip,#sync-status .status-chip { align-items:baseline; }
 #device-notice-status .ico,#sync-status .ico { align-self:center; }
 .tablewrap { min-height: 0; min-width: 0; overflow: auto; }

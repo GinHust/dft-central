@@ -5,14 +5,14 @@ const path = require('node:path');
 const http = require('node:http');
 const root = path.resolve(__dirname, '..');
 const staticFiles = ['index.html','styles.css','hosts.js','browser-access.js','app.js','telemetry.js','device-sync.js','device-notices.js','notify-worker.js','updates.js','sw.js','manifest.webmanifest','icon.svg','lotus.svg','icon-180.png','icon-192.png','icon-512.png','banner.webp','waves.webp','pc.webp','truong.webp'];
-let release = '26.17';
+let release = '26.18';
 const server = http.createServer((req,res) => {
   const file = new URL(req.url,'http://local').pathname.slice(1) || 'index.html';
   if (!staticFiles.includes(file)) {res.writeHead(404);res.end();return;}
   const type = {'.html':'text/html','.css':'text/css','.js':'application/javascript','.svg':'image/svg+xml','.webp':'image/webp','.png':'image/png'};
   res.setHeader('Content-Type', type[path.extname(file)] || 'application/json');
   const contents=fs.readFileSync(path.join(root,file));
-  res.end(['index.html','sw.js'].includes(file)?contents.toString().replaceAll('26.17',release):contents);
+  res.end(['index.html','sw.js'].includes(file)?contents.toString().replaceAll('26.18',release):contents);
 });
 const snapshot = {
   cpu: 72.4, threads: 192, physical_cores: 96, cpu_model: 'AMD EPYC (test fixture)',
@@ -300,6 +300,67 @@ const snapshot = {
         assert(await phone.page.locator('.header-slogan').isVisible());
         assert(await phone.page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
       } finally {await phone.context.close();}
+      // iPhone Home Screen with empty storage. APNs is substituted with a gesture-checking PushManager.
+      const iosPush=await device(false,{...devices['iPhone 13'],serviceWorkers:'block'},async context=>{
+        await context.addInitScript(()=>{
+          Object.defineProperty(navigator,'standalone',{value:true});
+          const api={permission:'default',synchronousTap:false,attempts:[],subscriptions:new Map()};
+          window.phonePush=api;
+          Object.defineProperty(window,'Notification',{configurable:true,value:{
+            get permission(){return api.permission;},requestPermission:async()=>api.permission
+          }});
+          Object.defineProperty(window,'PushManager',{configurable:true,value:function PushManager(){}});
+          const workers=new EventTarget();
+          workers.register=async script=>{
+            const host=new URL(script,location.href).searchParams.get('host');
+            return {active:{state:'activated'},update:async()=>{},pushManager:{
+              async getSubscription(){return api.subscriptions.get(host)||null;},
+              async subscribe(){
+                api.attempts.push([host,api.synchronousTap]);
+                if (!api.synchronousTap) throw new DOMException('Tap required','NotAllowedError');
+                api.permission='granted';
+                const sub={toJSON:()=>({endpoint:'https://web.push.apple.com/fixture-'+host,keys:{}})};
+                api.subscriptions.set(host,sub);return sub;
+              }
+            }};
+          };
+          workers.getRegistration=async()=>null;
+          Object.defineProperty(navigator,'serviceWorker',{configurable:true,value:workers});
+        });
+      },tabletEngine);
+      try {
+        const {context,page}=iosPush,posts=[];
+        let rejectHP=true;
+        const key=require('node:crypto').createECDH('prime256v1').generateKeys().toString('base64url');
+        await context.route(/\/api\/central-(overview-)?push$/,r=>{
+          const req=r.request(),url=new URL(req.url()),host=url.hostname.split('.')[0];
+          const headers={'Access-Control-Allow-Origin':base,'Access-Control-Allow-Headers':'Content-Type, Authorization','Access-Control-Allow-Methods':'GET,POST,OPTIONS'};
+          if(req.method()==='OPTIONS')return r.fulfill({status:204,headers});
+          if(!url.pathname.includes('overview'))return r.fulfill({status:401,headers,json:{}});
+          assert(!req.headers().authorization);
+          if(req.method()==='GET')return r.fulfill({headers,json:{publicKey:key}});
+          posts.push(host);
+          if(rejectHP && host==='truong')return r.fulfill({status:503,headers,json:{}});
+          return r.fulfill({headers,json:{registered:true}});
+        });
+        await page.evaluate(()=>select('notifications'));
+        await page.waitForFunction(()=>performance.getEntriesByType('resource').filter(r=>r.name.includes('/api/central-overview-push')).length>=2);
+        const tap=()=>page.evaluate(()=>{phonePush.synchronousTap=true;document.getElementById('enable-notices').click();phonePush.synchronousTap=false;});
+        await tap();
+        await page.waitForFunction(()=>phonePush.attempts.some(([h,gesture])=>h==='truong' && !gesture));
+        assert.deepEqual(await page.evaluate(()=>phonePush.attempts[0]),['pc',true]);
+        assert(await page.locator('#enable-notices').isVisible());
+        await tap();
+        await page.waitForFunction(()=>document.getElementById('device-notice-status').textContent.includes('Web Push chưa sẵn sàng'));
+        assert.equal(posts.filter(id=>id==='pc').length,1);
+        rejectHP=false;await tap();
+        await page.waitForFunction(()=>document.getElementById('device-notice-status').textContent.match(/Đã bật gửi nền · Tổng quan/g)?.length===2);
+        assert.deepEqual(posts,['pc','truong','truong']);
+        assert(await page.locator('#enable-notices').isHidden());
+        await page.evaluate(()=>{phonePush.permission='denied';DFTDeviceNotices.render();});
+        assert.match(await page.locator('#device-notice-status').innerText(),/Cài đặt → Thông báo → DFT Console/);
+        console.log('PASS: simulated iPhone system tap, public monitor fallback, independent retry after refusal, and per-host confirmation.');
+      } finally {await iosPush.context.close();}
       console.log('PASS: fresh Home Screen and old iPad launcher settings, anonymous live gauges, offline recovery, native deep links and desktop-style iPad UA.');
     } finally {if(tabletEngine!==browser)await tabletEngine.close();}
     const desktopStart=requests.length;
@@ -413,6 +474,18 @@ const snapshot = {
         return shown;
       });
       assert.deepEqual(delivery,{title:'HP Z840 · Tác vụ hoàn thành',tag:'dft-truong-18'});
+      const opened=await worker.evaluate(async()=>{
+        let pending,target;
+        self.clients.matchAll=async()=>[];
+        self.clients.openWindow=async url=>{target=url};
+        const click=new Event('notificationclick');
+        click.notification={data:{overview:true,host:'truong'},close(){}};
+        click.waitUntil=work=>{pending=work};
+        self.dispatchEvent(click);await pending;
+        return new URL(target).search;
+      });
+      assert.equal(opened,'');
+
     } finally {await pushDevice.context.close();}
     await a.page.evaluate(()=>{clearInterval(timer);return refresh()});
     await b.page.goto(base+'/?may=truong');
@@ -761,18 +834,18 @@ const snapshot = {
     // The installed worker contains one complete release, with no machine APIs.
     const cached=await b.page.evaluate(async()=>{
       await navigator.serviceWorker.ready;
-      const cache=await caches.open('dft-central-v26.17');return (await cache.keys()).map(r=>r.url);
+      const cache=await caches.open('dft-central-v26.18');return (await cache.keys()).map(r=>r.url);
     });
-    assert(cached.some(url=>url.endsWith('telemetry.js?v=26.17')));
+    assert(cached.some(url=>url.endsWith('telemetry.js?v=26.18')));
     assert(!cached.some(url=>url.includes('/api/')));
     await b.page.evaluate(()=>store.set('browser-session:'+hosts[1].url,{approved:true,credential:'dftb1.'+'Q'.repeat(43)}));
-    release='26.17.1';
+    release='26.18.1';
     await b.page.evaluate(async()=>{const registration=await navigator.serviceWorker.getRegistration();await registration.update()});
-    await b.page.waitForFunction(()=>document.querySelector('.version')?.textContent.includes('26.17.1'));
+    await b.page.waitForFunction(()=>document.querySelector('.version')?.textContent.includes('26.18.1'));
     assert.equal(await b.page.evaluate(()=>DFTBrowser.credential(hosts[1])),'dftb1.'+'Q'.repeat(43));
     await b.context.setOffline(true);await b.page.reload();
     assert.equal(await b.page.locator('.metric-dial').count(),8);
-    assert((await b.page.locator('.version').innerText()).includes('26.17.1'));
+    assert((await b.page.locator('.version').innerText()).includes('26.18.1'));
     await b.context.setOffline(false);
     console.log('PASS: host command routing, MPI, queue controls, notifications, native UI, offline isolation; 1366x768/1920x1080/2560x1440, internal scrolling, Arial/header; real-value gauges, unknown sensors, 6 widths/all tabs, token-free requests, 2-device settings, offline retry, honest auth failure, release auto-update and offline reload.');
   } finally {await browser.close();await new Promise(resolve=>server.close(resolve))}

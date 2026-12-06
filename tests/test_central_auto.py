@@ -1,4 +1,5 @@
 import json
+import base64
 import os
 import pathlib
 import subprocess
@@ -246,6 +247,37 @@ class AutoConnectionTests(unittest.TestCase):
                          {'serial':9,'history_id':11,'title':'DFT','body':'done'})
         self.assertEqual(native(event,1,'fixture-reference',subscription)['web_push'],8030)
         self.assertEqual(self.request(route,body={})[0],400)
+
+    def test_overview_push_on_guest_iphone(self):
+        route = '/api/central-overview-push'
+        self.assertEqual(self.request(route,user='')[2], {'publicKey':'fixture-public-key'})
+        self.assertNotEqual(self.request('/api/central-push',user='')[0], 200)
+        def encoded(key):
+            return base64.urlsafe_b64encode(key).decode().rstrip('=')
+        keys = {'p256dh':encoded(bytes([4])+bytes(64)), 'auth':encoded(bytes(16))}
+        sub = {'endpoint':'https://web.push.apple.com/fixture-1', 'keys':keys, '_dft_browser':'ignored'}
+        def register(value):
+            return self.request(route,user='',body={'subscription':value})
+        self.assertEqual(register(sub)[2],{'registered':True})
+        self.assertEqual(register(sub)[2],{'registered':True})
+        self.assertEqual(len(self.devices),1)
+        device = next(iter(self.devices.values()))['subscription']
+        self.assertNotIn('_dft_browser',device)
+        payload = sys.modules[__name__].delivery_payload({'directory':'private','history_id':43},3,'private',device)
+        self.assertEqual(set(payload),{'overview','title','body'})
+        self.assertTrue(payload['overview'])
+        self.assertNotIn('private', str(payload))
+        self.assertEqual(self.request(route,origin='https://another.example',user='',body={'subscription':sub})[0],401)
+        for bad in [{**sub,'endpoint':'https://example.invalid/fixture'},
+                    {**sub,'endpoint':'https://web.push.apple.com:81/fixture'},
+                    {**sub,'keys':{'p256dh':'bad','auth':'bad'}}]:
+            self.assertEqual(register(bad)[0],400)
+        self.assertEqual(register({**sub,'keys':{**keys,'auth':encoded(bytes([1])*16)}})[0],409)
+        self.assertEqual(len(self.devices),1)
+        for i in range(2,9):
+            self.assertEqual(register({**sub,'endpoint':'https://web.push.apple.com/fixture-'+str(i)})[0],200)
+        self.assertEqual(register({**sub,'endpoint':'https://web.push.apple.com/extra'})[0],409)
+        self.assertEqual(self.request('/api/central-control',user='')[0],401)
 
     def test_preflight_and_legacy_auth(self):
         status, headers, _ = self.request(method='OPTIONS', user='')
