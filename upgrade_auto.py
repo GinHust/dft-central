@@ -79,7 +79,7 @@ def main():
                 temp.write_text(source + '\n' + revision + '\n', encoding='utf-8')
                 shutil.copymode(path, temp)
                 os.replace(temp, path)
-            print('Đã cập nhật chế độ duyệt trình duyệt. Monitor đang theo dõi mã nguồn sẽ tự tải lại.')
+            print('Đã cập nhật kết nối trình duyệt. Monitor đang theo dõi mã nguồn sẽ tự tải lại.')
             return
         parser.error('Already upgraded; update central_auto.py only for future extension fixes.')
     if 'DFT_CENTRAL_V2' not in source:

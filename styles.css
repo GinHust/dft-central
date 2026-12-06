@@ -6,7 +6,7 @@
   --cyan: #57d9f5;
   --shell:radial-gradient(ellipse at 2% 100%,#a6dff5,transparent 57%),linear-gradient(110deg,#e4f6ff,#f6fcff 42%,#bfe9fa 78%,#a9e8f3);
   --canvas:var(--lotus) right -32px bottom 6px / clamp(210px,23vw,415px) auto no-repeat,radial-gradient(ellipse at 99% 0%,#d2f4fd,transparent 55%),linear-gradient(142deg,#f3fbff,#fafdff 54%,#e9f7ff);
-  --lotus:url('./lotus.svg?v=26.14');
+  --lotus:url('./lotus.svg?v=26.15');
   --ink:#102947;
   --secondary:#304d68;
   --muted:#405c74;
@@ -339,14 +339,8 @@ dialog::backdrop { background: #0a264e70; }
 .dialog-actions { justify-content: flex-end; margin-top: 18px; }
 #dialog-input { display: block; width: 100%; }
 #dialog-confirm { background: #125ba7; color: #fff; }
+#link-status { padding:8px 12px; margin-bottom:8px; background:#fff1d6; color:#734603; border-radius:8px; }
 #dialog-message { overflow-wrap: anywhere; }
-#browser-approval { max-width:min(480px,94vw); border:1px solid var(--line); border-radius:14px; padding:20px; color:var(--ink); }
-#browser-approval::backdrop { background:#10294966; }
-#browser-message { margin:12px 0; }
-#browser-code,#browser-command { display:block; margin:10px 0; }
-#browser-code { font-size:24px; letter-spacing:.08em; }
-#browser-command { padding:10px; border-radius:8px; background:#edf4fa; font-family:var(--font-ui); overflow-wrap:anywhere; user-select:all; }
-#browser-approval [hidden] { display:none; }
 
 @media (min-width:1101px) {
   html,body { height:100dvh; overflow:hidden; }

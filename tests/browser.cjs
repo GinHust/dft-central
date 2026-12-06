@@ -5,14 +5,14 @@ const path = require('node:path');
 const http = require('node:http');
 const root = path.resolve(__dirname, '..');
 const staticFiles = ['index.html','styles.css','hosts.js','browser-access.js','app.js','telemetry.js','device-sync.js','device-notices.js','notify-worker.js','updates.js','sw.js','manifest.webmanifest','icon.svg','lotus.svg','icon-180.png','icon-192.png','icon-512.png','banner.webp','waves.webp','pc.webp','truong.webp'];
-let release = '26.14';
+let release = '26.15';
 const server = http.createServer((req,res) => {
   const file = new URL(req.url,'http://local').pathname.slice(1) || 'index.html';
   if (!staticFiles.includes(file)) {res.writeHead(404);res.end();return;}
   const type = {'.html':'text/html','.css':'text/css','.js':'application/javascript','.svg':'image/svg+xml','.webp':'image/webp','.png':'image/png'};
   res.setHeader('Content-Type', type[path.extname(file)] || 'application/json');
   const contents=fs.readFileSync(path.join(root,file));
-  res.end(['index.html','sw.js'].includes(file)?contents.toString().replaceAll('26.14',release):contents);
+  res.end(['index.html','sw.js'].includes(file)?contents.toString().replaceAll('26.15',release):contents);
 });
 const snapshot = {
   cpu: 72.4, threads: 192, physical_cores: 96, cpu_model: 'AMD EPYC (test fixture)',
@@ -152,35 +152,64 @@ const snapshot = {
       const paired=await device(false,{...devices['iPad (gen 7)'],serviceWorkers:'block'},undefined,tabletEngine);
       try {
         const {context,page}=paired;
-        let approved=false,issued=0;
-        const credential='dftb1.'+'M'.repeat(43);
+        const ticket='T'.repeat(43), grantKey='browser-session:https://truong.tail9fca90.ts.net';
+        let issued=0, credential=null, refusedDetail=false;
         const attempts=[];
         context.on('request',req=>{if(req.url().includes('.ts.net'))attempts.push({url:req.url(),auth:req.headers().authorization})});
         await context.route('https://truong.tail9fca90.ts.net/api/**',r=>{
-          const req=r.request(),path=new URL(req.url()).pathname;
+          const req=r.request(),path=new URL(req.url()).pathname, auth=req.headers().authorization;
           const headers={'Access-Control-Allow-Origin':base,'Access-Control-Allow-Headers':'Content-Type, Authorization','Access-Control-Allow-Methods':'GET, POST, OPTIONS'};
           if(req.method()==='OPTIONS')return r.fulfill({status:204,headers});
           if(path==='/api/central-browser' && req.method()==='POST'){
+            assert.deepEqual(req.postDataJSON(),{action:'link',ticket});
             issued++;
-            return r.fulfill({status:201,headers,json:{credential,code:'ABCD-2345',expires:Math.floor(Date.now()/1000)+600}});
+            if(!credential) credential=auth;
+            return r.fulfill({status:credential===auth ? 200 : 410,headers,json:{approved:credential===auth}});
           }
-          if(req.headers().authorization!=='Bearer '+credential || (!approved && path!=='/api/central-browser')) return r.fulfill({status:401,headers,json:{}});
-          return r.fulfill({headers,json:path==='/api/central-browser'?{approved}:path==='/api/central-control'?notices.truong:dataByHost.truong});
+          if(!credential || auth!==credential || (refusedDetail && path==='/api/central-detail')) return r.fulfill({status:401,headers,json:{}});
+          return r.fulfill({headers,json:path==='/api/central-control'?notices.truong:dataByHost.truong});
         });
         await page.evaluate(()=>refresh());
-        await page.locator('#machines [data-pair-host="truong"]').click();
-        await page.waitForFunction(()=>document.querySelector('#browser-code').textContent==='ABCD-2345');
-        assert.match(await page.locator('#browser-command').innerText(),/approve ABCD-2345/);
-        assert.equal(await page.evaluate(()=>state.truong.ok),false);
-        approved=true;
-        await page.waitForFunction(()=>state.truong.ok && !!state.truong.history);
+        assert.equal(issued,0);
+        assert.equal(await page.locator('[data-pair-host],#browser-approval').count(),0);
+        await page.goto(base+'/#connect=truong.'+ticket);
+        await page.waitForFunction(()=>state.truong.ok && state.truong.detail && state.truong.history);
+        assert.equal(new URL(page.url()).hash,'');
+        assert.match(credential,/^Bearer dftb1[.][A-Za-z0-9_-]{43}$/);
+        const saved=await page.evaluate(k=>store.get(k),grantKey);
+        assert(saved.approved);
         await page.reload();
         await page.waitForFunction(()=>state.truong.ok && !!state.truong.detail);
-        await page.evaluate(()=>control(hosts.find(h=>h.id==='truong'),'push/status',{history:true}));
+        await page.goto(base+'/?release=next#connect=truong.'+ticket);
+        await page.waitForFunction(()=>!location.hash && state.truong.ok && !!state.truong.detail);
         assert.equal(issued,1);
-        assert(attempts.some(r=>r.auth==='Bearer '+credential && r.url.endsWith('/api/central-detail')));
-        assert(attempts.every(r=>r.auth!=='Bearer '+credential || new URL(r.url).origin==='https://truong.tail9fca90.ts.net'));
-        assert(attempts.every(r=>!r.url.includes(credential)));
+        refusedDetail=true;
+        await page.evaluate(()=>refresh());
+        assert.deepEqual(await page.evaluate(k=>store.get(k),grantKey),saved);
+        assert(attempts.every(r=>r.auth!==credential || new URL(r.url).origin==='https://truong.tail9fca90.ts.net'));
+        assert(attempts.every(r=>!r.url.includes(ticket) && !r.url.includes(credential.slice(7))));
+        // Existing installations retain the old release's record, without a new link.
+        await page.evaluate(({key,value})=>store.set(key,{credential:value,approved:true,code:'ABCD-2345'}),{key:grantKey,value:credential.slice(7)});
+        refusedDetail=false;
+        await page.reload();await page.waitForFunction(()=>state.truong.ok && !!state.truong.detail);
+        assert.equal(issued,1);
+        // A known, working legacy credential is selected by a read. Failed mutations are never repeated.
+        const legacy='fixture-legacy', mutation=[];
+        await context.route('https://truong.tail9fca90.ts.net/api/**',async route=>{
+          const req=route.request();
+          if(req.method()==='OPTIONS')return route.fallback();
+          const path=new URL(req.url()).pathname, auth=req.headers().authorization;
+          if(req.postDataJSON()?.action==='hold') mutation.push(auth);
+          const ok=auth==='Bearer '+legacy && path==='/api/central-detail';
+          return route.fulfill({status:ok?200:401,headers:{'Access-Control-Allow-Origin':base},json:ok?dataByHost.truong:{}});
+        });
+        await page.evaluate(async legacy=>{
+          store.set('token:truong',legacy);
+          const h=hosts.find(x=>x.id==='truong');
+          await fetchHost(h,h.url,'/api/central-detail');
+          await fetchHost(h,h.url,'/api/central-control',{action:'hold',body:{id:'fixture'}}).catch(()=>{});
+        },legacy);
+        assert.deepEqual(mutation,['Bearer '+legacy]);
       } finally {await paired.context.close();}
       for (const desktopUA of [false,true]) {
         const api=[];
@@ -745,16 +774,18 @@ const snapshot = {
     // The installed worker contains one complete release, with no machine APIs.
     const cached=await b.page.evaluate(async()=>{
       await navigator.serviceWorker.ready;
-      const cache=await caches.open('dft-central-v26.14');return (await cache.keys()).map(r=>r.url);
+      const cache=await caches.open('dft-central-v26.15');return (await cache.keys()).map(r=>r.url);
     });
-    assert(cached.some(url=>url.endsWith('telemetry.js?v=26.14')));
+    assert(cached.some(url=>url.endsWith('telemetry.js?v=26.15')));
     assert(!cached.some(url=>url.includes('/api/')));
-    release='26.14.1';
+    await b.page.evaluate(()=>store.set('browser-session:'+hosts[1].url,{approved:true,credential:'dftb1.'+'Q'.repeat(43)}));
+    release='26.15.1';
     await b.page.evaluate(async()=>{const registration=await navigator.serviceWorker.getRegistration();await registration.update()});
-    await b.page.waitForFunction(()=>document.querySelector('.version')?.textContent.includes('26.14.1'));
+    await b.page.waitForFunction(()=>document.querySelector('.version')?.textContent.includes('26.15.1'));
+    assert.equal(await b.page.evaluate(()=>DFTBrowser.credential(hosts[1])),'dftb1.'+'Q'.repeat(43));
     await b.context.setOffline(true);await b.page.reload();
     assert.equal(await b.page.locator('.metric-dial').count(),8);
-    assert((await b.page.locator('.version').innerText()).includes('26.14.1'));
+    assert((await b.page.locator('.version').innerText()).includes('26.15.1'));
     await b.context.setOffline(false);
     console.log('PASS: host command routing, MPI, queue controls, notifications, native UI, offline isolation; 1366x768/1920x1080/2560x1440, internal scrolling, Arial/header; real-value gauges, unknown sensors, 6 widths/all tabs, token-free requests, 2-device settings, offline retry, honest auth failure, release auto-update and offline reload.');
   } finally {await browser.close();await new Promise(resolve=>server.close(resolve))}

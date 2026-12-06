@@ -1,4 +1,4 @@
-DFT Console v26.14
+DFT Console v26.15
 
 Chọn tab **PC**, **HP Z840** hoặc tên máy trên thẻ Tổng quan để mở trực tiếp ứng dụng gốc trong cùng cửa sổ. Các lối tắt đã lưu [PC](https://ginhust.github.io/dft-central/?may=pc) và [HP Z840](https://ginhust.github.io/dft-central/?may=truong) cũng chuyển đến ứng dụng tương ứng.
 
@@ -50,17 +50,17 @@ tailscale serve status
 
 Trạng thái cần thấy là `:8443 (tailnet only)`. Thiết bị truy cập cần có quyền tới cổng này trong tailnet. [Tailscale Serve và danh tính người dùng](https://tailscale.com/docs/features/tailscale-serve#identity-headers)
 
-#### Duyệt Safari một lần trên HP Z840
+#### Kết nối iPad qua HTTPS công khai
 
-Trên HP, chạy gói cập nhật ở trên bằng người dùng đang chạy monitor. Mở Console trên iPad và chọn **Duyệt trình duyệt này** trên thẻ HP hoặc trong Cài đặt. Console hiện mã dùng trong 10 phút. Tại Terminal của HP, chạy lệnh mà Console hiển thị. Ví dụ dưới đây sẽ hỏi mã ngay tại Terminal:
+Console tự dùng lại phiên của trình duyệt đã kết nối khi cập nhật giao diện. Nếu đang trong tailnet, Console cũng tự dùng danh tính máy chủ đã xác minh. Trên một trình duyệt mới ngoài tailnet, cài gói monitor mới trên HP, rồi chạy lệnh sau bằng tài khoản sở hữu monitor:
 
 ```sh
-python3 ~/JobMonitor/central_auto.py approve
+python3 ~/JobMonitor/central_auto.py link
 ```
 
-Safari tự nhận kết quả và dùng địa chỉ HTTPS công khai của HP cho số liệu, thao tác và thông báo. Việc gỡ ứng dụng VPN trên iPad không ảnh hưởng kết nối này. Giữ Funnel trên HP để địa chỉ đó còn truy cập được từ Internet. Quyền gắn với nơi lưu dữ liệu của trình duyệt trên thiết bị. Khi chuyển sang một trình duyệt khác hoặc xóa dữ liệu trang, hãy duyệt lại. Nếu ứng dụng thêm vào Màn hình chính có bộ nhớ riêng, thực hiện bước duyệt trong chính ứng dụng đó.
+Mở liên kết riêng vừa in trên iPad trong vòng 10 phút. Console tự liên kết và lưu phiên cho những lần sau. Người có liên kết chưa sử dụng có thể nhận quyền quản lý máy, nên chỉ chuyển nó đến thiết bị của bạn. Mỗi liên kết cấp quyền cho một trình duyệt. Khi dùng ứng dụng Màn hình chính, mở liên kết trong cùng nơi lưu phiên. Việc xóa dữ liệu trang hoặc chuyển sang trình duyệt có kho dữ liệu riêng cần một liên kết mới.
 
-Người dùng monitor có thể xem các trình duyệt đã duyệt bằng `python3 ~/JobMonitor/central_auto.py list` và thu hồi bằng `python3 ~/JobMonitor/central_auto.py revoke MÃ`. Thông tin xác thực riêng cho từng trình duyệt chỉ đi qua HTTPS tới máy đã cấp quyền. Monitor lưu bản băm và tài khoản trong thư mục `.central-browsers` bên cạnh `monitor.py`. Chỉ duyệt mã hiển thị trên thiết bị bạn đang cầm.
+Console bỏ phần mã khỏi thanh địa chỉ và chỉ gửi yêu cầu liên kết đến monitor tương ứng. Máy chủ lưu bản băm, kiểm tra tài khoản được phép và vẫn tôn trọng việc thu hồi quyền. Chủ máy có thể dùng `python3 ~/JobMonitor/central_auto.py list` để xem mã quản lý các phiên, và `python3 ~/JobMonitor/central_auto.py revoke MÃ` để thu hồi một phiên. Giữ Funnel hoạt động trên HP để iPad ngoài tailnet truy cập được.
 
 #### Cài từ mã nguồn
 

@@ -27,7 +27,7 @@ def allowed_users(root):
 
 
 class BrowserAccess:
-    """Only the local monitor owner can approve a pending browser."""
+    """Durable browser sessions and short-lived, owner-issued enrollment links."""
     def __init__(self, root):
         self.root = root
         self.folder = root / '.central-browsers'
@@ -40,6 +40,7 @@ class BrowserAccess:
         try:
             with db:
                 db.execute('CREATE TABLE IF NOT EXISTS devices (digest TEXT PRIMARY KEY, code TEXT UNIQUE NOT NULL, expires INTEGER NOT NULL, login TEXT)')
+                db.execute('CREATE TABLE IF NOT EXISTS invitations (digest TEXT PRIMARY KEY, login TEXT NOT NULL, expires INTEGER NOT NULL, claimed_by TEXT)')
                 yield db
         finally:
             db.close()
@@ -50,22 +51,48 @@ class BrowserAccess:
             return None
         return hashlib.sha256((origin + '\n' + authorization).encode()).hexdigest()
 
-    def issue(self, origin):
-        if not allowed_users(self.root):
-            return 503, {'error':'Monitor chưa cấu hình tài khoản duyệt thiết bị.'}
-        secret = 'dftb1.' + secrets.token_urlsafe(32)
+    @staticmethod
+    def invitation_digest(origin, ticket):
+        return hashlib.sha256((origin + '\ninvite\n' + ticket).encode()).hexdigest()
+
+    def invite(self, origin, login):
+        if login not in allowed_users(self.root):
+            raise ValueError('Tài khoản chưa được cấu hình trên monitor.')
+        ticket = secrets.token_urlsafe(32)
         now = int(time.time())
         with self.connect() as db:
+            db.execute('DELETE FROM invitations WHERE expires<=?', (now,))
+            db.execute('INSERT INTO invitations VALUES (?,?,?,NULL)',
+                       (self.invitation_digest(origin, ticket), login, now+600))
+        return ticket
+
+    def redeem(self, origin, ticket, authorization):
+        device = self.digest(origin, authorization)
+        if not device or not isinstance(ticket,str) or not re.fullmatch(r'[A-Za-z0-9_-]{43}', ticket):
+            return 400, {'error':'Liên kết không hợp lệ.'}
+        digest = self.invitation_digest(origin, ticket)
+        unavailable = 410, {'error':'Liên kết đã hết hạn hoặc đã được sử dụng.'}
+        if not self.database.is_file():
+            return unavailable
+        with self.connect() as db:
             db.execute('BEGIN IMMEDIATE')
-            db.execute('DELETE FROM devices WHERE login IS NULL AND expires<=?', (now,))
-            if db.execute('SELECT COUNT(*) FROM devices WHERE login IS NULL').fetchone()[0] >= 32:
-                return 429, {'error':'Có nhiều yêu cầu đang chờ. Hãy thử lại sau 10 phút.'}
-            while True:
-                code = ''.join(secrets.choice('ABCDEFGHJKLMNPQRSTUVWXYZ23456789') for _ in range(8))
-                if not db.execute('SELECT 1 FROM devices WHERE code=?', (code,)).fetchone():
-                    break
-            db.execute('INSERT INTO devices VALUES (?,?,?,NULL)', (self.digest(origin,'Bearer '+secret),code,now+600))
-        return 201, {'credential':secret, 'code':code[:4]+'-'+code[4:], 'expires':now+600}
+            invite = db.execute('SELECT login,expires,claimed_by FROM invitations WHERE digest=?',(digest,)).fetchone()
+            if not invite or invite[1]<=time.time() or invite[0] not in allowed_users(self.root):
+                return unavailable
+            login, _, claimed = invite
+            if claimed:
+                if claimed != device or not db.execute('SELECT 1 FROM devices WHERE digest=? AND login=?',(device,login)).fetchone():
+                    return unavailable
+            else:
+                if db.execute('SELECT 1 FROM devices WHERE digest=?',(device,)).fetchone():
+                    return 409, {'error':'Phiên trình duyệt đã tồn tại.'}
+                while True:
+                    code = ''.join(secrets.choice('ABCDEFGHJKLMNPQRSTUVWXYZ23456789') for _ in range(8))
+                    if not db.execute('SELECT 1 FROM devices WHERE code=?',(code,)).fetchone():
+                        break
+                db.execute('INSERT INTO devices VALUES (?,?,0,?)',(device,code,login))
+                db.execute('UPDATE invitations SET claimed_by=? WHERE digest=?',(device,digest))
+        return 200, {'approved':True}
 
     def lookup(self, digest):
         if not digest or not self.database.is_file():
@@ -276,9 +303,12 @@ def install(handler, source_file, origin, snapshot, ui_version):
                 return reply(self, 403, {'error':'Origin denied'})
             try:
                 length = int(self.headers.get('Content-Length', '0'))
-                if self.headers.get_content_type() != 'application/json' or not 0 < length <= 64 or json.loads(self.rfile.read(length)) != {'action':'pair'}:
-                    return reply(self, 400, {'error':'Yêu cầu duyệt không hợp lệ.'})
-                return reply(self, *browsers.issue(origin))
+                if self.headers.get_content_type() != 'application/json' or not 0 < length <= 256:
+                    return reply(self, 400, {'error':'Yêu cầu liên kết không hợp lệ.'})
+                body = json.loads(self.rfile.read(length))
+                if not isinstance(body,dict) or body.get('action')!='link':
+                    return reply(self, 400, {'error':'Hãy dùng liên kết kết nối từ chủ máy.'})
+                return reply(self, *browsers.redeem(origin,body.get('ticket'),self.headers.get('Authorization','')))
             except (TypeError, ValueError):
                 return reply(self, 400, {'error':'Yêu cầu duyệt không hợp lệ.'})
             except (OSError, sqlite3.Error):
@@ -361,12 +391,28 @@ def install(handler, source_file, origin, snapshot, ui_version):
 
 if __name__ == '__main__':
     import argparse
-    parser = argparse.ArgumentParser(description='Duyệt trình duyệt dùng DFT Console qua HTTPS.')
-    parser.add_argument('action', choices=['approve','revoke','list'])
+    from urllib.parse import urlsplit
+    parser = argparse.ArgumentParser(description='Quản lý kết nối HTTPS của DFT Console.')
+    parser.add_argument('action', choices=['link','approve','revoke','list'])
     parser.add_argument('code', nargs='?')
+    parser.add_argument('--host', default='truong', help='ID máy trong hosts.js')
+    parser.add_argument('--console-url', default='https://ginhust.github.io/dft-central/')
     args = parser.parse_args()
     access = BrowserAccess(pathlib.Path(__file__).resolve().parent)
-    if args.action == 'list':
+    if args.action == 'link':
+        url = urlsplit(args.console_url)
+        if url.scheme!='https' or not url.hostname or url.username or url.password or url.query or url.fragment or not re.fullmatch(r'[a-z0-9_-]+',args.host):
+            parser.error('Kiểm tra URL HTTPS của Console và ID máy chủ.')
+        users = sorted(allowed_users(access.root))
+        if not users:
+            parser.error('Monitor chưa có tài khoản được phép.')
+        login = users[0] if len(users)==1 else input('Email đã cấu hình trên monitor: ').strip().casefold()
+        if login not in users:
+            parser.error('Tài khoản chưa được phép.')
+        ticket = access.invite(url.scheme+'://'+url.netloc,login)
+        print('Mở liên kết riêng dưới đây trên thiết bị của bạn trong vòng 10 phút:')
+        print(args.console_url+'#connect='+args.host+'.'+ticket)
+    elif args.action == 'list':
         with access.connect() as db:
             for code, login in db.execute('SELECT code,login FROM devices WHERE login IS NOT NULL'):
                 print(code[:4]+'-'+code[4:], login)

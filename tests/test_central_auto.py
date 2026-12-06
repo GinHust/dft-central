@@ -1,4 +1,5 @@
 import json
+import os
 import pathlib
 import subprocess
 import sys
@@ -136,19 +137,24 @@ class AutoConnectionTests(unittest.TestCase):
         self.assertEqual(self.request(patch={'interval': 1})[0], 400)
         self.assertEqual(self.request()[2]['revision'], 2)
 
-    def test_browser_requires_local_approval_and_is_revocable(self):
+    def test_owner_link_activates_one_revocable_browser(self):
         route = '/api/central-browser'
-        self.assertEqual(self.request(route,user='',origin='https://wrong.invalid',body={'action':'pair'})[0],403)
-        status,_,entry = self.request(route,user='',body={'action':'pair'})
-        self.assertEqual(status,201)
-        auth = {'Authorization':'Bearer '+entry['credential']}
         access = BrowserAccess(self.root)
-        self.assertEqual(self.request(route,user='',extra=auth)[2],{'approved':False})
+        auth = {'Authorization':'Bearer dftb1.'+'A'*43}
+        other = {'Authorization':'Bearer dftb1.'+'B'*43}
+        ticket = access.invite(ORIGIN,'alice@example.com')
+        body = {'action':'link','ticket':ticket}
+        self.assertEqual(self.request(route,user='',origin='https://wrong.invalid',extra=auth,body=body)[0],403)
+        self.assertEqual(self.request(route,user='',body={'action':'pair'})[0],400)
+        self.assertEqual(self.request(route,user='',extra=auth,body={'action':'link','ticket':'X'*43})[0],410)
         self.assertEqual(self.request('/api/central-detail',user='',extra=auth)[0],401)
-        code = entry['code'].replace('-','')
-        self.assertFalse(access.approve(code,'unlisted@example.invalid'))
-        self.assertTrue(access.approve(code,'alice@example.com'))
-        self.assertFalse(access.approve(code,'bob@example.com'))
+        self.assertEqual(self.request(route,user='',extra=auth,body=body)[2],{'approved':True})
+        self.assertEqual(self.request(route,user='',extra=auth,body=body)[0],200)
+        self.assertEqual(self.request(route,user='',extra=other,body=body)[0],410)
+        with access.connect() as db:
+            code, = db.execute('SELECT code FROM devices').fetchone()
+        for secret in (ticket,auth['Authorization'][7:]):
+            self.assertNotIn(secret.encode(),access.database.read_bytes())
         self.assertEqual(self.request('/api/central-detail',user='',extra=auth)[0],200)
         self.assertEqual(self.request('/api/central-summary',user='',extra=auth)[2]['cpu'],48.2)
         self.assertEqual(self.request('/api/central-session',user='',extra=auth)[2]['mode'],'browser')
@@ -159,17 +165,33 @@ class AutoConnectionTests(unittest.TestCase):
         self.devices.update(browser={'subscription':self.subscriptions[-1][1]['subscription']},native={'subscription':{}})
         self.assertEqual(set(deliver({})),{'browser','native'})
         self.assertTrue(access.revoke(code))
+        self.assertEqual(self.request(route,user='',extra=auth,body=body)[0],410)
         self.assertEqual(deliver({}),['native'])
         self.assertEqual(self.request('/api/central-detail',user='',extra=auth)[0],401)
         self.assertEqual(self.request(route,user='',extra=auth)[0],401)
 
-    def test_pairing_code_expires_and_database_contains_no_bearer(self):
+    def test_existing_session_survives_invitation_schema_upgrade(self):
+        import sqlite3
         access = BrowserAccess(self.root)
+        access.folder.mkdir()
+        authorization = 'Bearer dftb1.'+'D'*43
+        digest = access.digest(ORIGIN,authorization)
+        db = sqlite3.connect(access.database)
+        with db:
+            db.execute('CREATE TABLE devices (digest TEXT PRIMARY KEY, code TEXT UNIQUE NOT NULL, expires INTEGER NOT NULL, login TEXT)')
+            db.execute('INSERT INTO devices VALUES (?,?,?,?)',(digest,'ABCD2345',1,'alice@example.com'))
+        db.close()
+        self.assertEqual(self.request('/api/central-detail',user='',extra={'Authorization':authorization})[0],200)
+        access.invite(ORIGIN,'alice@example.com')
+        self.assertEqual(access.lookup(digest)[0],'alice@example.com')
+
+    def test_expired_invitation_and_unlisted_account(self):
+        access = BrowserAccess(self.root)
+        with self.assertRaises(ValueError):
+            access.invite(ORIGIN,'unlisted@example.invalid')
         with patch('central_auto.time.time',return_value=10):
-            _,entry = access.issue(ORIGIN)
-        self.assertFalse(access.approve(entry['code'].replace('-',''),'alice@example.com'))
-        self.assertIsNone(access.lookup(access.digest(ORIGIN,'Bearer '+entry['credential'])))
-        self.assertNotIn(entry['credential'].encode(),access.database.read_bytes())
+            ticket = access.invite(ORIGIN,'alice@example.com')
+        self.assertEqual(access.redeem(ORIGIN,ticket,'Bearer dftb1.'+'C'*43)[0],410)
 
     def test_console_push_uses_approved_identity_and_the_existing_sender(self):
         route = '/api/central-push'
@@ -256,6 +278,10 @@ print('monitor loaded')
             run = subprocess.run([sys.executable, '-B', str(monitor)], capture_output=True, text=True)
             self.assertEqual(run.returncode, 0, run.stderr)
             self.assertIn('monitor loaded', run.stdout)
+            link = subprocess.run([sys.executable,'-B',str(monitor.with_name('central_auto.py')),'link'],
+                                  capture_output=True,encoding='utf-8',env={**os.environ,'PYTHONIOENCODING':'utf-8'})
+            self.assertEqual(link.returncode,0,link.stderr)
+            self.assertRegex(link.stdout.splitlines()[-1],r'^https://ginhust[.]github[.]io/dft-central/#connect=truong[.][A-Za-z0-9_-]{43}$')
             updated = monitor.read_text()
             repeated = subprocess.run(command, capture_output=True, text=True)
             self.assertNotEqual(repeated.returncode, 0)

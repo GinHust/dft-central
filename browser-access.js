@@ -1,120 +1,133 @@
-/* A browser credential belongs to one public monitor origin and is activated
-   by its owner at the monitor's terminal. It is never part of a link or URL. */
+/* Grant keys use the monitor origin, independent of shell releases. */
 globalThis.DFTBrowser = (() => {
-  const dialog = document.getElementById('browser-approval');
-  const message = document.getElementById('browser-message');
-  const command = document.getElementById('browser-command');
-  const code = document.getElementById('browser-code');
-  const checks = new Map();
-  let selected = null, timer = 0, creating = false;
-  const storageKey = host => 'browser-session:'+host.url;
-  const record = host => store.get(storageKey(host));
+  const sessionKey = host=>'browser-session:'+host.url;
+  const pendingKey = host=>'browser-link:'+host.url;
+  const active = new Set();
+  const nextTry = new Map();
+  let timer, invitation, preparing = false;
+  function capture() {
+    if (!location.hash.startsWith('#connect=')) return;
+    invitation = location.hash.slice(9);
+    const url = new URL(location.href);
+    url.hash = '';
+    history.replaceState(history.state,'',url);
+  }
+  capture();
   function credential(host) {
-    const entry = host.browserPairing && record(host);
-    return entry?.approved === true ? entry.credential : null;
+    const entry = store.get(sessionKey(host));
+    return entry?.approved === true && /^dftb1[.][A-Za-z0-9_-]{43}$/.test(entry.credential) ? entry.credential : null;
   }
-  function display(host,text,value='',shell='') {
-    if (selected !== host || !dialog.open) return;
-    message.textContent=text;
-    code.hidden=!value;
-    code.textContent=value;
-    command.hidden=!shell;
-    command.textContent=shell;
-  }
-  function describe(host,entry) {
-    if (entry.approved) {
-      display(host,'HP Z840 đã duyệt trình duyệt này. Lần sau Console tự kết nối qua HTTPS. Để thu hồi trên HP, chạy lệnh dưới đây.','',
-        'python3 ~/JobMonitor/central_auto.py revoke '+entry.code);
-    } else {
-      display(host,'Trên HP Z840, mở Terminal và chạy lệnh dưới đây trong vòng 10 phút. Chỉ xác nhận mã đang hiện trên iPad hoặc thiết bị của bạn.',
-        entry.code,'python3 ~/JobMonitor/central_auto.py approve '+entry.code);
-    }
-  }
-  async function exchange(host,entry) {
-    const controller = new AbortController();
-    const timeout = setTimeout(()=>controller.abort(),7000);
-    try {
-      const response = await fetch(host.url+'/api/central-browser',{
-        method:entry?'GET':'POST',credentials:'omit',redirect:'error',cache:'no-store',signal:controller.signal,
-        headers:entry?{Authorization:'Bearer '+entry.credential}:{'Content-Type':'application/json'},
-        body:entry?undefined:JSON.stringify({action:'pair'})
-      });
-      if (!response.ok) {
-        let text = response.status===404 ? 'Cần cập nhật monitor trên HP Z840 để duyệt thiết bị.' : 'Monitor trả HTTP '+response.status+'.';
-        try {text=(await response.json()).error || text;} catch {}
-        throw Object.assign(Error(text),{status:response.status});
-      }
-      return response.json();
-    } finally {clearTimeout(timeout);}
+  function report(text) {
+    const status = document.getElementById('link-status');
+    status.textContent = text;
+    status.hidden = !text;
   }
   function changed(host) {
     dispatchEvent(new CustomEvent('dft-browser-change',{detail:host.id}));
   }
-  async function check(host) {
-    const old=record(host);
-    if (!old || checks.has(host.id)) return;
-    checks.set(host.id,true);
+  function save(key,value) {
+    store.set(key,value);
+    if (store.get(key)?.credential !== value.credential) throw Error('Trình duyệt chưa cho phép lưu kết nối.');
+  }
+  function forget(key) {
+    try {localStorage.removeItem(key);} catch {}
+  }
+  async function stage(host,ticket) {
+    const bytes = new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(ticket)));
+    const linkId = Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('');
+    if (store.get(sessionKey(host))?.linkId === linkId) return;
+    const key = pendingKey(host);
+    if (store.get(key)?.ticket === ticket) return;
+    const secret = crypto.getRandomValues(new Uint8Array(32));
+    const encoded = btoa(String.fromCharCode(...secret)).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,'');
+    save(key,{ticket,linkId,credential:'dftb1.'+encoded,until:Date.now()+600000});
+  }
+  async function exchange(host,entry,isInvite) {
+    const controller = new AbortController(), timeout = setTimeout(()=>controller.abort(),7000);
     try {
-      const result=await exchange(host,old);
-      if (record(host)?.credential!==old.credential) return;
-      if (result.approved===true && !old.approved) {
-        const approved={...old,approved:true};
-        store.set(storageKey(host),approved);
-        describe(host,approved);
-        changed(host);
-      }
-    } catch(error) {
-      if (error.status===401 && record(host)?.credential===old.credential) {
-        store.set(storageKey(host),null);
-        display(host,'Mã đã hết hạn hoặc quyền đã được thu hồi. Đóng hộp thoại rồi chọn duyệt lại.');
-        changed(host);
-      }
-    } finally {checks.delete(host.id);}
+      return await fetch(host.url+'/api/central-browser',{
+        method:isInvite?'POST':'GET',credentials:'omit',redirect:'error',cache:'no-store',signal:controller.signal,
+        headers:{Authorization:'Bearer '+entry.credential,...(isInvite?{'Content-Type':'application/json'}:{})},
+        body:isInvite ? JSON.stringify({action:'link',ticket:entry.ticket}) : undefined
+      }).then(async response=>({status:response.status,approved:response.ok && (await response.json()).approved===true}));
+    } finally {clearTimeout(timeout);}
   }
-  async function poll() {
-    clearTimeout(timer);
-    if (document.hidden || initialMachine || typeof store==='undefined') return;
-    const waiting=hosts.filter(host=>host.browserPairing && record(host)?.approved===false);
-    await Promise.all(waiting.map(check));
-    clearTimeout(timer);
-    if (waiting.some(host=>record(host)?.approved===false)) timer=setTimeout(poll,4000);
-  }
-  async function open(host) {
-    if (!host?.browserPairing || creating) return;
-    selected=host;
-    if (!dialog.open) dialog.showModal();
-    const old=record(host);
-    if (old) {describe(host,old);if(old.approved) await check(host);else void poll();return;}
-    creating=true;
-    display(host,'Đang xin mã duyệt từ HP Z840…');
-    try {
-      const result=await exchange(host);
-      if (!/^dftb1\.[A-Za-z0-9_-]{43}$/.test(result.credential) || !/^[A-Z2-9]{4}-[A-Z2-9]{4}$/.test(result.code)) throw Error('Monitor chưa hỗ trợ duyệt trình duyệt.');
-      const existing=record(host);
-      if (existing) {describe(host,existing);void poll();return;}
-      const entry={credential:result.credential,code:result.code,approved:false};
-      store.set(storageKey(host),entry);
-      if(record(host)?.credential!==entry.credential) throw Error('Safari chưa cho phép lưu quyền trên thiết bị.');
-      describe(host,entry);
-      void poll();
-    } catch(error) {display(host,error.message);}
-    finally {creating=false;}
-  }
-  document.addEventListener('click',event=>{
-    const target=event.target.closest('[data-pair-host]');
-    if (target) void open(hosts.find(host=>host.id===target.dataset.pairHost));
-  });
-  document.getElementById('browser-close').onclick=()=>dialog.close();
-  addEventListener('DOMContentLoaded',poll);
-  document.addEventListener('visibilitychange',poll);
-  addEventListener('storage',event=>{
-    const host=hosts.find(h=>h.browserPairing && storageKey(h)===event.key);
-    if (host) {
-      const entry=record(host);
-      if (entry) describe(host,entry);
-      changed(host);
-      void poll();
+  async function resume(host) {
+    const pending = store.get(pendingKey(host)), prior = store.get(sessionKey(host));
+    const entry = pending || prior;
+    if (!entry || (!pending && entry.approved!==false)) return;
+    const key = pending ? pendingKey(host) : sessionKey(host);
+    if (pending && pending.until <= Date.now()) {
+      forget(key);
+      report('Liên kết '+host.name+' đã hết hạn. Hãy mở một liên kết mới từ chủ máy.');
+      return;
     }
-  });
-  return {credential,check};
+    try {
+      const result = await exchange(host,entry,!!pending);
+      if (store.get(key)?.credential !== entry.credential) return;
+      if (result.approved) {
+        save(sessionKey(host),{credential:entry.credential,approved:true,...(pending ? {linkId:pending.linkId} : {})});
+        if (pending) forget(key);
+        report('');
+        changed(host);
+        if (pending) dispatchEvent(new CustomEvent('dft-browser-linked',{detail:host.id}));
+      } else if (pending && [400,401,403,404,409,410].includes(result.status)) {
+        forget(key);
+        report(result.status===410 ? 'Liên kết '+host.name+' đã hết hạn hoặc đã dùng. Hãy mở liên kết mới.' :
+          'Máy '+host.name+' chưa chấp nhận liên kết. Kiểm tra bản cập nhật monitor trên máy.');
+      } else if (!pending && result.status===401) {
+        // Only discard an old, never-activated request. Approved sessions are server-revocable.
+        forget(key);
+      }
+    } catch {
+      if (pending) report('Chưa lưu được kết nối với '+host.name+'. Console sẽ tự thử lại.');
+    }
+  }
+  function poll() {
+    clearTimeout(timer);
+    if (initialMachine || document.hidden || !navigator.onLine) return;
+    let waiting = false;
+    for (const host of hosts) {
+      if (!store.get(pendingKey(host)) && store.get(sessionKey(host))?.approved!==false) continue;
+      waiting = true;
+      if (active.has(host.id) || Date.now() < (nextTry.get(host.id)||0)) continue;
+      active.add(host.id);
+      nextTry.set(host.id,Date.now()+10000);
+      const work = ()=>resume(host);
+      const attempt = navigator.locks ? navigator.locks.request('dft-link:'+host.url,work) : work();
+      void attempt.catch(()=>{}).finally(()=>active.delete(host.id));
+    }
+    if (waiting) timer=setTimeout(poll,10000);
+  }
+  async function applyInvite() {
+    if (invitation !== undefined) {
+      const match = /^([a-z0-9_-]+)[.]([A-Za-z0-9_-]{43})$/.exec(invitation);
+      invitation = undefined;
+      const host = match && hosts.find(h=>h.id===match[1]);
+      if (!host) report('Liên kết máy không hợp lệ.');
+      else {
+        preparing = true;
+        const prepare = ()=>stage(host,match[2]);
+        try {
+          if (navigator.locks) await navigator.locks.request('dft-link:'+host.url,prepare);
+          else await prepare();
+        } catch { report('Trình duyệt chưa cho phép lưu kết nối. Hãy mở lại liên kết trong cửa sổ thường.'); }
+        finally { preparing = false; }
+      }
+    }
+    poll();
+  }
+  function start() {
+    void applyInvite();
+    addEventListener('hashchange',()=>{capture();void applyInvite();});
+    addEventListener('online',poll);
+    addEventListener('pageshow',poll);
+    document.addEventListener('visibilitychange',poll);
+    addEventListener('storage',event=>{
+      const host=hosts.find(h=>sessionKey(h)===event.key);
+      if (host) changed(host);
+      if (host || hosts.some(h=>pendingKey(h)===event.key)) poll();
+    });
+  }
+  return {start,credential,preparing:()=>preparing || invitation!==undefined};
 })();

@@ -138,41 +138,63 @@ function machine(host) {
   const cached = data && (!snapshot.ok || snapshot.partialReadings);
   const signal = statusBadge(connectionKind(snapshot),status,'pill');
   const routeNote = tailnetRoutes.get(host.id)?.note;
-  const note = cached ? 'Số liệu đã lưu' : data ? '' : routeNote || (snapshot.accessStatus ? 'HTTP '+snapshot.accessStatus : 'Chưa có số liệu');
+  const firstLink = snapshot.accessStatus && host.tailnetOrigin && !DFTBrowser.credential(host) && !store.get('token:'+host.id);
+  const note = firstLink ? 'Mở liên kết riêng từ '+host.name+' hoặc dùng Tailscale'
+    : cached ? 'Số liệu đã lưu' : data ? '' : routeNote || (snapshot.accessStatus ? 'HTTP '+snapshot.accessStatus : 'Chưa có số liệu');
   const portrait = `<span class="host-symbol">${icon('server')}${host.image ? `<img class="tower" src="${esc(host.image)}" alt="">` : ''}</span>`;
   const header = `<div class="hardware">${portrait}<h3><a class="host-title" href="${esc(host.url)}/" rel="noreferrer" aria-label="Mở ứng dụng ${esc(host.name)}">${esc(host.name)} ${icon('external')}</a></h3>
-    ${signal}<span class="sample-note"${note ? '' : ' hidden'}>${note}</span>${host.browserPairing && snapshot.accessStatus ? '<button type="button" data-pair-host="'+host.id+'">Duyệt trình duyệt này</button>' : ''}</div>`;
+    ${signal}<span class="sample-note"${note ? '' : ' hidden'}>${esc(note)}</span></div>`;
   return `<article class="machine${data ? '' : ' no-sample'}" data-machine="${host.id}" aria-label="${esc(host.name)}">${header}
     ${data ? `<div class="job-tile">${jobRow(host,'running',snapshot.activity,counts.running)}${jobRow(host,'queued',snapshot.nextQueued,counts.queued)}</div>
     ${DFTTelemetry.render(data,cached)}` : ''}</article>`;
 }
 // Only cache explicit access denials for reads. Each endpoint has its own permissions.
 const deniedReads = new Map();
-function refreshAccess(host) {
+const legacyFirst = new Set();
+async function refreshAccess(host) {
   if (!host) return;
+  // Let reads made with the previous identity settle before clearing their denial cache.
+  await Promise.allSettled([pendingPolls.get(host.id),pendingNotices.get(host.id)]);
+  legacyFirst.delete(host.id);
   for (const key of deniedReads.keys()) if (key.startsWith(host.id+'/')) deniedReads.delete(key);
   state[host.id].nextRetry = state[host.id].nextNotices = 0;
   if (!document.hidden) refresh();
 }
 addEventListener('storage',event=>refreshAccess(hosts.find(item=>event.key==='token:'+item.id)));
+addEventListener('dft-browser-linked',()=>{
+  if (!directIPad) return;
+  store.set(ipadLiveKey,true);
+  if (store.get(ipadLiveKey)===true) location.reload();
+});
 addEventListener('dft-browser-change',event=>{
   tailnetRoutes.delete(event.detail);
   refreshAccess(hosts.find(item=>item.id===event.detail));
 });
 async function fetchHost(host,origin,path,body,timeoutMs=8000) {
   const browserKey = origin === host.url ? DFTBrowser.credential(host) : null;
-  const token = browserKey || (origin === host.url && path !== '/api/central-preferences' ? store.get('token:'+host.id) : null);
+  const legacy = origin === host.url && path !== '/api/central-preferences' ? store.get('token:'+host.id) : null;
+  const useLegacy = legacy && legacyFirst.has(host.id);
+  const primary = useLegacy ? legacy : browserKey || legacy;
+  const other = useLegacy ? browserKey : legacy;
   const controller = new AbortController();
   const timeout = setTimeout(()=>controller.abort(),timeoutMs);
+  const send = token=>fetch(origin+path,{
+    method:body?'POST':'GET',credentials:'omit',redirect:'error',
+    headers:{...(token?{Authorization:'Bearer '+token}:{}),...(body?{'Content-Type':'application/json'}:{})},
+    body:body?JSON.stringify(body):undefined,cache:'no-store',signal:controller.signal
+  });
   try {
-    const result = await fetch(origin+path,{
-      method:body?'POST':'GET', credentials:'omit', redirect:'error',
-      headers:{...(token?{Authorization:'Bearer '+token}:{}),...(body?{'Content-Type':'application/json'}:{})},
-      body:body?JSON.stringify(body):undefined, cache:'no-store',signal:controller.signal
-    });
+    let result = await send(primary);
+    const read = !body || (path==='/api/central-control' && body.action==='push/status');
+    if (result.status===401 && read && other && other!==primary) {
+      result = await send(other);
+      if (result.ok) {
+        if (other === legacy) legacyFirst.add(host.id);
+        else legacyFirst.delete(host.id);
+      }
+    }
     if (result.ok) return await result.json();
     if (refused(result)) {
-      if (result.status===401 && browserKey) void DFTBrowser.check(host);
       const error = Object.assign(Error('Thao tác này nằm trong ứng dụng của máy'),{status:result.status});
       throw error;
     }
@@ -440,8 +462,6 @@ function select(section, keepFilter = false) {
   $('ipad-launcher').hidden = !launcher;
   $('scope-tabs').hidden = launcher || scoped;
   $('history-menu').open = false;
-  const pairing = $('settings').querySelector('[data-pair-host]');
-  pairing.hidden = !!workHost && pairing.dataset.pairHost !== workHost.id;
   for (const id of ['overview','work','notifications','settings']) {
     $(id).hidden = launcher || id !== (work ? 'work' : tab);
   }
@@ -822,7 +842,7 @@ function setRail(collapsed){
 $('rail-toggle').onclick = () => mobileNav.matches ? setMenu(false) : setRail(!document.body.classList.contains('rail-collapsed'));
 setRail(store.get('ui:rail-collapsed') ?? false);
 
-globalThis.DFTCanReload = () => !operating && !$('action-dialog').open && ![...document.querySelectorAll('input,textarea')].some(el=>el.value && document.activeElement === el);
+globalThis.DFTCanReload = () => !DFTBrowser.preparing() && !operating && !$('action-dialog').open && ![...document.querySelectorAll('input,textarea')].some(el=>el.value && document.activeElement === el);
 function startPreferences(){if(hosts.length)DFTSync.start({store,request,status:(text,kind)=>patchMarkup($('sync-status'),statusBadge(kind,text)),localOnly:directIPad,host:hosts.find(h=>h.id==='pc')||hosts[0],apply:p=>{
   if(typeof p.artOff==='boolean' && p.artOff!==document.body.classList.contains('art-off'))setArt(p.artOff);
   if(typeof p.railCollapsed==='boolean' && p.railCollapsed!==document.body.classList.contains('rail-collapsed'))setRail(p.railCollapsed);
@@ -900,4 +920,4 @@ function setupIPad() {
 }
 updateInstallButtons();
 if (isIPad) setupIPad();
-if (!initialMachine && restoreView()) {startPreferences();resumeUpdates();}
+if (!initialMachine && restoreView()) {void DFTBrowser.start();startPreferences();resumeUpdates();}
