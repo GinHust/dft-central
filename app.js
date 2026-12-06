@@ -10,8 +10,6 @@ if (isIPad || /iPhone|iPod/.test(navigator.userAgent)) {
   for (const type of ['gesturestart','gesturechange']) document.addEventListener(type,stopZoom,{passive:false});
   document.addEventListener('touchmove',event=>{if(event.touches.length>1)stopZoom(event)},{passive:false});
 }
-const ipadLiveKey = 'ui:ipad-live';
-const directIPad = isIPad && store.get(ipadLiveKey) === false;
 $('scope-tabs').innerHTML='<button data-scope="all" class="scope-tab active">'+icon('grid')+'<span>Tổng quan</span></button>'+hosts.map(h=>'<a class="scope-tab" data-scope="'+h.id+'" href="'+esc(h.url)+'/" aria-label="Mở ứng dụng '+esc(h.name)+'" rel="noreferrer"><span class="host-dot" data-dot="'+h.id+'"></span><span>'+esc(h.name)+'</span>'+icon('external')+'</a>').join('');
 const workViews = ['tasks','queue','history','mpi'];
 let workHost = null; // A null scope shows all monitors. Actions always name a specific host.
@@ -133,17 +131,15 @@ function machine(host) {
   const snapshot = state[host.id];
   const data = snapshot.data;
   const counts = data?.queue_error ? {} : data?.counts || {};
-  const status = snapshot.ok ? 'Trực tuyến' : snapshot.manageInNative ? 'Monitor từ chối truy cập'
-    : snapshot.reason === 'Chưa kết nối' ? 'Đang kết nối' : 'Chưa đọc được API';
+  const status = snapshot.ok ? 'Trực tuyến' : snapshot.manageInNative ? 'Máy chưa chia sẻ số liệu'
+    : snapshot.reason === 'Chưa kết nối' ? 'Đang đọc số liệu' : 'Chưa nhận được số liệu';
   const cached = data && (!snapshot.ok || snapshot.partialReadings);
   const signal = statusBadge(connectionKind(snapshot),status,'pill');
-  const routeNote = tailnetRoutes.get(host.id)?.note;
-  const firstLink = snapshot.accessStatus && host.tailnetOrigin && !DFTBrowser.credential(host) && !store.get('token:'+host.id);
-  const note = firstLink ? 'Mở liên kết riêng từ '+host.name+' hoặc dùng Tailscale'
-    : cached ? 'Số liệu đã lưu' : data ? '' : routeNote || (snapshot.accessStatus ? 'HTTP '+snapshot.accessStatus : 'Chưa có số liệu');
+  const note = cached ? 'Số liệu đã lưu' : '';
+  const openMachine = !snapshot.ok && snapshot.reason !== 'Chưa kết nối' ? webLink(host,'Mở '+host.name) : '';
   const portrait = `<span class="host-symbol">${icon('server')}${host.image ? `<img class="tower" src="${esc(host.image)}" alt="">` : ''}</span>`;
   const header = `<div class="hardware">${portrait}<h3><a class="host-title" href="${esc(host.url)}/" rel="noreferrer" aria-label="Mở ứng dụng ${esc(host.name)}">${esc(host.name)} ${icon('external')}</a></h3>
-    ${signal}<span class="sample-note"${note ? '' : ' hidden'}>${esc(note)}</span></div>`;
+    ${signal}<span class="sample-note"${note ? '' : ' hidden'}>${esc(note)}</span>${openMachine}</div>`;
   return `<article class="machine${data ? '' : ' no-sample'}" data-machine="${host.id}" aria-label="${esc(host.name)}">${header}
     ${data ? `<div class="job-tile">${jobRow(host,'running',snapshot.activity,counts.running)}${jobRow(host,'queued',snapshot.nextQueued,counts.queued)}</div>
     ${DFTTelemetry.render(data,cached)}` : ''}</article>`;
@@ -157,15 +153,10 @@ async function refreshAccess(host) {
   await Promise.allSettled([pendingPolls.get(host.id),pendingNotices.get(host.id)]);
   legacyFirst.delete(host.id);
   for (const key of deniedReads.keys()) if (key.startsWith(host.id+'/')) deniedReads.delete(key);
-  state[host.id].nextRetry = state[host.id].nextNotices = 0;
+  state[host.id].nextManagedRead = state[host.id].nextRetry = state[host.id].nextNotices = 0;
   if (!document.hidden) refresh();
 }
 addEventListener('storage',event=>refreshAccess(hosts.find(item=>event.key==='token:'+item.id)));
-addEventListener('dft-browser-linked',()=>{
-  if (!directIPad) return;
-  store.set(ipadLiveKey,true);
-  if (store.get(ipadLiveKey)===true) location.reload();
-});
 addEventListener('dft-browser-change',event=>{
   tailnetRoutes.delete(event.detail);
   refreshAccess(hosts.find(item=>item.id===event.detail));
@@ -227,11 +218,9 @@ function confirmTailnet(host,route) {
   return route.probe;
 }
 async function request(host,path,body) {
-  const noticeCall = path === '/api/central-push' || (path === '/api/central-control' && ['push/status','push/read','push/clear'].includes(body?.action));
-  if (directIPad && !noticeCall) throw Error('Mở ứng dụng máy chủ');
   const readonly = !body || (path === '/api/central-control' && body.action === 'push/status');
   const key = host.id + path;
-  const denied = isIPad && readonly && deniedReads.get(key);
+  const denied = (isIPad || state[host.id].publicView) && readonly && deniedReads.get(key);
   if (denied && Date.now() < denied.until) throw denied.error;
   let route = tailnetRoutes.get(host.id);
   if (!route && host.tailnetOrigin) {
@@ -255,7 +244,7 @@ async function request(host,path,body) {
       throw error;
     }
   } catch(error) {
-    if (isIPad && readonly && refused(error)) deniedReads.set(key,{error,until:Date.now()+30000});
+    if ((isIPad || state[host.id].publicView) && readonly && refused(error)) deniedReads.set(key,{error,until:Date.now()+30000});
     throw error;
   }
 }
@@ -271,8 +260,55 @@ function rememberReadings(station, sample, retainPrevious) {
   }
   station.data = sample;
 }
+function saveReadings(host,station) {
+  station.ok = true;
+  station.reason = '';
+  station.receivedAt = Date.now();
+  const serialized = JSON.stringify(station.data);
+  if (station.savedSnapshot !== serialized) {
+    store.set('snapshot:'+host.id,station.data);
+    station.savedSnapshot = serialized;
+  }
+}
+
+// This feed has no accounts, cookies or credentials. Older monitors can still use the managed APIs.
+async function readOverview(host,station) {
+  if (Date.now() < station.nextOverview) return null;
+  const controller = new AbortController(), timeout = setTimeout(()=>controller.abort(),3500);
+  try {
+    const response = await fetch(host.url+'/api/central-overview',{
+      credentials:'omit',redirect:'error',cache:'no-store',signal:controller.signal
+    });
+    if (response.ok) {
+      const sample = await response.json();
+      if (sample?.schema === 'dft-overview-v1') return sample;
+    }
+    station.nextOverview = Date.now() + (response.status >= 500 ? 5000 : 60000);
+  } catch { station.nextOverview = Date.now()+5000; }
+  finally { clearTimeout(timeout); }
+  return null;
+}
+function useOverview(host,station,sample) {
+  station.detail = station.activity = station.nextQueued = null;
+  station.accessStatus = null;
+  station.publicView = true;
+  rememberReadings(station,sample,false);
+  saveReadings(host,station);
+}
 async function poll(host) {
   const station = state[host.id];
+  const hasSession = DFTBrowser.credential(host) || store.get('token:'+host.id);
+  const publicFirst = !station.detail && (!hasSession || station.publicView);
+  const overview = publicFirst ? await readOverview(host,station) : null;
+  if (overview) {
+    useOverview(host,station,overview);
+    const wantsTasks = workViews.includes(tab) && includesHost(host);
+    const hasManagedAccess = hasSession || tailnetRoutes.get(host.id)?.active || (station.history && !station.historyError);
+    if ((!hasManagedAccess && !wantsTasks) || Date.now() < station.nextManagedRead) return;
+    // Keep the gauges live while loading optional task details.
+    render(host);
+    station.nextManagedRead = Date.now()+30000;
+  }
   try {
     const detail = await request(host,'/api/central-detail');
     if (!Array.isArray(detail.jobs)) throw Error('Máy chưa cung cấp danh sách tác vụ');
@@ -294,6 +330,11 @@ async function poll(host) {
     station.manageInNative = false;
     station.detailError = '';
   } catch (error) {
+    if (overview) {
+      station.manageInNative = refused(error);
+      station.detailError = error.message;
+      return;
+    }
     try {
       const summary = await request(host,'/api/central-summary');
       rememberReadings(station,summary,!refused(error));
@@ -307,6 +348,12 @@ async function poll(host) {
       station.accessStatus = refused(summaryError) ? summaryError.status : refused(error) ? error.status : null;
       station.detail = null;
       station.detailError = error.message;
+      const fallback = !publicFirst && await readOverview(host,station);
+      if (fallback) {
+        useOverview(host,station,fallback);
+        station.nextManagedRead = Date.now()+30000;
+        return;
+      }
       if (station.manageInNative) {station.activity = null;station.nextQueued = null;}
       station.ok = false;
       station.reason = summaryError.message;
@@ -317,14 +364,8 @@ async function poll(host) {
     station.detailError = error.message;
     if (station.manageInNative) {station.activity = null;station.nextQueued = null;}
   }
-  station.ok = true;
-  station.reason = '';
-  station.receivedAt = Date.now();
-  const serialized = JSON.stringify(station.data);
-  if (station.savedSnapshot !== serialized) {
-    store.set('snapshot:'+host.id,station.data);
-    station.savedSnapshot = serialized;
-  }
+  station.publicView = false;
+  saveReadings(host,station);
 }
 async function pollNotices(host) {
   const station = state[host.id];
@@ -379,7 +420,6 @@ function render(changedHost){
  const unread=hosts.reduce((sum,host)=>sum+(Number(state[host.id].history?.count)||0),0);
  setText($('badge'),String(unread));$('badge').hidden=!unread;
  if(tab==='notifications')renderNotices();
- if (directIPad) return;
  if (tab==='overview') {patchMarkup($('totals'),totals());renderMachines(changedHost);}
  const latest=Math.max(0,...hosts.map(h=>state[h.id].receivedAt||0));
  $('connection-status').hidden = navigator.onLine;
@@ -433,37 +473,38 @@ function refresh(scheduled=false) {
   if (operating || !navigator.onLine || initialMachine) return Promise.resolve();
   globalThis.DFTDeviceNotices?.sync();
   const work = hosts.map(host=>refreshNotices(host,scheduled));
-  if (!directIPad) {
-    DFTSync.check();
-    work.push(...hosts.map(host=>refreshHost(host,scheduled)));
-  }
+  DFTSync.check();
+  work.push(...hosts.map(host=>refreshHost(host,scheduled)));
   return Promise.allSettled(work);
 }
 function schedule() {
   clearInterval(timer);
   if (!document.hidden && navigator.onLine && !initialMachine) timer = setInterval(()=>refresh(true),1000);
 }
-function resumeUpdates() {
+function resumeUpdates(event) {
   if (initialMachine) return;
   schedule();
-  if (!document.hidden && navigator.onLine) refresh();
-  else render();
+  if (!document.hidden && navigator.onLine) {
+    if (event) {
+      deniedReads.clear();
+      for (const h of hosts) state[h.id].nextOverview = state[h.id].nextManagedRead = 0;
+      for (const route of tailnetRoutes.values()) route.retryAt = 0;
+    }
+    refresh();
+  } else render();
 }
 function select(section, keepFilter = false) {
   setMenu(false);
-  if (directIPad && !['settings','notifications'].includes(section)) section = 'overview';
   const menu = menus.find(([id]) => id === section) || menus[0];
   tab = menu[0];
 
-  const launcher = directIPad && tab === 'overview';
   const work = workViews.includes(tab);
   const scoped = work || tab === 'notifications' || tab === 'settings';
   $('work-hosts').hidden = !scoped;
-  $('ipad-launcher').hidden = !launcher;
-  $('scope-tabs').hidden = launcher || scoped;
+  $('scope-tabs').hidden = scoped;
   $('history-menu').open = false;
   for (const id of ['overview','work','notifications','settings']) {
-    $(id).hidden = launcher || id !== (work ? 'work' : tab);
+    $(id).hidden = id !== (work ? 'work' : tab);
   }
   $('machine-pages').hidden = true;
   $('work-result').hidden = true;
@@ -495,7 +536,7 @@ function select(section, keepFilter = false) {
     else button.removeAttribute('aria-current');
   }
   updateNavIndicator();
-  $('heading').innerHTML = launcher ? icon('server') + 'Máy chủ' : icon(menu[1]) + esc(menu[2]);
+  $('heading').innerHTML = icon(menu[1]) + esc(menu[2]);
   if (!keepFilter) $('jobfilter').value = 'all';
   const url = new URL(location.href);
   url.searchParams.delete('may');
@@ -843,7 +884,7 @@ $('rail-toggle').onclick = () => mobileNav.matches ? setMenu(false) : setRail(!d
 setRail(store.get('ui:rail-collapsed') ?? false);
 
 globalThis.DFTCanReload = () => !DFTBrowser.preparing() && !operating && !$('action-dialog').open && ![...document.querySelectorAll('input,textarea')].some(el=>el.value && document.activeElement === el);
-function startPreferences(){if(hosts.length)DFTSync.start({store,request,status:(text,kind)=>patchMarkup($('sync-status'),statusBadge(kind,text)),localOnly:directIPad,host:hosts.find(h=>h.id==='pc')||hosts[0],apply:p=>{
+function startPreferences(){if(hosts.length)DFTSync.start({store,request,status:(text,kind)=>patchMarkup($('sync-status'),statusBadge(kind,text)),host:hosts.find(h=>h.id==='pc')||hosts[0],apply:p=>{
   if(typeof p.artOff==='boolean' && p.artOff!==document.body.classList.contains('art-off'))setArt(p.artOff);
   if(typeof p.railCollapsed==='boolean' && p.railCollapsed!==document.body.classList.contains('rail-collapsed'))setRail(p.railCollapsed);
 }});}
@@ -861,7 +902,7 @@ function restoreView() {
   return true;
 }
 addEventListener('popstate',restoreView);
-addEventListener('pageshow',event=>{if(event.persisted)resumeUpdates()});
+addEventListener('pageshow',event=>{if(event.persisted)resumeUpdates(event)});
 const standalone = matchMedia('(display-mode: standalone)');
 let installPrompt = null;
 function updateInstallButtons(installed = standalone.matches || navigator.standalone === true) {
@@ -887,37 +928,5 @@ for (const button of document.querySelectorAll('[data-install-console]')) {
     catch {return showInstallHelp();}
   };
 }
-function setupIPad() {
-  $('ipad-settings').hidden = false;
-  const toggle = $('ipad-live');
-  toggle.checked = !directIPad;
-  toggle.onchange = () => {
-    const live = toggle.checked;
-    if (operating) {toggle.checked = !directIPad;return;}
-    store.set(ipadLiveKey,live);
-    if (store.get(ipadLiveKey) !== live) {
-      toggle.checked = !directIPad;
-      ui.alert('Safari chưa lưu được lựa chọn cho thiết bị này.');
-      return;
-    }
-    location.reload();
-  };
-  if (!directIPad) return;
-  for (const button of $('nav').querySelectorAll('button')) {
-    button.hidden = !['overview','settings','notifications'].includes(button.dataset.tab);
-  }
-  const home = $('nav').querySelector('[data-tab="overview"]');
-  home.querySelector('.nav-label').textContent = home.title = 'Máy chủ';
-  home.setAttribute('aria-label','Máy chủ');
-  $('updated').hidden = $('resources').hidden = true;
-  patchMarkup($('connection-status'),statusBadge('info','Mở trực tiếp'));
-  $('connection-status').hidden = false;
-  patchMarkup($('sync-status'),statusBadge('cached','Cài đặt hiển thị được lưu trên iPad này.'));
-  $('machine-launch-links').innerHTML = hosts.map(host =>
-    `<a class="machine-launch" href="${esc(host.url)}/" rel="noreferrer" aria-label="Mở ứng dụng ${esc(host.name)}">
-      <span class="launch-mark host-symbol">${icon('server')}${host.image ? `<img class="tower" src="${esc(host.image)}" alt="">` : ''}</span><strong>${esc(host.name)}</strong>${icon('external')}</a>`
-  ).join('');
-}
 updateInstallButtons();
-if (isIPad) setupIPad();
 if (!initialMachine && restoreView()) {void DFTBrowser.start();startPreferences();resumeUpdates();}

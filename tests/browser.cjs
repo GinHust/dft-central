@@ -5,14 +5,14 @@ const path = require('node:path');
 const http = require('node:http');
 const root = path.resolve(__dirname, '..');
 const staticFiles = ['index.html','styles.css','hosts.js','browser-access.js','app.js','telemetry.js','device-sync.js','device-notices.js','notify-worker.js','updates.js','sw.js','manifest.webmanifest','icon.svg','lotus.svg','icon-180.png','icon-192.png','icon-512.png','banner.webp','waves.webp','pc.webp','truong.webp'];
-let release = '26.15';
+let release = '26.16';
 const server = http.createServer((req,res) => {
   const file = new URL(req.url,'http://local').pathname.slice(1) || 'index.html';
   if (!staticFiles.includes(file)) {res.writeHead(404);res.end();return;}
   const type = {'.html':'text/html','.css':'text/css','.js':'application/javascript','.svg':'image/svg+xml','.webp':'image/webp','.png':'image/png'};
   res.setHeader('Content-Type', type[path.extname(file)] || 'application/json');
   const contents=fs.readFileSync(path.join(root,file));
-  res.end(['index.html','sw.js'].includes(file)?contents.toString().replaceAll('26.15',release):contents);
+  res.end(['index.html','sw.js'].includes(file)?contents.toString().replaceAll('26.16',release):contents);
 });
 const snapshot = {
   cpu: 72.4, threads: 192, physical_cores: 96, cpu_model: 'AMD EPYC (test fixture)',
@@ -40,6 +40,7 @@ const snapshot = {
       if(disconnected||host===offlineHost)return route.abort('failed');
       const headers={'Access-Control-Allow-Origin':base,'Access-Control-Allow-Headers':'Content-Type, Authorization','Access-Control-Allow-Methods':'GET, POST, OPTIONS','Content-Type':'application/json','Cache-Control':'no-store'};
       if(request.method()==='OPTIONS')return route.fulfill({status:204,headers});
+      if(new URL(request.url()).pathname==='/api/central-overview')return route.fulfill({status:404,headers,json:{}});
       if(unauthorized && new URL(request.url()).pathname.startsWith('/api/'))return route.fulfill({status:401,headers,body:JSON.stringify({error:'Unauthorized'})});
       if(new URL(request.url()).pathname==='/')return route.fulfill({status:200,headers:{...headers,'Content-Type':'text/html; charset=utf-8'},body:`<!doctype html><html lang="vi"><meta charset="utf-8"><style>body{font-family:Arial}</style><button id="native-test" onclick="this.textContent='Đã chạy trên máy chủ'">Chức năng gốc ${host}</button></html>`});
       let data;
@@ -65,7 +66,7 @@ const snapshot = {
     });
     if(extra)await context.addInitScript(()=>{globalThis.DFTHosts=[{id:'pc',name:'PC',url:'https://pc.tail9fca90.ts.net'},{id:'truong',name:'HP Z840',url:'https://truong.tail9fca90.ts.net'},{id:'hpc',name:'HPC mới',url:'https://hpc.tail9fca90.ts.net'}]});
     const page=await context.newPage();page.setDefaultTimeout(10000);page.on('pageerror',e=>{errors.push(e.message);console.error(e.message)});
-    await page.goto(base);await page.waitForFunction(()=>document.querySelector('#ipad-launcher')?.hidden===false || ([...document.querySelectorAll('#machines .pill')].some(el=>el.textContent.includes('Trực tuyến')) && !busy));
+    await page.goto(base);await page.waitForFunction(()=>([...document.querySelectorAll('#machines .pill')].some(el=>el.textContent.includes('Trực tuyến')) && !busy));
     return {context,page};
   }
   async function checkOverview(page) {
@@ -212,90 +213,67 @@ const snapshot = {
         assert.deepEqual(mutation,['Bearer '+legacy]);
       } finally {await paired.context.close();}
       for (const desktopUA of [false,true]) {
-        const api=[];
         const profile={...devices['iPad (gen 7)'],serviceWorkers:'block'};
-        if(desktopUA) profile.userAgent='Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15) AppleWebKit/605.1.15 Version/18.0 Safari/605.1.15';
-        const tablet=await device(false,profile,async context=>{
-          context.on('request',r=>{if(r.url().includes('.ts.net/api/'))api.push(r)});
-          await context.addInitScript(({desktopUA,origin})=>{
-            if(desktopUA) {
+        if (desktopUA) profile.userAgent='Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15) AppleWebKit/605.1.15 Version/18.0 Safari/605.1.15';
+        const context=await tabletEngine.newContext(profile);
+        try {
+          await context.addInitScript(desktop=>{
+            Object.defineProperty(navigator,'standalone',{get:()=>true});
+            if(desktop) {
               Object.defineProperty(navigator,'platform',{get:()=>'MacIntel'});
               Object.defineProperty(navigator,'maxTouchPoints',{get:()=>5});
             }
-            if(location.origin===origin) {
-              if(localStorage.getItem('ui:ipad-live')===null) localStorage.setItem('ui:ipad-live','false');
-              localStorage.setItem('token:truong',JSON.stringify('unused-test-marker'));
-            }
-          },{desktopUA,origin:base});
-        },tabletEngine);
-        try {
-          const {page}=tablet;
-          await page.locator('#ipad-launcher:visible').waitFor();
-          await tablet.context.route(/^https:\/\/truong\.tail9fca90\.ts\.net\/api\/central-(detail|summary)$/,r=>{
-            if (!unauthorized && r.request().method()==='GET' && r.request().headers().authorization!=='Bearer unused-test-marker') return r.fulfill({status:401,headers:{'Access-Control-Allow-Origin':base},json:{error:'Unauthorized'}});
-            return r.fallback();
+            // A launcher installed before this release must also start live.
+            localStorage.setItem('ui:ipad-live','false');
+          },desktopUA);
+          let hpOnline=true, running=3;
+          const headers={'Access-Control-Allow-Origin':base,'Access-Control-Allow-Methods':'GET,POST,OPTIONS','Access-Control-Allow-Headers':'Authorization,Content-Type'};
+          const reads=[];
+          await context.route('https://*.tail9fca90.ts.net*/**',route=>{
+            const req=route.request(),url=new URL(req.url());
+            if(url.pathname==='/') return route.fulfill({headers:{'Content-Type':'text/html'},body:'<title>Monitor</title>'});
+            if(req.method()==='OPTIONS') return route.fulfill({status:204,headers});
+            reads.push({path:url.pathname,method:req.method(),auth:req.headers().authorization});
+            if(url.pathname!=='/api/central-overview') return route.fulfill({status:401,headers,json:{}});
+            const hp=url.hostname.startsWith('truong.');
+            if(hp && !hpOnline) return route.abort();
+            return route.fulfill({headers,json:{schema:'dft-overview-v1',cpu:hp?87:21,threads:hp?72:16,
+              ram:{used:7.8,total:62.8},disk:{available_bytes:36,total_bytes:914},cpu_temperature:{celsius:89},
+              counts:{running:hp?running:1,queued:0},queue_error:false}});
           });
-          assert.equal(await page.locator('#machine-launch-links a').count(),2);
-          assert(await page.locator('#totals').isHidden());
-          await page.locator('#ipad-launcher summary').click();
-          assert.match(await page.locator('#ipad-launcher details').innerText(),/Mở dưới dạng ứng dụng/);
-          await page.locator('#user').click();
-          await page.locator('#art-toggle').click();
-          await page.evaluate(async()=>{dispatchEvent(new Event('online'));document.dispatchEvent(new Event('visibilitychange'));await refresh();await DFTSync.sync()});
-          await page.waitForTimeout(1100);
-          const noticesOnly=request=>request.method()==='OPTIONS'||(request.url().endsWith('/api/central-control') && request.postDataJSON()?.action==='push/status');
-          assert(api.every(noticesOnly),'Launcher read an unrelated API');
-          assert.equal(new Set(api.filter(r=>r.method()==='POST').map(r=>new URL(r.url()).host)).size,2);
-          await page.locator('#bell').click();
-          await page.waitForFunction(()=>document.querySelectorAll('#notices .notice-card').length===2);
-          assert.equal(await page.locator('#notifications select').count(),0);
-          const track=page.locator('.slogan-track');
-          const before=await track.evaluate(el=>getComputedStyle(el).transform);
-          await page.waitForTimeout(300);
-          assert.notEqual(await track.evaluate(el=>getComputedStyle(el).transform),before);
-          assert(await page.locator('.header-slogan').isVisible());
-          assert(await page.evaluate(()=>document.querySelector('meta[name="viewport"]').content.includes('maximum-scale=1')));
-          assert(await page.evaluate(()=>!document.dispatchEvent(new Event('gesturestart',{cancelable:true}))));
+          const page=await context.newPage();
           await page.goto(base);
-          const navigation=page.waitForResponse(res=>res.url()==='https://truong.tail9fca90.ts.net/' && res.request().isNavigationRequest());
-          await page.getByRole('link',{name:'Mở ứng dụng HP Z840',exact:true}).click();
-          assert.equal((await navigation).status(),200);
-          await page.waitForURL('https://truong.tail9fca90.ts.net/',{waitUntil:'domcontentloaded'});
-          assert.equal(page.url(),'https://truong.tail9fca90.ts.net/');
-          await page.route('**/app.js?*',r=>r.abort());
+          const hp=page.locator('[data-machine="truong"]');
+          await page.waitForFunction(()=>state.pc.publicView && state.truong.publicView && !busy);
+          assert.equal(await hp.locator('[data-metric="cpu"] .metric-reading').innerText(),'87%');
+          assert.equal(await hp.locator('.job-count').first().innerText(),'3');
+          assert.equal(await page.locator('[data-metric]').count(),8);
+          assert(await page.locator('#overview').isVisible());
+          assert.equal(await page.locator('#ipad-live,#ipad-launcher,[data-pair-host]').count(),0);
+          assert.equal(await page.locator('#action-dialog').isVisible(),false);
+          assert.equal(await page.locator('#link-status').isVisible(),false);
+          assert(!reads.some(r=>r.auth || r.path==='/api/central-browser' || r.path==='/api/central-detail'));
+          const protectedReads=reads.filter(r=>r.path==='/api/central-detail').length;
+          running=4;
+          await page.waitForFunction(()=>state.truong.data.counts.running===4);
+          assert.equal(reads.filter(r=>r.path==='/api/central-detail').length,protectedReads);
+          assert.equal(await hp.locator('.job-row.running').getAttribute('href'),'https://truong.tail9fca90.ts.net/');
+          hpOnline=false;
+          await page.waitForFunction(()=>!state.truong.ok && state.pc.ok);
+          assert(await hp.getByRole('link',{name:'Mở ứng dụng gốc HP Z840'}).isVisible());
+          assert.match(await hp.innerText(),/Số liệu đã lưu/);
+          hpOnline=true;
+          await page.evaluate(()=>dispatchEvent(new Event('online')));
+          await page.waitForFunction(()=>state.truong.ok);
+          await page.reload();
+          await page.waitForFunction(()=>state.pc.ok && state.truong.ok);
+          assert(!reads.some(r=>r.auth || r.path==='/api/central-browser'));
+          assert.equal(await page.locator('#scope-tabs [data-scope="truong"]').getAttribute('href'),'https://truong.tail9fca90.ts.net/');
+          await page.locator('#scope-tabs [data-scope="truong"]').click();
+          await page.waitForURL('https://truong.tail9fca90.ts.net/');
           await page.goto(base+'/?may=pc',{waitUntil:'commit'});
           await page.waitForURL('https://pc.tail9fca90.ts.net/');
-          await page.unroute('**/app.js?*');
-          assert(api.every(noticesOnly),'Native launch read management data');
-          if (!desktopUA) {
-            unauthorized=true;
-            await page.goto(base+'/?muc=settings');
-            await page.locator('#ipad-live').check();
-            await page.waitForFunction(()=>typeof state!=='undefined' && state.truong.manageInNative && !busy);
-            const detailCount=()=>api.filter(r=>r.url().endsWith('/api/central-detail')&&r.method()==='GET').length;
-            assert.equal(detailCount(),2);
-            await page.evaluate(async()=>{await refresh();await refresh()});
-            assert.equal(detailCount(),2,'Repeated a read after access denial');
-            assert(api.some(r=>r.method()==='GET' && new URL(r.url()).hostname.startsWith('truong.') && r.headers().authorization==='Bearer unused-test-marker'));
-            assert(api.every(r=>!r.headers().authorization || new URL(r.url()).hostname==='truong.tail9fca90.ts.net'),'Credential used for a different host');
-            unauthorized=false;
-            await page.evaluate(async()=>{const now=Date.now;Date.now=()=>now()+300001;await refresh()});
-            assert(await page.evaluate(()=>state.truong.ok && !!state.truong.detail));
-            await page.evaluate(async()=>{localStorage.removeItem('token:truong');await refresh()});
-            assert(await page.evaluate(()=>state.pc.ok && !state.truong.ok && state.truong.accessStatus===401));
-            await page.evaluate(()=>{
-              store.set('token:truong','unused-test-marker');
-              dispatchEvent(new StorageEvent('storage',{key:'token:truong'}));
-            });
-            await page.waitForFunction(()=>state.truong.ok && !!state.truong.detail);
-            await page.locator('#ipad-live').uncheck();
-            await page.waitForFunction(()=>typeof directIPad!=='undefined' && directIPad);
-            const after=api.length;
-            await page.evaluate(()=>{dispatchEvent(new Event('online'));return refresh()});
-            await page.waitForTimeout(1100);
-            assert(api.slice(after).every(noticesOnly));
-          }
-        } finally {unauthorized=false;await tablet.context.close();}
+        } finally { await context.close(); }
       }
       const phone=await device(false,{...devices['iPhone 13'],serviceWorkers:'block'},undefined,tabletEngine);
       try {
@@ -309,7 +287,7 @@ const snapshot = {
         assert(await phone.page.locator('.header-slogan').isVisible());
         assert(await phone.page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
       } finally {await phone.context.close();}
-      console.log('PASS: iPad direct launch, desktop-style iPad UA, automatic feeds from both hosts, device-local optional telemetry and denied-read cooldown.');
+      console.log('PASS: fresh Home Screen and old iPad launcher settings, anonymous live gauges, offline recovery, native deep links and desktop-style iPad UA.');
     } finally {if(tabletEngine!==browser)await tabletEngine.close();}
     const desktopStart=requests.length;
     const a=await device(),b=await device();
@@ -588,7 +566,7 @@ const snapshot = {
       const viewport={width:Math.round(1902/scale),height:Math.round(866/scale)};
       const screen=await device(false,{viewport,deviceScaleFactor:scale});
       await screen.page.evaluate(async()=>{clearInterval(timer);await refresh()});
-      assert.match(await screen.page.locator('#machines .machine').first().innerText(),/Chưa đọc được API/);
+      assert.match(await screen.page.locator('#machines .machine').first().innerText(),/Chưa nhận được số liệu/);
       const hp=screen.page.locator('#machines .machine').last();
       assert.deepEqual(await hp.locator('.metric-reading').allTextContents(),['98%','12%','91°C','4%']);
       assert.equal(await hp.locator('.gauge-needle').count(),4);
@@ -708,7 +686,7 @@ const snapshot = {
     assert.equal(await a.page.locator('iframe').count(),0);
     assert.equal(await a.page.locator('#nav [data-tab="native"]').count(),0);
     offlineHost='truong';await a.page.evaluate(()=>{select('overview');return refresh()});
-    assert.match(await a.page.locator('#machines [data-machine="truong"] .pill').innerText(),/Chưa đọc được API/);
+    assert.match(await a.page.locator('#machines [data-machine="truong"] .pill').innerText(),/Chưa nhận được số liệu/);
     assert.match(await a.page.locator('#machines [data-machine="pc"] .pill').innerText(),/Trực tuyến/);
     assert.equal(await a.page.locator('#connection-status').isVisible(),false);
     assert.doesNotMatch(await a.page.locator('#overview').innerText(),/máy có số liệu/i);
@@ -774,18 +752,18 @@ const snapshot = {
     // The installed worker contains one complete release, with no machine APIs.
     const cached=await b.page.evaluate(async()=>{
       await navigator.serviceWorker.ready;
-      const cache=await caches.open('dft-central-v26.15');return (await cache.keys()).map(r=>r.url);
+      const cache=await caches.open('dft-central-v26.16');return (await cache.keys()).map(r=>r.url);
     });
-    assert(cached.some(url=>url.endsWith('telemetry.js?v=26.15')));
+    assert(cached.some(url=>url.endsWith('telemetry.js?v=26.16')));
     assert(!cached.some(url=>url.includes('/api/')));
     await b.page.evaluate(()=>store.set('browser-session:'+hosts[1].url,{approved:true,credential:'dftb1.'+'Q'.repeat(43)}));
-    release='26.15.1';
+    release='26.16.1';
     await b.page.evaluate(async()=>{const registration=await navigator.serviceWorker.getRegistration();await registration.update()});
-    await b.page.waitForFunction(()=>document.querySelector('.version')?.textContent.includes('26.15.1'));
+    await b.page.waitForFunction(()=>document.querySelector('.version')?.textContent.includes('26.16.1'));
     assert.equal(await b.page.evaluate(()=>DFTBrowser.credential(hosts[1])),'dftb1.'+'Q'.repeat(43));
     await b.context.setOffline(true);await b.page.reload();
     assert.equal(await b.page.locator('.metric-dial').count(),8);
-    assert((await b.page.locator('.version').innerText()).includes('26.15.1'));
+    assert((await b.page.locator('.version').innerText()).includes('26.16.1'));
     await b.context.setOffline(false);
     console.log('PASS: host command routing, MPI, queue controls, notifications, native UI, offline isolation; 1366x768/1920x1080/2560x1440, internal scrolling, Arial/header; real-value gauges, unknown sensors, 6 widths/all tabs, token-free requests, 2-device settings, offline retry, honest auth failure, release auto-update and offline reload.');
   } finally {await browser.close();await new Promise(resolve=>server.close(resolve))}

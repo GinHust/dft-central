@@ -60,7 +60,7 @@ def main():
     ast.parse(extension_source)
     revision = '# DFT_CONSOLE_EXTENSION ' + hashlib.sha256(extension.read_bytes()).hexdigest()[:16]
     if 'DFT_CENTRAL_AUTO_V1' in source:
-        if args.discover and 'from central_auto import install as _install_central_auto' in source:
+        if 'from central_auto import install as _install_central_auto' in source:
             destination = path.with_name('central_auto.py')
             if not destination.is_file():
                 parser.error('Thiếu central_auto.py cạnh monitor đang chạy.')
@@ -79,7 +79,7 @@ def main():
                 temp.write_text(source + '\n' + revision + '\n', encoding='utf-8')
                 shutil.copymode(path, temp)
                 os.replace(temp, path)
-            print('Đã cập nhật kết nối trình duyệt. Monitor đang theo dõi mã nguồn sẽ tự tải lại.')
+            print('Đã cập nhật API Tổng quan. Monitor có theo dõi mã nguồn sẽ tự tải lại.')
             return
         parser.error('Already upgraded; update central_auto.py only for future extension fixes.')
     if 'DFT_CENTRAL_V2' not in source:
@@ -91,13 +91,9 @@ def main():
     names = {node.name for node in classes[0].body if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))}
     if not {'central_auth', 'do_GET', 'do_POST', 'do_OPTIONS', '_central', 'send'} <= names:
         parser.error('Unsupported V2 handler. No changes made.')
-    if not args.user:
-        if not sys.stdin.isatty():
-            parser.error('Cung cấp --user với tài khoản Tailscale được phép.')
-        args.user = [input('Email Tailscale dùng trên iPad và desktop: ')]
-    users = sorted({user.strip().casefold() for user in args.user if user.strip()})
-    if not users or any(len(user) > 256 for user in users):
-        parser.error('At least one valid allowed Tailscale login is required.')
+    users = sorted({user.strip().casefold() for user in (args.user or []) if user.strip()})
+    if any(len(user) > 256 for user in users):
+        parser.error('Invalid Tailscale login.')
     lines = source.splitlines(keepends=True)
     lines.insert(classes[0].end_lineno, '\n# DFT_CENTRAL_AUTO_V1\n# DFT_CONSOLE_PUSH_V1\n' + revision + '\nfrom central_auto import install as _install_central_auto\n_install_central_auto(Handler, SOURCE_FILE, CENTRAL_ORIGIN, snapshot, UI_VERSION)\n\n')
     updated = ''.join(lines)
@@ -122,7 +118,8 @@ def main():
     shutil.copymode(path, temp)
     os.replace(temp, path)
     print('Updated:', path, '\nBackup:', backup)
-    print('Before restarting: bind the existing monitor to 127.0.0.1 and expose it through Tailscale Serve.')
+    print('Tổng quan chia sẻ số đo và số tác vụ qua HTTPS. Thiết bị xem không cần đăng nhập.')
+    print('For optional Tailscale identity: bind the existing monitor to 127.0.0.1 and expose it through Tailscale Serve.')
     print('Identity auth is refused on a public/LAN listener. No tokens are published.')
 
 

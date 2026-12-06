@@ -4,9 +4,10 @@ globalThis.DFTBrowser = (() => {
   const pendingKey = host=>'browser-link:'+host.url;
   const active = new Set();
   const nextTry = new Map();
-  let timer, invitation, preparing = false;
+  let timer, invitation, preparing = false, openedInvite = false;
   function capture() {
     if (!location.hash.startsWith('#connect=')) return;
+    openedInvite = true;
     invitation = location.hash.slice(9);
     const url = new URL(location.href);
     url.hash = '';
@@ -18,6 +19,7 @@ globalThis.DFTBrowser = (() => {
     return entry?.approved === true && /^dftb1[.][A-Za-z0-9_-]{43}$/.test(entry.credential) ? entry.credential : null;
   }
   function report(text) {
+    if (!openedInvite || navigator.standalone || matchMedia('(display-mode: standalone)').matches) return;
     const status = document.getElementById('link-status');
     status.textContent = text;
     status.hidden = !text;
@@ -70,7 +72,6 @@ globalThis.DFTBrowser = (() => {
         if (pending) forget(key);
         report('');
         changed(host);
-        if (pending) dispatchEvent(new CustomEvent('dft-browser-linked',{detail:host.id}));
       } else if (pending && [400,401,403,404,409,410].includes(result.status)) {
         forget(key);
         report(result.status===410 ? 'Liên kết '+host.name+' đã hết hạn hoặc đã dùng. Hãy mở liên kết mới.' :

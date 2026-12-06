@@ -6,7 +6,7 @@ globalThis.DFTSync = (() => {
     ['artOff','railCollapsed'].includes(k) && typeof v === 'boolean'));
   function persist() { config.store.set(key, {pending}); }
   async function sync() {
-    if (!config || config.localOnly || running || !navigator.onLine) return;
+    if (!config || running || !navigator.onLine) return;
     running = true;
     try {
       const sent = {...pending};
@@ -28,12 +28,12 @@ globalThis.DFTSync = (() => {
     if (!config || applying || !Object.hasOwn(allowed({[name]: value}), name)) return;
     pending[name] = value;
     persist();
-    if (!config.localOnly) {clearTimeout(timer);timer = setTimeout(sync,300);}
+    clearTimeout(timer);
+    timer = setTimeout(sync,300);
   }
   function start(options) {
     config = options;
     pending = allowed(config.store.get(key)?.pending);
-    if (config.localOnly) return;
     sync();
     addEventListener('online', sync);
     addEventListener('offline', () => config.status('Thiết bị mất mạng · Cài đặt thay đổi được giữ lại để tự đồng bộ khi kết nối.','offline'));

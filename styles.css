@@ -6,7 +6,7 @@
   --cyan: #57d9f5;
   --shell:radial-gradient(ellipse at 2% 100%,#a6dff5,transparent 57%),linear-gradient(110deg,#e4f6ff,#f6fcff 42%,#bfe9fa 78%,#a9e8f3);
   --canvas:var(--lotus) right -32px bottom 6px / clamp(210px,23vw,415px) auto no-repeat,radial-gradient(ellipse at 99% 0%,#d2f4fd,transparent 55%),linear-gradient(142deg,#f3fbff,#fafdff 54%,#e9f7ff);
-  --lotus:url('./lotus.svg?v=26.15');
+  --lotus:url('./lotus.svg?v=26.16');
   --ink:#102947;
   --secondary:#304d68;
   --muted:#405c74;
@@ -462,20 +462,7 @@ dialog::backdrop { background: #0a264e70; }
 @media (prefers-reduced-motion:reduce) { *,*::before,*::after { scroll-behavior:auto!important; transition:none!important; } }
 #dialog-native:not(:empty) { margin-block:12px; }
 
-#machine-launch-links { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(215px,100%),1fr)); gap:12px; }
-.machine-launch { display:flex; align-items:center; gap:14px; min-height:88px; padding:16px 20px; border:1px solid #b6d7eb; border-radius:14px; color:var(--ink); background:var(--lotus) right -22px bottom -18px / 130px auto no-repeat,linear-gradient(115deg,#fff,#dbf3ff); text-decoration:none; }
-.machine-launch:hover, .machine-launch:active { border-color:#4b96ca; background-color:#eff8ff; }
-.machine-launch strong { font-size:22px; }
-.machine-launch > .ico { margin-left:auto; color:#316eaa; }
-.launch-mark { display:grid; place-items:center; width:44px; height:44px; border-radius:12px; background:linear-gradient(135deg,#cdeaff,#ebfaff); color:#194e83; border:1px solid #a8cbdf; }
-.launch-mark .ico { width:25px; height:25px; }
-.ipad-install { margin-top:16px; color:var(--secondary); max-width:72ch; }
-.ipad-install summary { cursor:pointer; color:#174c88; font-weight:600; padding:10px 0; }
-.ipad-install p + p { margin-top:6px; }
-#ipad-settings { margin:14px 0; padding:12px 0; border-block:1px solid var(--line); }
-#ipad-settings label { display:flex; gap:9px; align-items:center; font-weight:600; }
-#ipad-settings input { min-height:0; width:19px; height:19px; accent-color:#18589d; }
-#ipad-settings p { margin-top:6px; color:var(--secondary); }
+.hardware > .host-link { margin-inline-start:auto; }
 
 .notice-head { align-items:center; }
 .notice-head h3 { font-size:18px; }

@@ -1,10 +1,10 @@
-DFT Console v26.15
+DFT Console v26.16
 
 Chọn tab **PC**, **HP Z840** hoặc tên máy trên thẻ Tổng quan để mở trực tiếp ứng dụng gốc trong cùng cửa sổ. Các lối tắt đã lưu [PC](https://ginhust.github.io/dft-central/?may=pc) và [HP Z840](https://ginhust.github.io/dft-central/?may=truong) cũng chuyển đến ứng dụng tương ứng.
 
-Trên iPad mới, Tổng quan tự đọc số liệu từ hai máy ngay khi mở. Console dùng quyền đã lưu cho từng máy trên thiết bị hiện tại. Nếu máy từ chối quyền đọc, thẻ máy hiển thị trạng thái quyền và mã HTTP. Console thử lại API đó sau khoảng 30 giây hoặc khi quyền thay đổi trong một cửa sổ Console khác. Bạn vẫn có thể chạm tên máy để mở web gốc. Để chỉ dùng các liên kết trực tiếp trên iPad, tắt **Cài đặt → Hiển thị số liệu trực tiếp trên iPad**. Console ghi nhớ lựa chọn này và vẫn tự lấy thông báo từ hai máy khi đang mở. Để mở máy trong cửa sổ ứng dụng, thêm trang của chính máy vào Màn hình chính bằng Safari rồi mở biểu tượng đó.
+Trên iPad, iPhone và desktop, Tổng quan tự đọc CPU, RAM, nhiệt độ, dung lượng ổ đĩa và số tác vụ đang chạy hoặc đang chờ. Khi monitor có API Tổng quan, thiết bị mới và ứng dụng lưu trên Màn hình chính đọc trực tiếp qua HTTPS. Người xem không cần nhập token, mở liên kết xác minh hoặc dùng Tailscale nếu địa chỉ máy đã truy cập được qua Internet. Cập nhật Console giữ nguyên địa chỉ API.
 
-Khi dùng chế độ số liệu trực tiếp và Console hiển thị trên màn hình, mỗi máy có thể nhận một lượt đọc mới mỗi giây. Kết quả hiển thị ngay khi máy trả lời. Một yêu cầu đang chờ sẽ hoàn tất trước khi máy đó được hỏi tiếp. Khi mất liên lạc, Console giữ bản đọc gần nhất, giãn dần thời gian thử lại đến 15 giây và thử ngay khi thiết bị có mạng hoặc khi mở lại ứng dụng. Thông báo và cài đặt cá nhân được đồng bộ độc lập với số đo.
+Khi Console hiển thị trên màn hình, mỗi máy có thể nhận một lượt đọc mới mỗi giây. Kết quả hiển thị ngay khi máy trả lời. Một yêu cầu đang chờ sẽ hoàn tất trước khi máy đó được hỏi tiếp. Khi mất liên lạc, Console giữ bản đọc gần nhất, giãn dần thời gian thử lại đến 15 giây và thử ngay khi thiết bị có mạng hoặc khi mở lại ứng dụng. Thông báo và cài đặt cá nhân được đồng bộ độc lập với số đo.
 
 Khi một API quản lý từ chối thiết bị, Console cung cấp liên kết **Mở ứng dụng gốc** của đúng máy. HP Z840 có manifest standalone riêng và chặn iframe. Nếu muốn mở với cửa sổ độc lập, cài DFT Console qua **Cài ứng dụng** và mở từ biểu tượng. Muốn dùng giao diện gốc của HP Z840 theo cách tương tự thì cài từ chính địa chỉ HP Z840 trên thiết bị đó. Quyết định mở liên kết ngoài phạm vi ứng dụng do hệ điều hành và trình duyệt quản lý.
 
@@ -37,7 +37,7 @@ Gói này cũng áp dụng Arial cho toàn bộ nội dung web gốc mà monitor
 python3 dft-monitor-update.pyz
 ```
 
-Gói tìm tiến trình Python của monitor V2 đang chạy. Trong lần cài đầu, nhập địa chỉ đăng nhập Tailscale mà bạn dùng trên iPad và desktop. Từ lần đó các thiết bị dùng cùng danh tính sẽ tự đọc số liệu và hộp thư qua Tailscale Serve. Trình cài sao lưu monitor trước khi thêm phần mở rộng. Monitor có chức năng theo dõi mã nguồn sẽ tự tải lại. Nếu dịch vụ không có chức năng này, khởi động lại dịch vụ monitor đang dùng. Khi có nhiều monitor, thêm `--file /đường/dẫn/monitor.py --user địa_chỉ_Tailscale` để chọn đúng bản.
+Gói tìm monitor V2 của tài khoản đang chạy và sao lưu trước khi cập nhật. Chạy gói một lần trên mỗi máy phục vụ số liệu. API chỉ đọc `/api/central-overview` công bố số đo và hai số đếm cho người có thể truy cập địa chỉ máy. Các lệnh điều khiển, đường dẫn tính toán, danh sách tác vụ, thông báo và cài đặt cá nhân tiếp tục dùng API riêng. Nếu monitor không tự tải lại mã nguồn, khởi động lại dịch vụ monitor. Nếu có nhiều monitor, dùng `--file /đường/dẫn/monitor.py` để chọn. Danh sách tài khoản quản lý hiện có được giữ nguyên. Với bản cài mới có thể thêm `--user` để bật danh tính Tailscale cho quản lý. Những lần cập nhật giao diện sau đó không yêu cầu chạy lại gói này.
 
 Mở **Thông báo → Bật thông báo trên thiết bị** trong DFT Console. Trên iPad hoặc iPhone từ phiên bản 16.4, thêm chính DFT Console vào Màn hình chính rồi mở biểu tượng đó để cấp quyền thông báo của hệ điều hành. Hộp thư hợp nhất vẫn dùng được trong tab trình duyệt khi các nguồn cho phép đọc. PC và HP Z840 giữ khóa gửi Web Push riêng. Mỗi máy gửi sự kiện tới đăng ký của nó thuộc cùng Console. Chạm thông báo sẽ mở hộp thư của máy gửi trong Console. Trạng thái **Đã bật gửi nền** chỉ xuất hiện sau khi monitor đã lưu đăng ký. [WebKit](https://webkit.org/blog/13878/web-push-for-web-apps-on-ios-and-ipados/)
 
@@ -50,9 +50,9 @@ tailscale serve status
 
 Trạng thái cần thấy là `:8443 (tailnet only)`. Thiết bị truy cập cần có quyền tới cổng này trong tailnet. [Tailscale Serve và danh tính người dùng](https://tailscale.com/docs/features/tailscale-serve#identity-headers)
 
-#### Kết nối iPad qua HTTPS công khai
+#### Quyền quản lý riêng qua HTTPS công khai
 
-Console tự dùng lại phiên của trình duyệt đã kết nối khi cập nhật giao diện. Nếu đang trong tailnet, Console cũng tự dùng danh tính máy chủ đã xác minh. Trên một trình duyệt mới ngoài tailnet, cài gói monitor mới trên HP, rồi chạy lệnh sau bằng tài khoản sở hữu monitor:
+Phần này dành cho người muốn quản lý tác vụ ngay trong Console. Tổng quan luôn đọc API công khai của monitor đã cập nhật. Console tự dùng lại phiên của trình duyệt đã kết nối khi cập nhật giao diện. Nếu đang trong tailnet, Console cũng tự dùng danh tính máy chủ đã xác minh. Trên một trình duyệt mới ngoài tailnet, cài gói monitor mới trên HP, rồi chạy lệnh sau bằng tài khoản sở hữu monitor:
 
 ```sh
 python3 ~/JobMonitor/central_auto.py link

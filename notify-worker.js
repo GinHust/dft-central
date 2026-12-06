@@ -14,7 +14,7 @@ self.addEventListener('push', event => {
   const id = data.history_id ?? data.serial;
   event.waitUntil((async () => {
     await self.registration.showNotification(hostName + ' · ' + (notice.title || 'Thông báo tác vụ'), {
-      body: String(notice.body || ''), lang: 'vi', icon: new URL('./icon-192.png?v=26.15', workerURL).href,
+      body: String(notice.body || ''), lang: 'vi', icon: new URL('./icon-192.png?v=26.16', workerURL).href,
       tag: id == null ? undefined : 'dft-' + hostId + '-' + id
     });
     const windows = await self.clients.matchAll({type:'window',includeUncontrolled:true});

@@ -13,7 +13,7 @@ import ast
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
-from central_auto import BrowserAccess, install
+from central_auto import BrowserAccess, install, public_overview
 
 ORIGIN = 'https://example.github.io'
 
@@ -116,6 +116,27 @@ class AutoConnectionTests(unittest.TestCase):
         self.assertEqual(data['disk']['total_bytes'], 1000)
         self.assertEqual(data['counts']['running'], 1)
         self.assertNotIn('jobs', data)
+
+    def test_public_overview_requires_no_session_and_is_read_only(self):
+        path = '/api/central-overview'
+        status, headers, data = self.request(path, user='')
+        self.assertEqual(status, 200)
+        self.assertEqual(headers['Access-Control-Allow-Origin'], ORIGIN)
+        self.assertEqual(headers['Cache-Control'], 'no-store')
+        self.assertEqual(data['schema'], 'dft-overview-v1')
+        self.assertEqual((data['cpu'],data['counts']), (48.2, {'running':1,'queued':0}))
+        self.assertEqual(self.request(path,user='',method='OPTIONS')[1]['Access-Control-Allow-Methods'], 'GET, OPTIONS')
+        self.assertEqual(self.request(path,user='',body={'action':'cancel'})[0],405)
+        self.assertEqual(self.request(path,user='',origin='https://other.example')[0],403)
+        for private in ['/api/central-detail', '/api/central-summary', '/api/central-preferences', '/api/central-control']:
+            self.assertEqual(self.request(private,user='')[0],401)
+        sample = public_overview({'cpu': 'private', 'ram': {'used': 'private'}, 'cpu_temperature': {'source':'private'},
+                                  'disk': {'mountpoint':'private'}, 'jobs':[{'state':'queued','command':'private'}],
+                                  'queue_error':'private','updated':'private','mpi':['private']})
+        self.assertNotIn('private',json.dumps(sample))
+        self.assertTrue(sample['queue_error'])
+        self.assertEqual(sample['counts'], {})
+        self.assertTrue(public_overview({})['queue_error'])
 
     def test_user_origin_and_listener_are_required(self):
         self.assertEqual(self.request(user='mallory@example.com')[0], 401)
@@ -248,7 +269,7 @@ class AutoConnectionTests(unittest.TestCase):
 
 
 class InstallerTests(unittest.TestCase):
-    def test_patch_backup_execution_and_repeat_guard(self):
+    def test_patch_backup_and_idempotent_update(self):
         with tempfile.TemporaryDirectory() as temp:
             monitor = pathlib.Path(temp) / 'monitor.py'
             source = '''# DFT_CENTRAL_V2
@@ -284,8 +305,20 @@ print('monitor loaded')
             self.assertRegex(link.stdout.splitlines()[-1],r'^https://ginhust[.]github[.]io/dft-central/#connect=truong[.][A-Za-z0-9_-]{43}$')
             updated = monitor.read_text()
             repeated = subprocess.run(command, capture_output=True, text=True)
-            self.assertNotEqual(repeated.returncode, 0)
+            self.assertEqual(repeated.returncode, 0, repeated.stderr)
             self.assertEqual(monitor.read_text(), updated)
+            second = monitor.parent / 'second'
+            second.mkdir()
+            clean = second / 'monitor.py'
+            clean.write_text(source)
+            bundle = script.with_name('dft-monitor-update.pyz')
+            install_bundle = subprocess.run([sys.executable,'-B',str(bundle),'--file',str(clean)],
+                                            stdin=subprocess.DEVNULL,capture_output=True)
+            self.assertEqual(install_bundle.returncode,0,install_bundle.stderr)
+            self.assertEqual(json.loads(clean.with_name('.central-users.json').read_text()),[])
+            self.assertEqual(clean.with_name('central_auto.py').read_text(encoding='utf-8'),
+                             script.with_name('central_auto.py').read_text(encoding='utf-8'))
+
 
 
 if __name__ == '__main__':

@@ -6,6 +6,7 @@ Tailscale user can use identity authentication. The monitor MUST bind loopback.
 import hashlib
 import ipaddress
 import json
+import math
 import os
 import pathlib
 import re
@@ -115,6 +116,32 @@ class BrowserAccess:
             return db.execute('DELETE FROM devices WHERE code=?',(code,)).rowcount == 1
 
 
+def public_overview(sample):
+    """Only measured numbers and anonymous queue totals may leave this endpoint."""
+    def number(value):
+        return value if type(value) in (int, float) and math.isfinite(value) else None
+
+    def readings(section, fields):
+        values = sample.get(section)
+        if not isinstance(values, dict):
+            values = {}
+        return {key: number(values.get(key)) for key in fields}
+
+    jobs = sample.get('jobs')
+    available = isinstance(jobs, list) and not sample.get('queue_error')
+    return {
+        'schema': 'dft-overview-v1',
+        'cpu': number(sample.get('cpu')),
+        'threads': number(sample.get('threads')),
+        'ram': readings('ram', ('used', 'total', 'percent')),
+        'cpu_temperature': readings('cpu_temperature', ('celsius',)),
+        'disk': readings('disk', ('available_bytes', 'total_bytes')),
+        'queue_error': not available,
+        'counts': {state: sum(isinstance(job, dict) and job.get('state') == state for job in jobs)
+                   for state in ('running', 'queued')} if available else {}
+    }
+
+
 def install(handler, source_file, origin, snapshot, ui_version):
     root = pathlib.Path(source_file).resolve().parent
     lock = threading.Lock()
@@ -124,6 +151,10 @@ def install(handler, source_file, origin, snapshot, ui_version):
     old_end_headers = handler.end_headers
     old_send_header = handler.send_header
     old_send = handler.send
+    overview_route = '/api/central-overview'
+    overview_lock = threading.Lock()
+    overview_until = 0.0
+    overview_result = None
     push_route = '/api/central-push'
     browser_route = '/api/central-browser'
     routes = ('/api/central-session', '/api/central-preferences', push_route, browser_route)
@@ -282,7 +313,24 @@ def install(handler, source_file, origin, snapshot, ui_version):
             return reply(self, 503, {'error': 'Unable to save subscription'})
         return reply(self, status, {'registered': True} if status == 200 else {'error': result.get('error')})
 
+    def overview(self):
+        nonlocal overview_result, overview_until
+        if self.headers.get('Origin') not in (None, origin):
+            return reply(self, 403, {'error': 'Origin denied'})
+        # Concurrent dashboards share a single monitor sample per second.
+        with overview_lock:
+            if time.monotonic() >= overview_until:
+                try:
+                    overview_result = (200, public_overview(snapshot()))
+                except Exception:
+                    overview_result = (503, {'error': 'Monitor unavailable'})
+                overview_until = time.monotonic() + 1
+            result = overview_result
+        return reply(self, *result)
+
     def get(self):
+        if self.path == overview_route:
+            return overview(self)
         if self.path == browser_route:
             try:
                 row = browser_row(self)
@@ -298,6 +346,8 @@ def install(handler, source_file, origin, snapshot, ui_version):
         return old_get(self)
 
     def post(self):
+        if self.path == overview_route:
+            return reply(self, 405, {'error': 'Read only'})
         if self.path == browser_route:
             if self.headers.get('Origin') != origin:
                 return reply(self, 403, {'error':'Origin denied'})
@@ -320,12 +370,12 @@ def install(handler, source_file, origin, snapshot, ui_version):
         return old_post(self)
 
     def options(self):
-        if self.path in routes:
+        if self.path in routes or self.path == overview_route:
             if self.headers.get('Origin') != origin:
                 return reply(self, 403, {'error': 'Origin denied'})
             self.central_verified = True
             self.send_response(204)
-            self.send_header('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
+            self.send_header('Access-Control-Allow-Methods', 'GET, OPTIONS' if self.path == overview_route else 'GET, POST, OPTIONS')
             self.send_header('Access-Control-Allow-Headers', 'Content-Type, Authorization')
             self.end_headers()
             return
