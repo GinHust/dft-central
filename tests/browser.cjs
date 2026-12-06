@@ -5,14 +5,14 @@ const path = require('node:path');
 const http = require('node:http');
 const root = path.resolve(__dirname, '..');
 const staticFiles = ['index.html','styles.css','hosts.js','browser-access.js','app.js','telemetry.js','device-sync.js','device-notices.js','notify-worker.js','updates.js','sw.js','manifest.webmanifest','icon.svg','lotus.svg','icon-180.png','icon-192.png','icon-512.png','banner.webp','waves.webp','pc.webp','truong.webp'];
-let release = '26.11';
+let release = '26.12';
 const server = http.createServer((req,res) => {
   const file = new URL(req.url,'http://local').pathname.slice(1) || 'index.html';
   if (!staticFiles.includes(file)) {res.writeHead(404);res.end();return;}
   const type = {'.html':'text/html','.css':'text/css','.js':'application/javascript','.svg':'image/svg+xml','.webp':'image/webp','.png':'image/png'};
   res.setHeader('Content-Type', type[path.extname(file)] || 'application/json');
   const contents=fs.readFileSync(path.join(root,file));
-  res.end(['index.html','sw.js'].includes(file)?contents.toString().replaceAll('26.11',release):contents);
+  res.end(['index.html','sw.js'].includes(file)?contents.toString().replaceAll('26.12',release):contents);
 });
 const snapshot = {
   cpu: 72.4, threads: 192, physical_cores: 96, cpu_model: 'AMD EPYC (test fixture)',
@@ -80,8 +80,10 @@ const snapshot = {
         const style = getComputedStyle(element);
         if (['auto','scroll'].includes(style.overflowY) && element.scrollHeight > element.clientHeight + 1) issues.push('Vertical scrollbar: '+element.className);
       }
+      const head=document.querySelector('header').getBoundingClientRect(), rail=document.querySelector('#sidebar').getBoundingClientRect(), main=document.querySelector('main').getBoundingClientRect();
+      if (Math.abs(rail.top-head.bottom)>1 || Math.abs(rail.right-main.left)>1) issues.push('Gap between navigation and header or content');
       if (document.documentElement.scrollHeight > innerHeight || document.documentElement.scrollWidth > innerWidth) issues.push('Page overflow');
-      for (const el of document.querySelectorAll('#scope-tabs a,#totals .stat,#machines .hardware,#machines .job-tile,#machines .trend-row,#machines .metric-detail,#machines .metric-dial')) {
+      for (const el of document.querySelectorAll('#scope-tabs a,#totals .stat,#machines .hardware,#machines .job-tile,#machines .metric-detail,#machines .metric-dial')) {
         if (!visible(el)) issues.push('Outside viewport: '+el.className);
       }
       for (const card of cards) {
@@ -268,6 +270,7 @@ const snapshot = {
       const phone=await device(false,{...devices['iPhone 13'],serviceWorkers:'block'},undefined,tabletEngine);
       try {
         await phone.page.evaluate(()=>select('tasks'));
+        await phone.page.locator('#work-filters summary').click();
         const input=phone.page.locator('#search');
         const before=await phone.page.evaluate(()=>visualViewport.scale);
         await input.focus();
@@ -285,11 +288,8 @@ const snapshot = {
     const beforeX=(await slogan.boundingBox()).x;
     await a.page.waitForTimeout(350);
     assert((await slogan.boundingBox()).x<beforeX-1,'Visible slogan text did not move');
-    await a.page.locator('#slogan-toggle').click();
-    const pausedX=(await slogan.boundingBox()).x;
-    await a.page.waitForTimeout(250);
-    assert.equal((await slogan.boundingBox()).x,pausedX);
-    await a.page.locator('#slogan-toggle').click();
+    assert.equal(await a.page.locator('#slogan-toggle').count(),0);
+    assert.equal(await a.page.locator('.trend-row,#scope-label').count(),0);
     await a.page.emulateMedia({reducedMotion:'no-preference'});
     const pushDevice=await device();
     try {
@@ -368,7 +368,7 @@ const snapshot = {
     const savedSample=structuredClone(dataByHost.truong);
     await a.page.evaluate(async()=>{await refresh();await refresh()});
     await hpCard.evaluate(card=>{
-      const selectors=['[data-metric="ram"] .metric-detail','[data-metric="disk"] .metric-detail','.spark polyline','.running .job-name','.time','.host-title','.gauge-face'];
+      const selectors=['[data-metric="ram"] .metric-detail','[data-metric="disk"] .metric-detail','.running .job-name','.time','.host-title','.gauge-face'];
       window.watchNodes=selectors.map(selector=>card.querySelector(selector));
       if(window.watchNodes.some(node=>!node))throw Error('Missing initial telemetry');
       card.querySelector('.host-title').focus();
@@ -402,7 +402,7 @@ const snapshot = {
       assert.match(await hpCard.locator('[data-metric="disk"] .metric-detail').innerText(),/512 GiB/);
       assert.match(await hpCard.locator('.time').innerText(),/02:00:02/);
       assert.equal(await hpCard.locator('[data-metric="cpu"] .metric-reading').innerText(),'42%');
-      assert(await a.page.evaluate(()=>watchNodes.every(node=>node.isConnected) && document.activeElement===watchNodes[5]));
+      assert(await a.page.evaluate(()=>watchNodes.every(node=>node.isConnected) && document.activeElement===document.querySelector('[data-machine=truong] .host-title')));
       assert.equal(await a.page.evaluate(()=>state.truong.detail),null);
       runningCount=0;
       await a.page.evaluate(()=>refresh());
@@ -416,15 +416,15 @@ const snapshot = {
     assert.equal(await hpCard.locator('.running .job-count').innerText(),'1');
     assert.equal(await hpCard.locator('.queued .job-count').innerText(),'3');
     assert.match(await hpCard.locator('.queued .job-name').innerText(),/queue one/);
-    for (const [stateKey, expectedRows] of [['running',1],['queued',3]]) {
-      await hpCard.locator('[data-job-list="'+stateKey+'"]').click();
-      assert.equal(await a.page.locator('#machinefilter').inputValue(),'truong');
-      assert.equal(await a.page.locator('#jobfilter').inputValue(),stateKey);
-      assert.equal(await a.page.locator('#jobtable tbody tr').count(),expectedRows);
-      assert.equal(await a.page.locator('#jobtable [data-host="pc"]').count(),0);
-      await a.page.locator('[data-scope="all"]').click();
-    }
+    await hpCard.locator('[data-job-list="queued"]').click();
+    assert.equal(await a.page.locator('#work-hosts [aria-selected="true"]').getAttribute('data-work-host'),'truong');
+    assert.equal(await a.page.locator('#jobtable tbody tr').count(),4); // Three waiting and one held.
+    assert.equal(await a.page.locator('#jobtable [data-host="pc"]').count(),0);
+    await a.page.evaluate(()=>select('overview'));
     for(const [id,name] of [['pc','PC'],['truong','HP Z840']]){
+      await a.page.locator('[data-machine="'+id+'"] a.running .job-name').click();
+      assert.equal(a.page.url(),'https://'+id+'.tail9fca90.ts.net/');
+      await a.page.goBack();await a.page.locator('#overview:visible').waitFor();
       await a.page.locator('[data-scope="'+id+'"]').click();
       assert.equal(a.page.url(),'https://'+id+'.tail9fca90.ts.net/');
       await a.page.locator('#native-test').click();
@@ -522,7 +522,7 @@ const snapshot = {
     // Long lists scroll inside their own table area.
     const oldJobs=dataByHost.pc.jobs;
     dataByHost.pc.jobs=[...oldJobs,...Array.from({length:120},(_,i)=>({id:1000+i,state:'finished',command:'long DFT task '+i,directory:'/home/user/project/'+('directory/').repeat(20),elapsed:8000,code:0}))];
-    await a.page.evaluate(async()=>{await refresh();select('history')});
+    await a.page.evaluate(async()=>{await refresh();select('history');chooseWorkHost('pc')});
     const list=await a.page.locator('#jobtable').evaluate(e=>({scroll:e.scrollHeight,height:e.clientHeight}));assert(list.scroll>list.height);
     assert(await a.page.evaluate(()=>document.documentElement.scrollHeight===innerHeight));
     await a.page.setViewportSize({width:1366,height:768});await a.page.waitForTimeout(300);await a.page.screenshot({path:path.join(root,'.preview','console-host-pc-1366x768.png')});
@@ -530,8 +530,8 @@ const snapshot = {
     dataByHost.pc.jobs=oldJobs;
     // Use identical job IDs on both machines to prove command routing is by host.
     await a.page.evaluate(async()=>{await refresh();select('tasks')});
-    await a.page.locator('#machinefilter').selectOption('truong');
-    assert(await a.page.locator('#machinefilter').isEnabled());
+    await a.page.getByRole('tab',{name:'HP Z840'}).click();
+    assert.equal(await a.page.getByRole('tab',{name:'HP Z840'}).getAttribute('aria-selected'),'true');
     assert.equal(await a.page.locator('#jobtable [data-host="pc"]').count(),0);
     const beforeGuard=requests.filter(r=>r.body?.action==='cancel').length;
     await a.page.evaluate(()=>jobAction({dataset:{host:'pc',id:'99',action:'cancel'}}));
@@ -539,7 +539,9 @@ const snapshot = {
     await a.page.locator('[data-id="1"][data-action="hold"]').click();await a.page.locator('#dialog-cancel').click();assert.equal(dataByHost.truong.jobs.find(j=>j.id===1).state,'queued');
     async function action(selector,{prompt}={}){
       const response=a.page.waitForResponse(r=>r.url().endsWith('/api/central-control')&&r.request().postDataJSON()?.action&&r.request().postDataJSON().action!=='push/status');
-      await a.page.locator(selector).first().click();
+      const target=a.page.locator(selector).first();
+      if (!await target.isVisible()) await target.locator('xpath=ancestor::details').locator('summary').click();
+      await target.click();
       if(prompt){await a.page.locator('#dialog-input').fill(prompt);await a.page.locator('#dialog-confirm').click()}
       await a.page.locator('#action-dialog').waitFor({state:'visible'});await a.page.locator('#dialog-confirm').click();
       await response;
@@ -554,6 +556,52 @@ const snapshot = {
     await a.page.evaluate(()=>select('history'));await action('[data-id="101"][data-action="rerun"]');assert.equal(dataByHost.truong.jobs.find(j=>j.id===101).state,'queued');
     await a.page.evaluate(()=>select('mpi'));assert((await a.page.locator('#mpi-table').innerText()).includes('24'));await action('#mpi-table [data-host="truong"][data-action="cancel"]');assert(!dataByHost.truong.jobs.some(j=>j.id===99));assert(dataByHost.pc.jobs.some(j=>j.id===99));
     await a.page.evaluate(()=>select('queue'));await action('[data-id="101"][data-action="cancel"]');
+    // History deletion is confirmed against a snapshot of finished jobs on just the active machine.
+    dataByHost.truong.jobs.push({id:201,state:'finished',code:0,command:'completed'}, {id:202,state:'finished',code:1,command:'error'});
+    const keepHP=structuredClone(dataByHost.truong.jobs.filter(j=>j.state!=='finished')), keepPC=structuredClone(dataByHost.pc.jobs);
+    await a.page.evaluate(()=>refresh());
+    for(const view of ['tasks','queue','mpi','history']){
+      await a.page.evaluate(view=>select(view),view);
+      assert.equal(await a.page.getByRole('tab',{name:'HP Z840'}).getAttribute('aria-selected'),'true');
+      assert(await a.page.locator('#clear-history').isEnabled());
+      assert.equal(await a.page.locator('#work [data-host="pc"]').count(),0);
+    }
+    await a.page.getByRole('tab',{name:'HP Z840'}).press('ArrowLeft');
+    assert.equal(await a.page.getByRole('tab',{name:'PC'}).getAttribute('aria-selected'),'true');
+    await a.page.getByRole('tab',{name:'PC'}).press('ArrowRight');
+    await a.page.locator('#clear-history').click();
+    assert.match(await a.page.locator('#dialog-message').innerText(),/2 .*HP Z840/);
+    await a.page.locator('#dialog-cancel').click();
+    assert.equal(dataByHost.truong.jobs.filter(j=>j.state==='finished').length,2);
+    await a.page.locator('#clear-history').click();
+    dataByHost.truong.jobs.push({id:203,state:'finished',code:0,command:'newly finished'});
+    await a.page.locator('#dialog-confirm').click();
+    await a.page.waitForFunction(()=>!operating && document.querySelector('#jobtable').textContent.includes('newly finished') && !document.querySelector('[data-id="201"]'));
+    assert.deepEqual(dataByHost.truong.jobs.filter(j=>j.state==='finished').map(j=>j.id),[203]);
+    assert.deepEqual(dataByHost.truong.jobs.filter(j=>j.state!=='finished'),keepHP);
+    assert.deepEqual(dataByHost.pc.jobs,keepPC);
+    await a.page.screenshot({path:path.join(root,'.preview','history-tabs.png')});
+    // A rejected record ends the batch; do not retry an ambiguous mutation or process later records.
+    dataByHost.truong.jobs.push({id:204,state:'finished',code:0,command:'changed'}, {id:205,state:'finished',code:0,command:'remaining'});
+    await a.page.evaluate(()=>refresh());
+    const controlRoute='https://truong.tail9fca90.ts.net/api/central-control';
+    let rejected=0;
+    await a.context.route(controlRoute,route=>{
+      const payload=route.request().postDataJSON();
+      if (payload?.action!=='cancel' || payload.body.id!==204) return route.fallback();
+      rejected++;
+      return route.fulfill({status:409,headers:{'Access-Control-Allow-Origin':base},json:{error:'Trạng thái đã thay đổi'}});
+    });
+    try {
+      await a.page.locator('#clear-history').click();await a.page.locator('#dialog-confirm').click();
+      await a.page.waitForFunction(()=>document.querySelector('#dialog-title').textContent==='Chưa xóa hết lịch sử');
+      assert.match(await a.page.locator('#dialog-message').innerText(),/1\/3/);
+      await a.page.locator('#dialog-confirm').click();
+      assert.equal(rejected,1);
+      assert.deepEqual(dataByHost.truong.jobs.filter(j=>j.state==='finished').map(j=>j.id),[204,205]);
+      assert.deepEqual(dataByHost.pc.jobs,keepPC);
+    } finally {await a.context.unroute(controlRoute);}
+
     await a.page.evaluate(()=>select('notifications'));const readResponse=a.page.waitForResponse(r=>r.request().postDataJSON()?.action==='push/read');await a.page.locator('[data-host="truong"][data-history="1"][data-push="read"]').click();await readResponse;await a.page.waitForFunction(()=>!operating&&!busy);assert.equal(notices.truong.count,0);assert.equal(notices.pc.count,1);
     await action('[data-host="truong"][data-push="clear"]');assert.equal(notices.truong.history.length,0);
     // The shared menu stays on Pages. Machine links leave the Console entirely.
@@ -591,7 +639,7 @@ const snapshot = {
     unauthorized=true;
     await a.page.evaluate(()=>{select('settings');return refresh()});
     await a.page.evaluate(()=>select('tasks'));
-    await a.page.locator('#machinefilter').selectOption('truong');
+    await a.page.getByRole('tab',{name:'HP Z840'}).click();
     const handoff=a.page.locator('#workhint a');
     assert.equal(await handoff.getAttribute('href'),'https://truong.tail9fca90.ts.net/');
     await handoff.click();
@@ -625,16 +673,16 @@ const snapshot = {
     // The installed worker contains one complete release, with no machine APIs.
     const cached=await b.page.evaluate(async()=>{
       await navigator.serviceWorker.ready;
-      const cache=await caches.open('dft-central-v26.11');return (await cache.keys()).map(r=>r.url);
+      const cache=await caches.open('dft-central-v26.12');return (await cache.keys()).map(r=>r.url);
     });
-    assert(cached.some(url=>url.endsWith('telemetry.js?v=26.11')));
+    assert(cached.some(url=>url.endsWith('telemetry.js?v=26.12')));
     assert(!cached.some(url=>url.includes('/api/')));
-    release='26.11.1';
+    release='26.12.1';
     await b.page.evaluate(async()=>{const registration=await navigator.serviceWorker.getRegistration();await registration.update()});
-    await b.page.waitForFunction(()=>document.querySelector('.version')?.textContent.includes('26.11.1'));
+    await b.page.waitForFunction(()=>document.querySelector('.version')?.textContent.includes('26.12.1'));
     await b.context.setOffline(true);await b.page.reload();
     assert.equal(await b.page.locator('.metric-dial').count(),8);
-    assert((await b.page.locator('.version').innerText()).includes('26.11.1'));
+    assert((await b.page.locator('.version').innerText()).includes('26.12.1'));
     await b.context.setOffline(false);
     console.log('PASS: host command routing, MPI, queue controls, notifications, native UI, offline isolation; 1366x768/1920x1080/2560x1440, internal scrolling, Arial/header; real-value gauges, unknown sensors, 6 widths/all tabs, token-free requests, 2-device settings, offline retry, honest auth failure, release auto-update and offline reload.');
   } finally {await browser.close();await new Promise(resolve=>server.close(resolve))}

@@ -1,6 +1,6 @@
 
 const paths={hourglass:'M5 3h14M5 21h14M7 3v3c0 3 3 4 5 6-2 2-5 3-5 6v3m10 0v-3c0-3-3-4-5-6 2-2 5-3 5-6V3',home:'M3 10l9-7 9 7v11h-7v-7h-4v7H3z',layers:'M12 3 2 8l10 5 10-5-10-5z M2 12l10 5 10-5 M2 16l10 5 10-5',queue:'M4 4h16v5H4z M4 15h16v5H4z M8 6h1 M8 17h1',chart:'M4 20V12h3v8z M10 20V8h3v12z M16 20V3h3v17z',bell:'M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9 M10 21h4',settings:'M12 2l2 3 4 0 1 4 3 3-3 3-1 4h-4l-2 3-2-3H6l-1-4-3-3 3-3 1-4h4z M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6',grid:'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',server:'M3 3h18v7H3z M3 14h18v7H3z M6 6h1 M6 17h1 M11 6h7 M11 17h7',cpu:'M6 6h12v12H6z M9 2v4 M15 2v4 M9 18v4 M15 18v4 M2 9h4 M2 15h4 M18 9h4 M18 15h4 M9 9h6v6H9z',activity:'M2 12h5l3-9 4 18 3-9h5',play:'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20 M10 7l7 5-7 5z',folder:'M3 5h7l2 3h9v12H3z',refresh:'M20 7V2 M20 7h-5 M20 7a9 9 0 1 0 1 10',user:'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18 M12 7a3 3 0 1 0 0 6 3 3 0 0 0 0-6 M6 19v-2l3-2h6l3 2v2',bolt:'M13 2 4 14h7l-1 8 10-12h-8z',external:'M13 3h8v8 M21 3l-9 9 M10 3H3v18h18v-7',clock:'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20 M12 6v6l4 2'};const icon=k=>`<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="${paths[k]||paths.grid}"/></svg>`;
-const $=id=>document.getElementById(id);const store={get:k=>{try{return JSON.parse(localStorage.getItem(k))}catch{return null}},set:(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch{}}};const n=x=>typeof x==='number'&&Number.isFinite(x)?x:null;const fmt=(x,s='')=>n(x)===null?'—':Math.round(x*10)/10+s;const esc=v=>String(v??'').replace(/[&<>"']/g,x=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[x]));let state=Object.fromEntries(hosts.map(h=>[h.id,{data:store.get('snapshot:'+h.id),ok:false,detail:null,history:null,reason:'Chưa kết nối',series:[]} ]));let tab='overview',busy=false,operating=false,timer;const menus=[['overview','home','Tổng quan'],['tasks','layers','Quản lý tác vụ'],['queue','queue','Hàng đợi (TSP)'],['history','chart','Lịch sử tính toán'],['mpi','cpu','Tiến trình MPI'],['notifications','bell','Thông báo'],['settings','settings','Cài đặt']];$('nav').innerHTML=menus.map(([id,k,t])=>`<button data-tab="${id}" title="${t}" aria-label="${t}">${icon(k)}<span class="nav-label">${t}</span></button>`).join('');$('bell').innerHTML=icon('bell')+'<span id="badge" hidden></span>';$('user').innerHTML=icon('settings');
+const $=id=>document.getElementById(id);const store={get:k=>{try{return JSON.parse(localStorage.getItem(k))}catch{return null}},set:(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch{}}};const n=x=>typeof x==='number'&&Number.isFinite(x)?x:null;const fmt=(x,s='')=>n(x)===null?'—':Math.round(x*10)/10+s;const esc=v=>String(v??'').replace(/[&<>"']/g,x=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[x]));let state=Object.fromEntries(hosts.map(h=>[h.id,{data:store.get('snapshot:'+h.id),ok:false,detail:null,history:null,reason:'Chưa kết nối'} ]));let tab='overview',busy=false,operating=false,timer;const menus=[['overview','home','Tổng quan'],['tasks','layers','Quản lý tác vụ'],['queue','queue','Hàng đợi (TSP)'],['history','chart','Lịch sử tính toán'],['mpi','cpu','Tiến trình MPI'],['notifications','bell','Thông báo'],['settings','settings','Cài đặt']];$('nav').innerHTML=menus.map(([id,k,t])=>`<button data-tab="${id}" title="${t}" aria-label="${t}">${icon(k)}<span class="nav-label">${t}</span></button>`).join('');$('bell').innerHTML=icon('bell')+'<span id="badge" hidden></span>';$('user').innerHTML=icon('settings');
 const isIPad = /iPad/i.test(navigator.userAgent) || (/Mac/i.test(navigator.platform) && navigator.maxTouchPoints > 1);
 if (isIPad || /iPhone|iPod/.test(navigator.userAgent)) {
   document.documentElement.classList.add('apple-touch');
@@ -13,10 +13,15 @@ if (isIPad || /iPhone|iPod/.test(navigator.userAgent)) {
 const ipadLiveKey = 'ui:ipad-live';
 const directIPad = isIPad && store.get(ipadLiveKey) === false;
 $('scope-tabs').innerHTML='<button data-scope="all" class="scope-tab active">'+icon('grid')+'<span>Tổng quan</span></button>'+hosts.map(h=>'<a class="scope-tab" data-scope="'+h.id+'" href="'+esc(h.url)+'/" aria-label="Mở ứng dụng '+esc(h.name)+'" rel="noreferrer"><span class="host-dot" data-dot="'+h.id+'"></span><span>'+esc(h.name)+'</span>'+icon('external')+'</a>').join('');
-$('machinefilter').innerHTML='<option value="all">Tất cả máy</option>'+hosts.map(h=>'<option value="'+esc(h.id)+'">'+esc(h.name)+'</option>').join('');
+const workViews = ['tasks','queue','history','mpi'];
+let workHost = null;
+$('work-hosts').innerHTML = hosts.map(host =>
+  `<button role="tab" type="button" id="tab-${esc(host.id)}" data-work-host="${esc(host.id)}" aria-controls="host-panel">${icon('server')}${esc(host.name)}</button>`
+).join('');
+$('clear-history').insertAdjacentHTML('afterbegin','<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7"/></svg>');
 const ui={ask(message,{input=false,info=false,host=null,title='Xác nhận thao tác'}={}){return new Promise(resolve=>{const dialog=$('action-dialog');$('dialog-title').textContent=title;$('dialog-message').textContent=message;$('dialog-native').innerHTML=host?webLink(host,'Mở ứng dụng '+host.name):'';$('dialog-label').hidden=!input;$('dialog-input').value='';$('dialog-cancel').hidden=info;$('dialog-confirm').textContent=info?'Đã hiểu':'Xác nhận';dialog.returnValue='cancel';dialog.addEventListener('close',()=>resolve(dialog.returnValue==='confirm'?(input?$('dialog-input').value.trim():true):false),{once:true});dialog.showModal();(input?$('dialog-input'):info?$('dialog-confirm'):$('dialog-cancel')).focus()})},alert(message){return this.ask(message,{info:true,title:'Thông tin'})}};
 
-function spark(s,id){let pts=s.series, c=id==='pc'?'#249b4d':'#368fd1';if(pts.length<2)return '<div class="spark-wrap"><div class="muted">'+(s.ok?'Chờ thêm mẫu':'Chưa có lịch sử')+'</div></div>';let a=pts.map((v,i)=>`${i*140/(pts.length-1)},${80-v*.7}`).join(' ');return `<div class="spark-wrap"><svg class="spark" viewBox="0 0 140 85" preserveAspectRatio="none"><defs><linearGradient id="spark-fill-${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="${c}" stop-opacity=".32"/><stop offset="100%" stop-color="${c}" stop-opacity="0"/></linearGradient></defs><polygon points="0,85 ${a} 140,85" fill="url(#spark-fill-${id})"/><polyline points="${a}" fill="none" stroke="${c}" stroke-width="2.2" vector-effect="non-scaling-stroke" stroke-linecap="round" stroke-linejoin="round"/></svg></div>`}function elapsed(x){let z=Number(x);if(x===null||x===undefined||x===''||!Number.isFinite(z))return esc(x||'—');return [Math.floor(z/3600),Math.floor(z%3600/60),Math.floor(z%60)].map(v=>String(v).padStart(2,'0')).join(':')}function stat(l,v,k){return `<div class="stat">${icon(k)}<div>${l}<b>${v}</b></div></div>`}function totals(){let live=hosts.filter(h=>state[h.id].ok).map(h=>state[h.id].data),sum=f=>live.length&&live.every(d=>n(f(d))!==null)?live.reduce((a,d)=>a+f(d),0):null;return stat('Máy có số liệu',live.length+' / '+hosts.length,'server')+stat('Tổng số luồng CPU',fmt(sum(d=>d.threads)),'cpu')+stat('Đang chạy',fmt(sum(d=>d.queue_error?null:d.counts?.running)),'play')+stat('Đang chờ',fmt(sum(d=>d.queue_error?null:d.counts?.queued)),'hourglass')}
+function elapsed(x){let z=Number(x);if(x===null||x===undefined||x===''||!Number.isFinite(z))return esc(x||'—');return [Math.floor(z/3600),Math.floor(z%3600/60),Math.floor(z%60)].map(v=>String(v).padStart(2,'0')).join(':')}function stat(l,v,k){return `<div class="stat">${icon(k)}<div>${l}<b>${v}</b></div></div>`}function totals(){let live=hosts.filter(h=>state[h.id].ok).map(h=>state[h.id].data),sum=f=>live.length&&live.every(d=>n(f(d))!==null)?live.reduce((a,d)=>a+f(d),0):null;return stat('Máy có số liệu',live.length+' / '+hosts.length,'server')+stat('Tổng số luồng CPU',fmt(sum(d=>d.threads)),'cpu')+stat('Đang chạy',fmt(sum(d=>d.queue_error?null:d.counts?.running)),'play')+stat('Đang chờ',fmt(sum(d=>d.queue_error?null:d.counts?.queued)),'hourglass')}
 function webLink(host, label = 'Mở ứng dụng gốc') {
   return `<a class="host-link" href="${esc(host.url)}/" aria-label="Mở ứng dụng gốc ${esc(host.name)}" rel="noreferrer">${esc(label)} ${icon('external')}</a>`;
 }
@@ -26,6 +31,7 @@ function setText(node, value) {
 }
 function patchElement(current, next) {
   for (const attr of current.getAttributeNames()) {
+    if (attr === 'open' && current.matches('details[data-job-menu]') && current.dataset.jobMenu === next.dataset.jobMenu) continue;
     if (!next.hasAttribute(attr)) current.removeAttribute(attr);
   }
   for (const attr of next.attributes) {
@@ -73,14 +79,17 @@ function jobRow(host, stateKey, job, count) {
   const title = job && (job.directory?.replace(/^\/home\/[^/]+\//,'') || job.command || 'Tác vụ #' + job.id);
   const badge = `<span class="job-icon">${icon(running ? 'play' : 'hourglass')}</span>`;
   const heading = `<span class="job-label">${label}</span><b class="job-count">${fmt(count)}</b>`;
-  const head = canOpen
-    ? `<button type="button" class="job-heading" data-job-list="${stateKey}" data-host="${host.id}" aria-label="Xem ${count} tác vụ ${label.toLowerCase()} của ${esc(host.name)}">${heading}<span class="job-arrow" aria-hidden="true">›</span></button>`
-    : `<div class="job-heading">${heading}</div>`;
+  const head = running
+    ? `<span class="job-heading">${heading}<span class="job-arrow" aria-hidden="true">›</span></span>`
+    : canOpen
+      ? `<button type="button" class="job-heading" data-job-list="queued" data-host="${esc(host.id)}" aria-label="Xem hàng đợi của ${esc(host.name)}">${heading}<span class="job-arrow" aria-hidden="true">›</span></button>`
+      : `<span class="job-heading">${heading}</span>`;
   const time = running && job?.elapsed != null && job.elapsed !== ''
     ? `<span class="time">${icon('clock')}${elapsed(job.elapsed)}</span>` : '';
-  return `<div class="job-row ${stateKey}">${badge}<div class="job-body"><div class="job-top">${head}${time}</div>
+  const row = running ? `a href="${esc(host.url)}/" rel="noreferrer" aria-label="Mở tác vụ đang chạy trên ${esc(host.name)}"` : 'div';
+  return `<${row} class="job-row ${stateKey}">${badge}<div class="job-body"><div class="job-top">${head}${time}</div>
     ${title ? `<div class="job-name" title="${esc(title)}">${esc(title)}</div>` : ''}
-    ${title && !fresh ? '<span class="last-job">Ghi nhận gần nhất</span>' : ''}</div></div>`;
+    ${title && !fresh ? '<span class="last-job">Ghi nhận gần nhất</span>' : ''}</div></${running ? 'a' : 'div'}>`;
 }
 function machine(host) {
   const snapshot = state[host.id];
@@ -93,10 +102,8 @@ function machine(host) {
   const routeNote = tailnetRoutes.get(host.id)?.note;
   const note = cached ? 'Số liệu đã lưu' : data ? '' : routeNote || (snapshot.accessStatus ? 'HTTP '+snapshot.accessStatus : 'Chưa có số liệu');
   const portrait = `<span class="host-symbol">${icon('server')}${host.image ? `<img class="tower" src="${esc(host.image)}" alt="">` : ''}</span>`;
-  const trend = snapshot.series.length > 1
-    ? `<div class="trend-row"><span>Xu hướng CPU</span>${spark(snapshot,host.id)}</div>` : '';
   const header = `<div class="hardware">${portrait}<h3><a class="host-title" href="${esc(host.url)}/" rel="noreferrer" aria-label="Mở ứng dụng ${esc(host.name)}">${esc(host.name)} ${icon('external')}</a></h3>
-    ${signal}<span class="sample-note"${note ? '' : ' hidden'}>${note}</span>${host.browserPairing && snapshot.accessStatus ? '<button type="button" data-pair-host="'+host.id+'">Duyệt trình duyệt này</button>' : ''}${trend}</div>`;
+    ${signal}<span class="sample-note"${note ? '' : ' hidden'}>${note}</span>${host.browserPairing && snapshot.accessStatus ? '<button type="button" data-pair-host="'+host.id+'">Duyệt trình duyệt này</button>' : ''}</div>`;
   return `<article class="machine${data ? '' : ' no-sample'}" data-machine="${host.id}" aria-label="${esc(host.name)}">${header}
     ${data ? `<div class="job-tile">${jobRow(host,'running',snapshot.activity,counts.running)}${jobRow(host,'queued',snapshot.nextQueued,counts.queued)}</div>
     ${DFTTelemetry.render(data,cached)}` : ''}</article>`;
@@ -195,7 +202,6 @@ async function request(host,path,body) {
 async function control(h,action,body){return request(h,'/api/central-control',{action,body})}function refused(error) { return error.status === 401 || error.status === 403; }
 function rememberReadings(station, sample, retainPrevious) {
   station.partialReadings = false;
-  if (n(sample.cpu)!==null) station.series = [...station.series.slice(-29),sample.cpu];
   // Some endpoints omit whole sensors. An explicit null still means unavailable.
   for (const key of ['disk','ram','cpu_temperature','cpu','threads']) {
     if (retainPrevious && !Object.hasOwn(sample,key) && station.data?.[key] != null) {
@@ -381,16 +387,31 @@ function select(section) {
   if (directIPad && !['settings','notifications'].includes(section)) section = 'overview';
   const menu = menus.find(([id]) => id === section) || menus[0];
   tab = menu[0];
-  if (tab === 'overview') {
-    $('machinefilter').value = 'all';
-    $('search').value = '';
-  }
+
   const launcher = directIPad && tab === 'overview';
-  const work = ['tasks','queue','history'].includes(tab);
+  const work = workViews.includes(tab);
+  if (work && !workHost) workHost = hosts.find(h=>state[h.id].ok && state[h.id].detail) || hosts[0];
   $('ipad-launcher').hidden = !launcher;
-  $('scope-tabs').hidden = launcher;
-  for (const id of ['overview','work','notifications','settings','mpi']) {
+  $('scope-tabs').hidden = launcher || work;
+  for (const id of ['overview','work','notifications','settings']) {
     $(id).hidden = launcher || id !== (work ? 'work' : tab);
+  }
+  $('machine-pages').hidden = true;
+  $('work-result').hidden = true;
+  $('work-filters').open = false;
+  $('work-filters').hidden = !work || tab === 'mpi';
+  $('jobfilter').hidden = tab !== 'tasks';
+  $('search').value = '';
+  if (work) patchMarkup($(tab === 'mpi' ? 'jobtable' : 'mpi-table'),'');
+  $('jobtable').hidden = tab === 'mpi';
+  $('mpi-count').hidden = $('mpi-table').hidden = tab !== 'mpi';
+  if (work && workHost) {
+    for (const button of $('work-hosts').children) {
+      const active = button.dataset.workHost === workHost.id;
+      button.tabIndex = active ? 0 : -1;
+      button.setAttribute('aria-selected', String(active));
+    }
+    $('host-panel').setAttribute('aria-labelledby','tab-'+workHost.id);
   }
   for (const button of $('nav').querySelectorAll('button')) {
     const current = button.dataset.tab === tab;
@@ -400,25 +421,170 @@ function select(section) {
   }
   updateNavIndicator();
   $('heading').innerHTML = launcher ? icon('server') + 'Máy chủ' : icon(menu[1]) + esc(menu[2]);
-  if (work) $('jobfilter').value = tab === 'queue' ? 'queued' : tab === 'history' ? 'finished' : 'all';
+  $('jobfilter').value = 'all';
   const url = new URL(location.href);
   url.searchParams.delete('may');
   if (tab === 'overview') url.searchParams.delete('muc');
   else url.searchParams.set('muc',tab);
+  if (work && workHost) url.searchParams.set('host',workHost.id);
+  else url.searchParams.delete('host');
   history.replaceState({...history.state,dftView:{scope:'all',tab}},'',url);
   render();
 }
-function renderMPI(){
- const chosen=hosts,rows=chosen.flatMap(h=>(state[h.id].detail?.mpi||[]).map(m=>({h,m})));
- $('mpi-count').textContent=rows.length+' tiến trình / nhóm MPI';
- $('mpi-hint').textContent=chosen.map(h=>h.name+': '+(state[h.id].ok&&state[h.id].detail?'Dữ liệu trực tiếp':state[h.id].reason||'Chưa có API chi tiết')).join(' · ');
- patchMarkup($('mpi-table'),'<table><thead><tr><th>Máy / tác vụ</th><th>PID</th><th>MPI ranks</th><th>Lệnh / thư mục</th><th>Thời gian</th><th>Điều khiển tác vụ</th></tr></thead><tbody>'+rows.map(({h,m})=>{
- const job=state[h.id].detail?.jobs?.find(j=>String(j.id)===String(m.job_id));
- return '<tr><td>'+esc(h.name)+' / '+esc(m.job_id??'—')+'</td><td>'+esc(m.pid??m.pids?.join?.(', ')??'—')+'</td><td>'+fmt(m.ranks)+'</td><td>'+esc(m.command||job?.command||'—')+'<div class="path">'+esc(m.directory||job?.directory||'')+'</div></td><td>'+elapsed(m.elapsed??job?.elapsed)+'</td><td>'+(job&&job.state==='running'?'<button data-action="cancel" data-host="'+esc(h.id)+'" data-id="'+esc(job.id)+'" '+(!state[h.id].ok||operating?'disabled':'')+'>Dừng tác vụ #'+esc(job.id)+'</button>':'Chưa có tác vụ điều khiển tương ứng')+'</td></tr>'
- }).join('')+(rows.length?'':'<tr><td colspan="6">Không có dữ liệu MPI từ máy đang chọn.</td></tr>')+'</tbody></table>');
+function chooseWorkHost(id) {
+  const chosen = hosts.find(h=>h.id === id);
+  if (!chosen || !workViews.includes(tab)) return;
+  workHost = chosen;
+  select(tab);
 }
-function renderJobs(){let rows=[],chosen=hosts.filter(h=>$('machinefilter').value==='all'||$('machinefilter').value===h.id),f=$('jobfilter').value,q=$('search').value.toLowerCase();for(let h of chosen){let s=state[h.id];for(let j of s.detail?.jobs||[]){if(f!=='all'&&j.state!==f)continue;if(q&&!JSON.stringify(j).toLowerCase().includes(q))continue;rows.push({h,j,s})}}patchMarkup($('workhint'),chosen.map(h=>state[h.id].detail?esc(h.name)+' · Dữ liệu trực tiếp':webLink(h,'Ứng dụng gốc '+h.name)).join('　·　'));let label={running:'Đang chạy',queued:'Đang chờ',held:'Tạm giữ',hold_review:'Cần kiểm tra',finished:'Kết thúc'};let btn=(h,j,a,l)=>`<button data-action="${a}" data-host="${h.id}" data-id="${esc(j.id)}" ${!state[h.id].ok||operating||state[h.id].detail?.queue_error?'disabled':''}>${l}</button>`;patchMarkup($('jobtable'),'<table><thead><tr><th>Máy / ID</th><th>Tác vụ</th><th>Trạng thái</th><th>Thời gian</th><th>Thao tác</th></tr></thead><tbody>'+rows.map(({h,j})=>`<tr><td>${esc(h.name)}: ${esc(j.id)}</td><td>${esc(j.command)}<div class="path">${esc(j.directory)}</div></td><td>${label[j.state]||esc(j.state)}${j.state==='finished'?' · '+(j.code===0?'OK':j.code===null?'—':'Lỗi '+esc(j.code)):''}</td><td>${elapsed(j.elapsed)}</td><td>${j.state==='running'?btn(h,j,'cancel','Dừng'):j.state==='queued'?btn(h,j,'hold','Tạm giữ')+btn(h,j,'up','↑')+btn(h,j,'down','↓')+btn(h,j,'swap','Hoán đổi')+btn(h,j,'cancel','Xóa'):j.state==='held'?btn(h,j,'resume','Tiếp tục')+btn(h,j,'cancel','Xóa'):j.state==='finished'?btn(h,j,'rerun','Chạy lại')+btn(h,j,'cancel','Xóa'):btn(h,j,'cancel','Xóa bản ghi')}${j.directory?btn(h,j,'copy','Copy đường dẫn'):''}</td></tr>`).join('')+(rows.length?'':'<tr><td colspan="5">Không có dữ liệu phù hợp.</td></tr>')+'</tbody></table>')}
-async function jobAction(b){let h=hosts.find(h=>h.id===b.dataset.host);if(!h||(['tasks','queue','history'].includes(tab)&&$('machinefilter').value!=='all'&&$('machinefilter').value!==h.id))return;let s=state[h.id],j=s.detail?.jobs?.find(j=>String(j.id)===b.dataset.id),a=b.dataset.action;if(!j||!s.ok||operating)return;if(a==='copy'){try{await navigator.clipboard.writeText(j.directory)}catch{await ui.alert(j.directory)}return}let body={id:j.hold_key||j.id,command:j.command,directory:j.directory,state:j.state,pid:j.pid||'',code:j.code};if(['up','down','swap'].includes(a)){let expected=s.detail.jobs.filter(j=>j.state==='queued').map(j=>j.id),i=expected.indexOf(j.id);if(i<0)return;if(a==='swap'){let other=await ui.ask('ID tác vụ muốn hoán đổi trên '+h.name,{input:true,title:'Hoán đổi hàng đợi'});let target=expected.find(id=>String(id)===other);if(target===undefined||String(target)===String(j.id))return;body={id:j.id,other:target,expected}}else{let position=i+1+(a==='up'?-1:1);if(position<1||position>expected.length)return;body={id:j.id,position,expected};a='reorder'}}if(!await ui.ask(`${b.textContent} tác vụ ${esc(h.name)}:${j.id}?`))return;operating=true;renderJobs();try{await control(h,a,body)}catch(e){if(refused(e))await ui.ask('Máy xử lý thao tác này trong ứng dụng gốc.',{info:true,host:h,title:h.name});else await ui.alert('Chưa xác nhận thao tác: '+e.message+' — kiểm tra trạng thái tác vụ trước khi thử lại.')}finally{await pendingPolls.get(h.id);operating=false;await refreshHost(h);renderJobs()}}
+$('work-hosts').addEventListener('click', event => {
+  const button = event.target.closest('[data-work-host]');
+  if (button) chooseWorkHost(button.dataset.workHost);
+});
+$('work-hosts').addEventListener('keydown', event => {
+  const tabs = [...$('work-hosts').children], index = tabs.indexOf(event.target);
+  if (index < 0) return;
+  const next = {ArrowLeft:(index+tabs.length-1)%tabs.length,ArrowRight:(index+1)%tabs.length,Home:0,End:tabs.length-1}[event.key];
+  if (next === undefined) return;
+  event.preventDefault();
+  chooseWorkHost(tabs[next].dataset.workHost);
+  tabs[next].focus();
+});
+function finishedJobs(host) {
+  const station = state[host.id];
+  return station.ok && station.detail && !station.detail.queue_error
+    ? station.detail.jobs.filter(job=>job.state === 'finished') : [];
+}
+function updateWorkBar() {
+  const station = state[workHost.id];
+  const ready = station.ok && station.detail && !station.detail.queue_error;
+  const count = finishedJobs(workHost).length;
+  $('clear-history').disabled = operating || !count;
+  $('clear-history').title = count ? `Xóa ${count} tác vụ đã kết thúc trên ${workHost.name}` : 'Chưa có lịch sử có thể xóa trên '+workHost.name;
+  $('workhint').hidden = !!ready;
+  patchMarkup($('workhint'),ready ? '' : 'Chưa đọc được đầy đủ dữ liệu. '+webLink(workHost,'Mở '+workHost.name));
+}
+function jobIdentity(job) {
+  return {id:job.hold_key || job.id,command:job.command,directory:job.directory,state:job.state,pid:job.pid || '',code:job.code};
+}
+$('clear-history').addEventListener('click',async () => {
+  const host = workHost;
+  if (!host || operating) return;
+  const entries = finishedJobs(host).map(jobIdentity);
+  if (!entries.length || !await ui.ask(`Xóa ${entries.length} bản ghi tác vụ đã kết thúc trên ${host.name}? Tệp tính toán vẫn được giữ trên máy.`,{title:'Xóa lịch sử tác vụ'})) return;
+  if (operating || workHost !== host || !workViews.includes(tab)) return;
+  operating = true;
+  render();
+  let confirmed = 0, failure;
+  try {
+    for (const entry of entries) {
+      await control(host,'cancel',entry);
+      confirmed++;
+    }
+  } catch (error) { failure = error; }
+  finally {
+    await pendingPolls.get(host.id);
+    await refreshHost(host);
+    operating = false;
+    render();
+  }
+  if (!failure && workHost === host && workViews.includes(tab)) {
+    setText($('work-result'),`Đã xóa ${confirmed} bản ghi lịch sử trên ${host.name}.`);
+    $('work-result').hidden = false;
+  }
+  if (failure) await ui.ask(`${host.name} đã xác nhận xóa ${confirmed}/${entries.length} bản ghi. Hãy kiểm tra danh sách trước khi thử lại. ${failure.message}`,{info:true,host,title:'Chưa xóa hết lịch sử'});
+});
+function renderMPI() {
+  if (!workHost) return;
+  updateWorkBar();
+  const host = workHost, station = state[host.id], rows = station.detail?.mpi || [];
+  setText($('mpi-count'), rows.length+' tiến trình / nhóm MPI');
+  const body = rows.map(m => {
+    const job = station.detail.jobs.find(j=>String(j.id) === String(m.job_id));
+    const cmd = esc(m.command || job?.command || '—'), dir = esc(m.directory || job?.directory || '');
+    const action = job?.state === 'running'
+      ? jobButton(host,job,'cancel','Dừng tác vụ #'+esc(job.id)) : '—';
+    return `<tr><td>#${esc(m.job_id ?? '—')}</td><td>${esc(m.pid ?? m.pids?.join?.(', ') ?? '—')}</td><td>${fmt(m.ranks)}</td><td>${cmd}<div class="path">${dir}</div></td><td>${elapsed(m.elapsed ?? job?.elapsed)}</td><td>${action}</td></tr>`;
+  }).join('');
+  patchMarkup($('mpi-table'),'<table><thead><tr><th>Tác vụ</th><th>PID</th><th>MPI ranks</th><th>Lệnh / thư mục</th><th>Thời gian</th><th>Thao tác</th></tr></thead><tbody>'+ (body || '<tr><td colspan="6">Chưa có tiến trình MPI.</td></tr>')+'</tbody></table>');
+}
+function jobButton(host, job, action, label) {
+  const station = state[host.id], disabled = !station.ok || operating || station.detail?.queue_error;
+  const moveLabel = action === 'up' ? 'Di chuyển lên' : action === 'down' ? 'Di chuyển xuống' : '';
+  const name = moveLabel ? ` aria-label="${moveLabel} tác vụ #${esc(job.id)}" title="${moveLabel}"` : '';
+  return `<button${name} data-action="${action}" data-host="${esc(host.id)}" data-id="${esc(job.id)}" ${disabled ? 'disabled' : ''}>${label}</button>`;
+}
+const jobActions = {
+  running:[['cancel','Dừng']], queued:[['hold','Tạm giữ'],['up','↑'],['down','↓'],['swap','Hoán đổi'],['cancel','Xóa']],
+  held:[['resume','Tiếp tục'],['cancel','Xóa']], finished:[['rerun','Chạy lại'],['cancel','Xóa']], hold_review:[['cancel','Xóa bản ghi']]
+};
+const jobLabels = {running:'Đang chạy',queued:'Đang chờ',held:'Tạm giữ',hold_review:'Cần kiểm tra',finished:'Kết thúc'};
+function renderJobs() {
+  if (!workHost || !['tasks','queue','history'].includes(tab)) return;
+  updateWorkBar();
+  const host = workHost, filter = $('jobfilter').value, query = $('search').value.trim().toLowerCase();
+  const jobs = (state[host.id].detail?.jobs || []).filter(job => {
+    if (tab === 'history' && job.state !== 'finished') return false;
+    if (tab === 'queue' && !['held','queued','hold_review'].includes(job.state)) return false;
+    if (tab === 'tasks' && filter !== 'all' && job.state !== filter) return false;
+    return !query || [job.id,job.command,job.directory].some(value=>String(value ?? '').toLowerCase().includes(query));
+  });
+  const body = jobs.map(job => {
+    const label = job.state === 'finished' && job.code != null
+      ? (job.code === 0 ? 'Hoàn thành' : 'Lỗi '+esc(job.code)) : jobLabels[job.state] || esc(job.state);
+    const actions = (jobActions[job.state] || []).map(([action,text])=>jobButton(host,job,action,text));
+    if (job.directory) actions.push(jobButton(host,job,'copy','Sao chép đường dẫn'));
+    const primary = actions.shift() || '';
+    const more = actions.length ? `<details class="job-menu" data-job-menu="${esc(host.id+':'+job.id+':'+job.state)}"><summary aria-label="Thêm thao tác với tác vụ #${esc(job.id)}">Thêm</summary><div>${actions.join('')}</div></details>` : '';
+    return `<tr><td>#${esc(job.id)}</td><td>${esc(job.command)}<div class="path">${esc(job.directory)}</div></td><td><span class="job-state ${esc(job.state)}">${label}</span></td><td>${elapsed(job.elapsed)}</td><td><div class="row-actions">${primary}${more}</div></td></tr>`;
+  }).join('');
+  patchMarkup($('jobtable'),'<table><thead><tr><th>ID</th><th>Tác vụ</th><th>Trạng thái</th><th>Thời gian</th><th>Thao tác</th></tr></thead><tbody>'+(body || '<tr><td colspan="5">Không có tác vụ phù hợp.</td></tr>')+'</tbody></table>');
+}
+async function jobAction(button) {
+  const host = hosts.find(h=>h.id === button.dataset.host);
+  if (!host || !workViews.includes(tab) || workHost !== host) return;
+  const station = state[host.id];
+  const job = station.detail?.jobs.find(item=>String(item.id) === button.dataset.id);
+  if (!job || !station.ok || station.detail.queue_error || operating) return;
+  let action = button.dataset.action;
+  if (action === 'copy') {
+    try { await navigator.clipboard.writeText(job.directory); }
+    catch { await ui.alert(job.directory); }
+    return;
+  }
+  let body = jobIdentity(job);
+  if (['up','down','swap'].includes(action)) {
+    const expected = station.detail.jobs.filter(item=>item.state === 'queued').map(item=>item.id);
+    const index = expected.indexOf(job.id);
+    if (index < 0) return;
+    if (action === 'swap') {
+      const other = await ui.ask('ID tác vụ muốn hoán đổi trên '+host.name,{input:true,title:'Hoán đổi hàng đợi'});
+      const target = expected.find(id=>String(id) === other);
+      if (target === undefined || String(target) === String(job.id)) return;
+      body = {id:job.id,other:target,expected};
+    } else {
+      const position = index + 1 + (action === 'up' ? -1 : 1);
+      if (position < 1 || position > expected.length) return;
+      body = {id:job.id,position,expected};
+      action = 'reorder';
+    }
+  }
+  const verb = button.title || button.textContent;
+  if (!await ui.ask(`${verb} · Tác vụ #${job.id} trên ${host.name}?`)) return;
+  if (workHost !== host || !workViews.includes(tab) || operating) return;
+  operating = true;
+  render();
+  try { await control(host,action,body); }
+  catch (error) {
+    if (refused(error)) await ui.ask('Máy xử lý thao tác này trong ứng dụng gốc.',{info:true,host,title:host.name});
+    else await ui.alert('Chưa xác nhận thao tác. Hãy kiểm tra trạng thái tác vụ trước khi thử lại. '+error.message);
+  } finally {
+    await pendingPolls.get(host.id);
+    await refreshHost(host);
+    operating = false;
+    render();
+  }
+}
 function renderNotices() {
   const entries = [];
   const sources = hosts.map(host => {
@@ -457,16 +623,14 @@ document.addEventListener('click', async event => {
     return;
   }
   if (button.dataset.jobList) {
-    const filter = button.dataset.jobList;
-    $('machinefilter').value = button.dataset.host;
-    $('search').value = '';
-    select(filter === 'queued' ? 'queue' : 'tasks');
-    $('jobfilter').value = filter;
-    renderJobs();
-    $('machinefilter').focus();
+    workHost = hosts.find(host=>host.id === button.dataset.host);
+    if (workHost) {
+      select('queue');
+      $('work-hosts').querySelector('[aria-selected="true"]').focus();
+    }
   }
 });
-document.addEventListener('click',async e=>{let b=e.target.closest('button');if(!b)return;if(b.dataset.scope==='all'){select('overview');return}if(b.dataset.tab)select(b.dataset.tab);if(b.dataset.action)await jobAction(b);if(b.dataset.push){let h=hosts.find(h=>h.id===b.dataset.host),x=state[h.id].history;if(!x||state[h.id].historyError||operating)return;if(!b.dataset.history&&!await ui.ask(b.textContent+' trên '+h.name+'?'))return;let through=Math.max(0,...(x.history||[]).map(i=>Number(i.history_id)||0));if(!Number.isInteger(through)){await ui.alert('Không xác định được mốc thông báo. Hãy tải lại dữ liệu trước khi thử lại.');return}operating=true;try{safelyApplyHistory(h,await control(h,'push/'+b.dataset.push,b.dataset.history?{history:true,history_id:Number(b.dataset.history)}:{history:true,through_id:through}))}catch(e){if(refused(e))await ui.alert(h.name+' chưa cấp quyền thay đổi thông báo cho Console.');else await ui.alert(e.message)}finally{await pendingNotices.get(h.id);operating=false;await refreshNotices(h,false)}}});for(let id of ['machinefilter','jobfilter','search'])$(id).addEventListener(id==='search'?'input':'change',renderJobs);
+document.addEventListener('click',async e=>{let b=e.target.closest('button');if(!b)return;if(b.dataset.scope==='all'){select('overview');return}if(b.dataset.tab)select(b.dataset.tab);if(b.dataset.action)await jobAction(b);if(b.dataset.push){let h=hosts.find(h=>h.id===b.dataset.host),x=state[h.id].history;if(!x||state[h.id].historyError||operating)return;if(!b.dataset.history&&!await ui.ask(b.textContent+' trên '+h.name+'?'))return;let through=Math.max(0,...(x.history||[]).map(i=>Number(i.history_id)||0));if(!Number.isInteger(through)){await ui.alert('Không xác định được mốc thông báo. Hãy tải lại dữ liệu trước khi thử lại.');return}operating=true;try{safelyApplyHistory(h,await control(h,'push/'+b.dataset.push,b.dataset.history?{history:true,history_id:Number(b.dataset.history)}:{history:true,through_id:through}))}catch(e){if(refused(e))await ui.alert(h.name+' chưa cấp quyền thay đổi thông báo cho Console.');else await ui.alert(e.message)}finally{await pendingNotices.get(h.id);operating=false;await refreshNotices(h,false)}}});for(let id of ['jobfilter','search'])$(id).addEventListener(id==='search'?'input':'change',renderJobs);
 function setArt(off){document.body.classList.toggle('art-off',off);$('art-toggle').textContent=off?'Hiện ảnh máy chủ':'Ẩn ảnh máy chủ';$('art-toggle').setAttribute('aria-label',off?'Hiện ảnh máy chủ':'Ẩn ảnh máy chủ');$('art-toggle').title=off?'Hiện ảnh máy chủ':'Ẩn ảnh máy chủ';$('art-toggle').setAttribute('aria-pressed',String(off));store.set('ui:art-off',off);DFTSync.change('artOff',off)}
 setArt(store.get('ui:art-off')??matchMedia('(max-width:1100px)').matches);$('art-toggle').onclick=()=>setArt(!document.body.classList.contains('art-off'));
 // One navigation state for desktop rail and mobile drawer.
@@ -474,15 +638,15 @@ setArt(store.get('ui:art-off')??matchMedia('(max-width:1100px)').matches);$('art
 // renders, resizes and a return from another app on iPad.
 (() => {
   const track = document.querySelector('.slogan-track'), copy = track.firstElementChild;
-  const button = $('slogan-toggle'), reduced = matchMedia('(prefers-reduced-motion:reduce)');
-  let paused = store.get('ui:slogan-paused') === true, frame = 0, previous = 0, offset = 0, width = 0;
+  const reduced = matchMedia('(prefers-reduced-motion:reduce)');
+  let frame = 0, previous = 0, offset = 0, width = 0;
   function measure() {
     const space = track.parentElement.clientWidth;
     for (const group of track.children) group.style.minWidth = space+'px';
     width = copy.getBoundingClientRect().width;
   }
   function move(time) {
-    if (previous && width) offset = (offset + Math.min(100,time-previous)*(reduced.matches ? .018 : .048)) % width;
+    if (previous && width) offset = (offset + Math.min(100,time-previous)*(reduced.matches ? .0135 : .036)) % width;
     previous = time;
     track.style.transform = 'translate3d('+(-offset)+'px,0,0)';
     frame = requestAnimationFrame(move);
@@ -491,18 +655,18 @@ setArt(store.get('ui:art-off')??matchMedia('(max-width:1100px)').matches);$('art
     cancelAnimationFrame(frame);
     previous=0;
     measure();
-    if (!paused && !document.hidden) frame=requestAnimationFrame(move);
-    button.textContent=paused?'▶':'Ⅱ';
-    button.title=paused?'Chạy chữ':'Tạm dừng chữ chạy';
-    button.setAttribute('aria-label',button.title);
+    if (!document.hidden) frame=requestAnimationFrame(move);
   }
-  button.onclick=()=>{paused=!paused;store.set('ui:slogan-paused',paused);resume();};
   addEventListener('resize',measure);
   addEventListener('pageshow',resume);
   document.addEventListener('visibilitychange',resume);
   document.fonts?.ready.then(measure);
   resume();
 })();
+const shellHeader = document.querySelector('header');
+new ResizeObserver(() => {
+  document.documentElement.style.setProperty('--header-edge',shellHeader.getBoundingClientRect().height+'px');
+}).observe(shellHeader);
 const mobileNav = matchMedia('(max-width:1100px)');
 const chevron = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m14 7-5 5 5 5"/></svg>';
 let menuReturnFocus = null;
@@ -566,6 +730,7 @@ function restoreView() {
     location.replace(host.url + '/');
     return false;
   }
+  workHost = hosts.find(h=>h.id === params.get('host')) || workHost;
   select(params.get('muc') || saved?.tab || 'overview');
   return true;
 }

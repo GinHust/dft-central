@@ -1,4 +1,4 @@
-DFT Console v26.11
+DFT Console v26.12
 
 Chọn tab **PC**, **HP Z840** hoặc tên máy trên thẻ Tổng quan để mở trực tiếp ứng dụng gốc trong cùng cửa sổ. Các lối tắt đã lưu [PC](https://ginhust.github.io/dft-central/?may=pc) và [HP Z840](https://ginhust.github.io/dft-central/?may=truong) cũng chuyển đến ứng dụng tương ứng.
 
@@ -10,7 +10,8 @@ Khi một API quản lý từ chối thiết bị, Console cung cấp liên kế
 
 Trung tâm điều khiển đa máy chủ:
 
-- Thanh điều hướng bên trái thuộc không gian Tổng quan. Các mục tác vụ, hàng đợi, MPI, lịch sử và thông báo tổng hợp dữ liệu từ các máy. Bộ lọc trong bảng giới hạn kết quả theo máy. HP Z840 là tên hiển thị của máy `truong`.
+- Quản lý tác vụ, Hàng đợi TSP, Lịch sử tính toán và Tiến trình MPI có tab riêng cho từng máy. Khi chuyển mục, Console giữ máy đang chọn. Nút **Xóa lịch sử** yêu cầu xác nhận tên máy và số bản ghi đã kết thúc. Tệp kết quả vẫn nằm trên máy. Hộp thư chung tiếp tục tổng hợp thông báo từ các máy.
+- Trên Tổng quan, nhấn vào dòng **Đang chạy** để mở ứng dụng gốc của chính máy đó. Nhấn vào số **Đang chờ** để xem hàng đợi của máy trong Console.
 - Điều khiển tác vụ tái sử dụng `/api/central-control`: dừng/xóa, giữ, tiếp tục, chạy lại, đổi thứ tự và hoán đổi. MPI được đọc từ `/api/central-detail`; nút dừng MPI điều khiển tác vụ DFT tương ứng, không tự thêm API kill PID chưa có trên máy chủ. Hàng đợi gửi kèm thứ tự dự kiến để giữ nguyên cơ chế kiểm tra xung đột của backend.
 - Giao diện riêng của máy dùng địa chỉ HTTPS gốc và chức năng do máy chủ cung cấp. Nút Quay lại của trình duyệt đưa về Console. Console giữ màn hình nhập liệu khi cài bản cập nhật ứng dụng.
 - Một máy mất kết nối không chặn kết quả của máy khác. Trang Tổng quan đánh dấu dữ liệu cũ và chỉ cộng số liệu của máy trực tuyến.

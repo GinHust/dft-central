@@ -1,12 +1,46 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 144" fill="none" stroke-linecap="round" stroke-linejoin="round">
-  <g stroke="#80d6ee" stroke-width="1.5" opacity=".47">
-    <path d="M120 112C94 96 96 58 120 18c24 40 26 78 0 94Z"/>
-    <path d="M120 112C87 112 62 83 55 40c36 11 63 36 65 72Zm0 0c33 0 58-29 65-72-36 11-63 36-65 72Z"/>
-    <path d="M120 113C81 125 48 106 23 70c38-3 76 10 97 43Zm0 0c39 12 72-7 97-43-38-3-76 10-97 43Z"/>
-    <path d="M115 116c-30 15-62 13-88-2 10-6 18-9 29-11m69 13c30 15 62 13 88-2-10-6-18-9-29-11"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 260 166" fill="none" stroke-linecap="round" stroke-linejoin="round">
+  <defs>
+    <linearGradient id="silk" x2=".25" y2="1" gradientUnits="objectBoundingBox">
+      <stop stop-color="#b0eff3" stop-opacity=".22"/><stop offset=".46" stop-color="#68cbdf" stop-opacity=".08"/><stop offset="1" stop-color="#289bbd" stop-opacity=".30"/>
+    </linearGradient>
+    <g id="back">
+      <path d="M130 123C102 108 88 78 87 38c26 16 47 44 47 75" fill="url(#silk)"/>
+      <path d="M89 43c16 24 29 51 38 73m-31-57c3 15 10 29 17 40" class="vein"/>
+    </g>
+    <g id="side">
+      <path d="M132 127C98 133 66 107 53 75c-4-9-5-14-10-22 38 4 76 29 89 74Z" fill="url(#silk)"/>
+      <path d="M47 56c21 15 40 42 77 65M53 62c18 7 34 17 48 32m-36-19c7 16 20 29 35 38" class="vein"/>
+    </g>
+    <g id="fan">
+      <path d="M129 130c-37 9-68-2-91-23-10-9-14-18-28-25 22-2 47-4 72 5 22 8 38 22 47 43Z" fill="url(#silk)"/>
+      <path d="M18 83c35 6 63 33 102 43m-83-40c15 1 31 5 47 13m-42-7c10 12 22 19 36 25" class="vein"/>
+    </g>
+    <g id="low">
+      <path d="M132 131c-21 19-53 19-78 10-12-4-19-9-30-12 19-7 34-16 56-17 23-1 39 6 52 19Z" fill="url(#silk)"/>
+      <path d="M32 129c26 1 47-8 70-5l20 6m-63 7c14 1 26 0 37-4" class="vein"/>
+    </g>
+    <g id="cup">
+      <path d="M130 132c-25-2-47-22-52-48 18 7 35 5 48 20 8 9 10 18 4 28Z" fill="url(#silk)"/>
+      <path d="M82 88c15 11 26 27 43 39m-32-35c14 6 19 14 24 21" class="vein"/>
+    </g>
+    <style>.vein{stroke-width:.75;opacity:.72}</style>
+  </defs>
+  <g stroke="#69c5da" stroke-width="1.45" opacity=".55">
+    <use href="#back"/><use href="#back" transform="translate(260) scale(-1 1)"/>
+    <path d="M130 120c-21-20-27-47-19-74 5-17 14-30 19-39 6 14 18 32 22 50 5 25-4 46-22 63Z" fill="url(#silk)"/>
+    <path class="vein" d="M130 15c-6 29-7 64 0 97m0-92c5 24 11 40 8 62m-14-56c-6 17-9 34-7 48"/>
+    <use href="#side"/><use href="#side" transform="translate(260) scale(-1 1)"/>
+    <use href="#fan"/><use href="#fan" transform="translate(260) scale(-1 1)"/>
+    <use href="#low"/><use href="#low" transform="translate(260) scale(-1 1)"/>
+    <g stroke="#c8ca82" stroke-width="1.1">
+      <path d="M130 124c-6-16-10-26-18-35m17 30c-4-17-5-26-7-33m9 32c4-16 7-25 13-32m-14 32c-2-18 0-31 2-41m2 44c8-12 13-18 20-24"/>
+      <g fill="#d9d898"><circle cx="112" cy="89" r="1.6"/><circle cx="122" cy="86" r="1.6"/><circle cx="144" cy="86" r="1.6"/><circle cx="132" cy="77" r="1.6"/><circle cx="154" cy="97" r="1.6"/></g>
+    </g>
+    <use href="#cup"/><use href="#cup" transform="translate(260) scale(-1 1)"/>
+    <path d="M130 136c-13-3-21-12-23-26 9 3 17-1 23-9 6 8 14 12 23 9-2 14-10 23-23 26Z" fill="url(#silk)"/>
+    <path d="M130 106v24m-17-16c4 6 8 11 13 15m23-15c-4 6-8 11-13 15" class="vein"/>
   </g>
-  <g stroke="#c8f5f4" opacity=".26">
-    <path d="M120 102c-8-26-6-45 0-66m-9 69C93 94 79 77 69 57m60 48c18-11 32-28 42-48M62 136c25-5 42-2 58-1s34 2 58-2"/>
-    <circle cx="120" cy="9" r="2"/>
+  <g stroke="#74c6d7" opacity=".32" stroke-width=".95">
+    <path d="M43 148c19 4 39 4 60 2m6 2c27 2 64 4 96-3m-109 9c19 2 37 2 55 1m40-14c12 0 20-1 28-3"/>
   </g>
 </svg>
