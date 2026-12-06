@@ -1,8 +1,18 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
-  <defs><linearGradient id="surface" x2="1" y2="1" gradientUnits="objectBoundingBox"><stop stop-color="#082d7b"/><stop offset=".6" stop-color="#1358bb"/><stop offset="1" stop-color="#0788bb"/></linearGradient></defs>
-  <rect x="2" y="2" width="124" height="124" rx="28" fill="url(#surface)" stroke="#6adcff" stroke-width="3"/>
-  <g id="atom-mark" transform="translate(64 64)">
-    <g fill="none" stroke="#f5fffa" stroke-width="4.4"><ellipse rx="45" ry="17" transform="rotate(-30)"/><ellipse rx="45" ry="17" transform="rotate(30)"/><ellipse rx="45" ry="17" transform="rotate(90)"/></g>
-    <circle r="8.5" fill="#c8f857"/><circle cx="0" cy="-45" r="5.5" fill="#74f1ff"/><circle cx="39" cy="22.5" r="5.5" fill="#74f1ff"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96">
+  <defs>
+    <linearGradient id="tile" x2=".85" y2="1">
+      <stop stop-color="#1779cb"/><stop offset=".55" stop-color="#1155a6"/><stop offset="1" stop-color="#13386f"/>
+    </linearGradient>
+    <linearGradient id="facet" x2="1" y2="1">
+      <stop stop-color="#a4f2ff"/><stop offset="1" stop-color="#39c6e8"/>
+    </linearGradient>
+  </defs>
+  <rect width="96" height="96" rx="22" fill="url(#tile)"/>
+  <g stroke-linejoin="round" stroke-linecap="round">
+    <path d="M21 33.5 48 18l27 15.5L48 49Z" fill="#f5fdff"/>
+    <path d="M21 37.5 46 52v12L21 49.5Z" fill="url(#facet)"/>
+    <path d="m75 37.5-25 14.4V64l25-14.5Z" fill="#c3ecff"/>
+    <path d="m23 58.5 25 14.4 25-14.4" stroke="#6ee9fa" stroke-width="4.8" fill="none"/>
+    <path d="m40 33.5 8-4.6 8 4.6-8 4.6Z" fill="#1267af"/>
   </g>
 </svg>

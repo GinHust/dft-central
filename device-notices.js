@@ -101,7 +101,7 @@ globalThis.DFTDeviceNotices = (() => {
         const registration = await navigator.serviceWorker.getRegistration(location.href);
         if (!registration?.active) return;
         for (const item of fresh) await registration.showNotification(host.name+' · '+(item.title || 'Tác vụ #'+item.id),{
-          body: String(item.body || item.directory || item.command || ''),lang:'vi',icon:'./icon-192.png',
+          body: String(item.body || item.directory || item.command || ''),lang:'vi',icon:'./icon-192.png?v=26.14',
           tag:'dft-'+host.id+'-'+item.history_id
         });
       }

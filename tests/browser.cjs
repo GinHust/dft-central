@@ -5,14 +5,14 @@ const path = require('node:path');
 const http = require('node:http');
 const root = path.resolve(__dirname, '..');
 const staticFiles = ['index.html','styles.css','hosts.js','browser-access.js','app.js','telemetry.js','device-sync.js','device-notices.js','notify-worker.js','updates.js','sw.js','manifest.webmanifest','icon.svg','lotus.svg','icon-180.png','icon-192.png','icon-512.png','banner.webp','waves.webp','pc.webp','truong.webp'];
-let release = '26.13';
+let release = '26.14';
 const server = http.createServer((req,res) => {
   const file = new URL(req.url,'http://local').pathname.slice(1) || 'index.html';
   if (!staticFiles.includes(file)) {res.writeHead(404);res.end();return;}
   const type = {'.html':'text/html','.css':'text/css','.js':'application/javascript','.svg':'image/svg+xml','.webp':'image/webp','.png':'image/png'};
   res.setHeader('Content-Type', type[path.extname(file)] || 'application/json');
   const contents=fs.readFileSync(path.join(root,file));
-  res.end(['index.html','sw.js'].includes(file)?contents.toString().replaceAll('26.13',release):contents);
+  res.end(['index.html','sw.js'].includes(file)?contents.toString().replaceAll('26.14',release):contents);
 });
 const snapshot = {
   cpu: 72.4, threads: 192, physical_cores: 96, cpu_model: 'AMD EPYC (test fixture)',
@@ -116,7 +116,8 @@ const snapshot = {
       const fresh=await device(false,{...devices['iPad (gen 7)'],serviceWorkers:'block'},undefined,tabletEngine);
       try {
         assert(await fresh.page.locator('#overview').isVisible());
-        assert.equal(await fresh.page.locator('#connection-status').textContent(),'2/2 máy có số liệu');
+        assert.equal(await fresh.page.locator('#connection-status').isVisible(),false);
+        assert.equal(await fresh.page.locator('#totals .stat').count(),3);
         assert.equal(await fresh.page.locator('#machines .metric-reading').count(),8);
         const privateCalls=[], publicWrites=[];
         const cors={'Access-Control-Allow-Origin':base,'Access-Control-Allow-Methods':'GET, POST, OPTIONS','Access-Control-Allow-Headers':'Authorization, Content-Type'};
@@ -296,6 +297,20 @@ const snapshot = {
       await a.page.getByRole('tab',{name:'Toàn hệ thống'}).click();
     }
     await a.page.evaluate(()=>select('tasks'));
+    // Every action for a queue entry must be discoverable with one click on every screen.
+    for (const [width,height] of [[1366,768],[1024,768],[390,844],[320,720]]) {
+      await a.page.setViewportSize({width,height});
+      const row=a.page.locator('tr').filter({has:a.page.locator('[data-host="pc"][data-id="1"][data-action="hold"]')});
+      const actions=row.locator('.row-actions button');
+      assert.deepEqual(await actions.allTextContents(),['Tạm giữ','Lên','Xuống','Hoán đổi','Xóa']);
+      assert.equal(await row.locator('summary,details').count(),0);
+      const fits=await actions.evaluateAll(buttons=>buttons.every(button=>{
+        const r=button.getBoundingClientRect(), cell=button.closest('td').getBoundingClientRect();
+        return r.width>0 && r.height>0 && r.left>=cell.left-1 && r.right<=cell.right+1 && r.right<=innerWidth+1;
+      }));
+      assert(fits,'Action group overflow at '+width);
+    }
+    await a.page.setViewportSize({width:1440,height:900});
     // Exercise failed and unclassified completions as well as held tasks, and require a distinct visual signal for each job state.
     const extraStatuses=[{id:9001,state:'finished',code:7},{id:9002,state:'finished',code:null},{id:9003,state:'hold_review'}];
     dataByHost.pc.jobs.push(...extraStatuses);
@@ -498,6 +513,17 @@ const snapshot = {
     await a.page.screenshot({path:path.join(root,'.preview','instruments-1440.png')});
     await a.page.setViewportSize({width:390,height:844});await a.page.waitForTimeout(300);
     await a.page.screenshot({path:path.join(root,'.preview','instruments-390.png'),fullPage:true});
+    await a.page.evaluate(()=>{
+      const luminance = rgb => {
+        const [r,g,b]=rgb.map(x=>{const c=x/255;return c<=0.04045?c/12.92:((c+.055)/1.055)**2.4;});
+        return .2126*r+.7152*g+.0722*b;
+      };
+      for(const el of document.querySelectorAll('.job-tile :is(.job-label,.time,.job-name,.job-count)')) {
+        const style=getComputedStyle(el), light=el.matches('.job-count') ? style.backgroundColor.match(/[0-9]+/g).map(Number) : [212,239,251];
+        const dark=style.color.match(/[0-9]+/g).map(Number);
+        if ((luminance(light)+.05)/(luminance(dark)+.05)<4.5) throw Error('Low job text contrast: '+el.className);
+      }
+    });
     // Check the three requested Desktop resolutions, each scope and every page.
     for(const [width,height] of [[1366,768],[1920,1080],[2560,1440]]){
       await a.page.setViewportSize({width,height});await a.page.waitForTimeout(300);
@@ -577,7 +603,7 @@ const snapshot = {
     async function action(selector,{prompt}={}){
       const response=a.page.waitForResponse(r=>r.url().endsWith('/api/central-control')&&r.request().postDataJSON()?.action&&r.request().postDataJSON().action!=='push/status');
       const target=a.page.locator(selector).first();
-      if (!await target.isVisible()) await target.locator('xpath=ancestor::details').locator('summary').click();
+      assert(await target.isVisible(),'Job actions must be visible directly');
       await target.click();
       if(prompt){await a.page.locator('#dialog-input').fill(prompt);await a.page.locator('#dialog-confirm').click()}
       await a.page.locator('#action-dialog').waitFor({state:'visible'});await a.page.locator('#dialog-confirm').click();
@@ -588,7 +614,7 @@ const snapshot = {
     await b.page.evaluate(async()=>{select('tasks');chooseWorkHost('');await refresh();});
     assert.equal(await b.page.locator('tr:has([data-host="truong"][data-id="1"]) [data-status="held"]').count(),1);
     assert.equal(await b.page.locator('tr:has([data-host="pc"][data-id="1"]) [data-status="queued"]').count(),1);
-    await b.page.screenshot({path:path.join(root,'.preview','system-tasks-26-13.png')});
+    await b.page.screenshot({path:path.join(root,'.preview','system-tasks-26-14.png')});
     await b.page.evaluate(()=>select('overview'));
 
     await a.page.getByRole('tab',{name:'Toàn hệ thống'}).click();
@@ -655,7 +681,8 @@ const snapshot = {
     offlineHost='truong';await a.page.evaluate(()=>{select('overview');return refresh()});
     assert.match(await a.page.locator('#machines [data-machine="truong"] .pill').innerText(),/Chưa đọc được API/);
     assert.match(await a.page.locator('#machines [data-machine="pc"] .pill').innerText(),/Trực tuyến/);
-    assert.match(await a.page.locator('#connection-status').innerText(),/1\/2/);
+    assert.equal(await a.page.locator('#connection-status').isVisible(),false);
+    assert.doesNotMatch(await a.page.locator('#overview').innerText(),/máy có số liệu/i);
     offlineHost=null;await a.page.evaluate(()=>refresh());
     const controls=requests.filter(r=>r.body?.action&&!r.body.action.startsWith('push/'));
     assert(controls.length>=8);assert(controls.every(r=>new URL(r.url).hostname==='truong.tail9fca90.ts.net'));
@@ -718,16 +745,16 @@ const snapshot = {
     // The installed worker contains one complete release, with no machine APIs.
     const cached=await b.page.evaluate(async()=>{
       await navigator.serviceWorker.ready;
-      const cache=await caches.open('dft-central-v26.13');return (await cache.keys()).map(r=>r.url);
+      const cache=await caches.open('dft-central-v26.14');return (await cache.keys()).map(r=>r.url);
     });
-    assert(cached.some(url=>url.endsWith('telemetry.js?v=26.13')));
+    assert(cached.some(url=>url.endsWith('telemetry.js?v=26.14')));
     assert(!cached.some(url=>url.includes('/api/')));
-    release='26.13.1';
+    release='26.14.1';
     await b.page.evaluate(async()=>{const registration=await navigator.serviceWorker.getRegistration();await registration.update()});
-    await b.page.waitForFunction(()=>document.querySelector('.version')?.textContent.includes('26.13.1'));
+    await b.page.waitForFunction(()=>document.querySelector('.version')?.textContent.includes('26.14.1'));
     await b.context.setOffline(true);await b.page.reload();
     assert.equal(await b.page.locator('.metric-dial').count(),8);
-    assert((await b.page.locator('.version').innerText()).includes('26.13.1'));
+    assert((await b.page.locator('.version').innerText()).includes('26.14.1'));
     await b.context.setOffline(false);
     console.log('PASS: host command routing, MPI, queue controls, notifications, native UI, offline isolation; 1366x768/1920x1080/2560x1440, internal scrolling, Arial/header; real-value gauges, unknown sensors, 6 widths/all tabs, token-free requests, 2-device settings, offline retry, honest auth failure, release auto-update and offline reload.');
   } finally {await browser.close();await new Promise(resolve=>server.close(resolve))}

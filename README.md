@@ -1,4 +1,4 @@
-DFT Console v26.13
+DFT Console v26.14
 
 Chọn tab **PC**, **HP Z840** hoặc tên máy trên thẻ Tổng quan để mở trực tiếp ứng dụng gốc trong cùng cửa sổ. Các lối tắt đã lưu [PC](https://ginhust.github.io/dft-central/?may=pc) và [HP Z840](https://ginhust.github.io/dft-central/?may=truong) cũng chuyển đến ứng dụng tương ứng.
 
@@ -19,7 +19,7 @@ Trung tâm điều khiển đa máy chủ:
 
 Thêm máy chủ:
 
-Thêm một mục trong `hosts.js` với `id` ổn định, `name`, `url` HTTPS gốc và `image` tùy chọn. Các tab, bộ lọc, tổng số máy và vùng quản lý được sinh từ danh sách này. Máy mới cần API central V2 tương thích và cấu hình Origin giống DFT Console. Không đổi ID máy đã có hoặc đưa token vào file công khai. PC vẫn là nơi lưu cài đặt dùng chung kể cả khi đổi thứ tự danh sách.
+Thêm một mục trong `hosts.js` với `id` ổn định, `name`, `url` HTTPS gốc và `image` tùy chọn. Các tab, bộ lọc và vùng quản lý được sinh từ danh sách này. Máy mới cần API central V2 tương thích và cấu hình Origin giống DFT Console. Không đổi ID máy đã có hoặc đưa token vào file công khai. PC vẫn là nơi lưu cài đặt dùng chung kể cả khi đổi thứ tự danh sách.
 
 Trên GitHub Pages, mỗi máy có bốn đồng hồ kim theo thứ tự CPU, RAM, nhiệt CPU và ổ trống. CPU, RAM và ổ trống dùng thang 0–100%. Nhiệt độ dùng thang 0–120 °C. Số trên mặt đồng hồ được làm tròn, kim dùng giá trị gốc. Dung lượng RAM và đĩa nằm ngay dưới mặt đồng hồ tương ứng. Hai hàng Đang chạy và Đang chờ hiển thị số tác vụ, tên đầu danh sách và cho phép xem danh sách lọc theo máy khi có dữ liệu chi tiết. Máy chưa nhận được mẫu chỉ hiện tên và trạng thái. Phần trăm ổ trống được tính từ `available_bytes / total_bytes × 100`. Nếu thiếu số liệu, đồng hồ hiện dấu gạch và bỏ kim. Số liệu lưu trên thiết bị được đánh dấu khi máy mất kết nối.
 

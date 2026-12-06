@@ -29,6 +29,8 @@ Object.assign(paths,{
   online:'M2 9a16 16 0 0 1 20 0 M5 13a11 11 0 0 1 14 0 M8.5 17a6 6 0 0 1 7 0 M12 20h.01',
   mail:'M3 5h18v14H3z M3 6l9 7 9-7',opened:'M3 10l9-7 9 7v11H3z M3 10l9 6 9-6',
   archive:'M3 4h18v5H3z M5 9v12h14V9 M10 13h4',info:'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20 M12 11v6m0-10v.1',
+  up:'M12 20V4m-7 7 7-7 7 7',down:'M12 4v16m-7-7 7 7 7-7',
+  swap:'M3 7h17m-4-4 4 4-4 4M21 17H4m4-4-4 4 4 4',copy:'M8 8h12v13H8zM16 8V3H3v13h5',stop:'M6 6h12v12H6z',
   trash:'M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7'
 });
 const statusIcons = {running:'play',queued:'hourglass',held:'pause',hold_review:'review',success:'check',failed:'failed',
@@ -48,7 +50,17 @@ $('clear-history').insertAdjacentHTML('afterbegin',icon('trash'));
 $('history-menu').querySelector('summary').insertAdjacentHTML('afterbegin',icon('trash'));
 const ui={ask(message,{input=false,info=false,host=null,title='Xác nhận thao tác'}={}){return new Promise(resolve=>{const dialog=$('action-dialog');$('dialog-title').textContent=title;$('dialog-message').textContent=message;$('dialog-native').innerHTML=host?webLink(host,'Mở ứng dụng '+host.name):'';$('dialog-label').hidden=!input;$('dialog-input').value='';$('dialog-cancel').hidden=info;$('dialog-confirm').textContent=info?'Đã hiểu':'Xác nhận';dialog.returnValue='cancel';dialog.addEventListener('close',()=>resolve(dialog.returnValue==='confirm'?(input?$('dialog-input').value.trim():true):false),{once:true});dialog.showModal();(input?$('dialog-input'):info?$('dialog-confirm'):$('dialog-cancel')).focus()})},alert(message){return this.ask(message,{info:true,title:'Thông tin'})}};
 
-function elapsed(x){let z=Number(x);if(x===null||x===undefined||x===''||!Number.isFinite(z))return esc(x||'—');return [Math.floor(z/3600),Math.floor(z%3600/60),Math.floor(z%60)].map(v=>String(v).padStart(2,'0')).join(':')}function stat(l,v,k){return `<div class="stat">${icon(k)}<div>${l}<b>${v}</b></div></div>`}function totals(){let live=hosts.filter(h=>state[h.id].ok).map(h=>state[h.id].data),sum=f=>live.length&&live.every(d=>n(f(d))!==null)?live.reduce((a,d)=>a+f(d),0):null;return stat('Máy có số liệu',live.length+' / '+hosts.length,'server')+stat('Tổng số luồng CPU',fmt(sum(d=>d.threads)),'cpu')+stat('Đang chạy',fmt(sum(d=>d.queue_error?null:d.counts?.running)),'play')+stat('Đang chờ',fmt(sum(d=>d.queue_error?null:d.counts?.queued)),'hourglass')}
+function elapsed(x){let z=Number(x);if(x===null||x===undefined||x===''||!Number.isFinite(z))return esc(x||'—');return [Math.floor(z/3600),Math.floor(z%3600/60),Math.floor(z%60)].map(v=>String(v).padStart(2,'0')).join(':')}
+function stat(label,value,kind) {
+  return `<div class="stat">${icon(kind)}<div><span class="stat-label">${label}</span><b>${value}</b></div></div>`;
+}
+function totals() {
+  const live = hosts.filter(h=>state[h.id].ok).map(h=>state[h.id].data);
+  const sum = read=>live.length && live.every(d=>n(read(d))!==null) ? live.reduce((total,d)=>total+read(d),0) : null;
+  return stat('Tổng số luồng CPU',fmt(sum(d=>d.threads)),'cpu')
+    + stat('Đang chạy',fmt(sum(d=>d.queue_error ? null : d.counts?.running)),'play')
+    + stat('Đang chờ',fmt(sum(d=>d.queue_error ? null : d.counts?.queued)),'hourglass');
+}
 function webLink(host, label = 'Mở ứng dụng gốc') {
   return `<a class="host-link" href="${esc(host.url)}/" aria-label="Mở ứng dụng gốc ${esc(host.name)}" rel="noreferrer">${esc(label)} ${icon('external')}</a>`;
 }
@@ -58,7 +70,6 @@ function setText(node, value) {
 }
 function patchElement(current, next) {
   for (const attr of current.getAttributeNames()) {
-    if (attr === 'open' && current.matches('details[data-job-menu]') && current.dataset.jobMenu === next.dataset.jobMenu) continue;
     if (!next.hasAttribute(attr)) current.removeAttribute(attr);
   }
   for (const attr of next.attributes) {
@@ -348,10 +359,9 @@ function render(changedHost){
  if(tab==='notifications')renderNotices();
  if (directIPad) return;
  if (tab==='overview') {patchMarkup($('totals'),totals());renderMachines(changedHost);}
- const live=hosts.filter(h=>state[h.id].ok),latest=Math.max(0,...hosts.map(h=>state[h.id].receivedAt||0));
- const globalState = !navigator.onLine ? 'offline' : live.length === hosts.length && live.length ? 'online' : live.length ? 'hold_review' : hosts.some(h=>connectionKind(state[h.id])==='loading') ? 'loading' : 'offline';
- patchMarkup($('connection-status'),statusBadge(globalState,!navigator.onLine ? 'Thiết bị mất mạng' : live.length+'/'+hosts.length+' máy có số liệu'));
- $('connection-status').classList.toggle('has-offline',!navigator.onLine||hosts.some(h=>!state[h.id].ok));
+ const latest=Math.max(0,...hosts.map(h=>state[h.id].receivedAt||0));
+ $('connection-status').hidden = navigator.onLine;
+ if (!navigator.onLine) patchMarkup($('connection-status'),statusBadge('offline','Thiết bị mất mạng'));
  setText($('updated'),latest?'Cập nhật '+new Date(latest).toLocaleTimeString('vi-VN'):'Chưa có dữ liệu');$('updated').title=latest?new Date(latest).toLocaleString('vi-VN'):'';
  for (const h of hosts) {
    const dot = document.querySelector('[data-dot="'+h.id+'"]');
@@ -575,14 +585,16 @@ function renderMPI() {
   }).join('');
   patchMarkup($('mpi-table'),'<table><thead><tr><th>Tác vụ</th><th>PID</th><th>MPI ranks</th><th>Lệnh / thư mục</th><th>Thời gian</th><th>Thao tác</th></tr></thead><tbody>'+ (body || '<tr><td colspan="6">Chưa có tiến trình MPI.</td></tr>')+'</tbody></table>');
 }
+const actionIcons = {hold:'pause',resume:'play',rerun:'refresh',copy:'copy',swap:'swap',up:'up',down:'down',cancel:'trash'};
 function jobButton(host, job, action, label) {
   const station = state[host.id], disabled = !station.ok || operating || station.detail?.queue_error;
   const moveLabel = action === 'up' ? 'Di chuyển lên' : action === 'down' ? 'Di chuyển xuống' : '';
   const name = moveLabel ? ` aria-label="${moveLabel} tác vụ #${esc(job.id)}" title="${moveLabel}"` : '';
-  return `<button${name} data-action="${action}" data-host="${esc(host.id)}" data-id="${esc(job.id)}" ${disabled ? 'disabled' : ''}>${label}</button>`;
+  const glyph = action === 'cancel' && job.state === 'running' ? 'stop' : actionIcons[action];
+  return `<button type="button"${name} data-action="${action}" data-host="${esc(host.id)}" data-id="${esc(job.id)}" ${disabled ? 'disabled' : ''}>${icon(glyph)}<span>${label}</span></button>`;
 }
 const jobActions = {
-  running:[['cancel','Dừng']], queued:[['hold','Tạm giữ'],['up','↑'],['down','↓'],['swap','Hoán đổi'],['cancel','Xóa']],
+  running:[['cancel','Dừng']], queued:[['hold','Tạm giữ'],['up','Lên'],['down','Xuống'],['swap','Hoán đổi'],['cancel','Xóa']],
   held:[['resume','Tiếp tục'],['cancel','Xóa']], finished:[['rerun','Chạy lại'],['cancel','Xóa']], hold_review:[['cancel','Xóa bản ghi']]
 };
 function sourceName(host) {
@@ -606,9 +618,7 @@ function renderJobs() {
       ? (resultKind(job.code) === 'success' ? 'Hoàn thành' : 'Lỗi '+job.code) : jobLabels[job.state] || job.state;
     const actions = (jobActions[job.state] || []).map(([action,text])=>jobButton(host,job,action,text));
     if (job.directory) actions.push(jobButton(host,job,'copy','Sao chép đường dẫn'));
-    const primary = actions.shift() || '';
-    const more = actions.length ? `<details class="job-menu" data-job-menu="${esc(host.id+':'+job.id+':'+job.state)}"><summary aria-label="Thêm thao tác với tác vụ #${esc(job.id)}">Thêm</summary><div>${actions.join('')}</div></details>` : '';
-    return `<tr><td>${sourceName(host)}#${esc(job.id)}</td><td>${esc(job.command)}<div class="path">${esc(job.directory)}</div></td><td>${statusBadge(job.state === 'finished' ? resultKind(job.code) : job.state,label)}</td><td>${elapsed(job.elapsed)}</td><td><div class="row-actions">${primary}${more}</div></td></tr>`;
+    return `<tr><td>${sourceName(host)}#${esc(job.id)}</td><td>${esc(job.command)}<div class="path">${esc(job.directory)}</div></td><td>${statusBadge(job.state === 'finished' ? resultKind(job.code) : job.state,label)}</td><td>${elapsed(job.elapsed)}</td><td><div class="row-actions">${actions.join('')}</div></td></tr>`;
   }).join('');
   patchMarkup($('jobtable'),'<table><thead><tr><th>ID</th><th>Tác vụ</th><th>Trạng thái</th><th>Thời gian</th><th>Thao tác</th></tr></thead><tbody>'+(body || '<tr><td colspan="5">Không có tác vụ phù hợp.</td></tr>')+'</tbody></table>');
 }
@@ -881,7 +891,7 @@ function setupIPad() {
   home.setAttribute('aria-label','Máy chủ');
   $('updated').hidden = $('resources').hidden = true;
   patchMarkup($('connection-status'),statusBadge('info','Mở trực tiếp'));
-  $('connection-status').classList.add('direct-status');
+  $('connection-status').hidden = false;
   patchMarkup($('sync-status'),statusBadge('cached','Cài đặt hiển thị được lưu trên iPad này.'));
   $('machine-launch-links').innerHTML = hosts.map(host =>
     `<a class="machine-launch" href="${esc(host.url)}/" rel="noreferrer" aria-label="Mở ứng dụng ${esc(host.name)}">
