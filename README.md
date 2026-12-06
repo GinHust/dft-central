@@ -1,17 +1,17 @@
-DFT Console v26.16
+DFT Console v26.17
 
-Chọn tab **PC**, **HP Z840** hoặc tên máy trên thẻ Tổng quan để mở trực tiếp ứng dụng gốc trong cùng cửa sổ. Các lối tắt đã lưu [PC](https://ginhust.github.io/dft-central/?may=pc) và [HP Z840](https://ginhust.github.io/dft-central/?may=truong) cũng chuyển đến ứng dụng tương ứng.
+Chạm tên **PC** hoặc **HP Z840** trên thẻ Tổng quan để mở trực tiếp ứng dụng gốc trong cùng cửa sổ. Các lối tắt đã lưu [PC](https://ginhust.github.io/dft-central/?may=pc) và [HP Z840](https://ginhust.github.io/dft-central/?may=truong) cũng chuyển đến ứng dụng tương ứng.
 
 Trên iPad, iPhone và desktop, Tổng quan tự đọc CPU, RAM, nhiệt độ, dung lượng ổ đĩa và số tác vụ đang chạy hoặc đang chờ. Khi monitor có API Tổng quan, thiết bị mới và ứng dụng lưu trên Màn hình chính đọc trực tiếp qua HTTPS. Người xem không cần nhập token, mở liên kết xác minh hoặc dùng Tailscale nếu địa chỉ máy đã truy cập được qua Internet. Cập nhật Console giữ nguyên địa chỉ API.
 
 Khi Console hiển thị trên màn hình, mỗi máy có thể nhận một lượt đọc mới mỗi giây. Kết quả hiển thị ngay khi máy trả lời. Một yêu cầu đang chờ sẽ hoàn tất trước khi máy đó được hỏi tiếp. Khi mất liên lạc, Console giữ bản đọc gần nhất, giãn dần thời gian thử lại đến 15 giây và thử ngay khi thiết bị có mạng hoặc khi mở lại ứng dụng. Thông báo và cài đặt cá nhân được đồng bộ độc lập với số đo.
 
-Khi một API quản lý từ chối thiết bị, Console cung cấp liên kết **Mở ứng dụng gốc** của đúng máy. HP Z840 có manifest standalone riêng và chặn iframe. Nếu muốn mở với cửa sổ độc lập, cài DFT Console qua **Cài ứng dụng** và mở từ biểu tượng. Muốn dùng giao diện gốc của HP Z840 theo cách tương tự thì cài từ chính địa chỉ HP Z840 trên thiết bị đó. Quyết định mở liên kết ngoài phạm vi ứng dụng do hệ điều hành và trình duyệt quản lý.
+Khi một API quản lý từ chối thiết bị, tên máy vẫn mở được ứng dụng gốc. HP Z840 có manifest standalone riêng và chặn iframe. Nếu muốn mở với cửa sổ độc lập, cài DFT Console qua **Cài ứng dụng** và mở từ biểu tượng. Muốn dùng giao diện gốc của HP Z840 theo cách tương tự thì cài từ chính địa chỉ HP Z840 trên thiết bị đó. Quyết định mở liên kết ngoài phạm vi ứng dụng do hệ điều hành và trình duyệt quản lý.
 
 Trung tâm điều khiển đa máy chủ:
 
 - Quản lý tác vụ, Hàng đợi TSP, Lịch sử tính toán và Tiến trình MPI cùng với Thông báo và Cài đặt có ba phạm vi: Toàn hệ thống, PC và HP Z840. Ở phạm vi tổng hợp, tên máy xuất hiện cạnh mã tác vụ; mỗi lệnh và mỗi lần xóa lịch sử đều nhắm đến một máy cụ thể. Khi chuyển mục, Console giữ máy đang chọn. Nút **Xóa lịch sử** yêu cầu xác nhận tên máy và số bản ghi đã kết thúc. Tệp kết quả vẫn nằm trên máy. Hộp thư chung tiếp tục nhận tin mọi máy khi đang xem một máy riêng.
-- Trên Tổng quan, nhấn vào dòng **Đang chạy** để mở ứng dụng gốc của chính máy đó. Nhấn vào số **Đang chờ** để xem hàng đợi của máy trong Console.
+- Trên Tổng quan, nhấn tên máy để mở ứng dụng gốc. Tên thư mục đang chạy và thư mục đầu hàng đợi hiển thị bằng Arial nét thường, tự ngắt dòng trên điện thoại. Nhấn vào số **Đang chờ** để xem hàng đợi của máy trong Console.
 - Điều khiển tác vụ tái sử dụng `/api/central-control`: dừng/xóa, giữ, tiếp tục, chạy lại, đổi thứ tự và hoán đổi. MPI được đọc từ `/api/central-detail`; nút dừng MPI điều khiển tác vụ DFT tương ứng, không tự thêm API kill PID chưa có trên máy chủ. Hàng đợi gửi kèm thứ tự dự kiến để giữ nguyên cơ chế kiểm tra xung đột của backend.
 - Giao diện riêng của máy dùng địa chỉ HTTPS gốc và chức năng do máy chủ cung cấp. Nút Quay lại của trình duyệt đưa về Console. Console giữ màn hình nhập liệu khi cài bản cập nhật ứng dụng.
 - Một máy mất kết nối không chặn kết quả của máy khác. Trang Tổng quan đánh dấu dữ liệu cũ và chỉ cộng số liệu của máy trực tuyến.
@@ -37,7 +37,7 @@ Gói này cũng áp dụng Arial cho toàn bộ nội dung web gốc mà monitor
 python3 dft-monitor-update.pyz
 ```
 
-Gói tìm monitor V2 của tài khoản đang chạy và sao lưu trước khi cập nhật. Chạy gói một lần trên mỗi máy phục vụ số liệu. API chỉ đọc `/api/central-overview` công bố số đo và hai số đếm cho người có thể truy cập địa chỉ máy. Các lệnh điều khiển, đường dẫn tính toán, danh sách tác vụ, thông báo và cài đặt cá nhân tiếp tục dùng API riêng. Nếu monitor không tự tải lại mã nguồn, khởi động lại dịch vụ monitor. Nếu có nhiều monitor, dùng `--file /đường/dẫn/monitor.py` để chọn. Danh sách tài khoản quản lý hiện có được giữ nguyên. Với bản cài mới có thể thêm `--user` để bật danh tính Tailscale cho quản lý. Những lần cập nhật giao diện sau đó không yêu cầu chạy lại gói này.
+Gói tìm monitor V2 của tài khoản đang chạy và sao lưu trước khi cập nhật. Chạy gói một lần trên mỗi máy phục vụ số liệu. API chỉ đọc `/api/central-overview` công bố số đo, hai số đếm và tên thư mục đầu tiên đang chạy hoặc đang chờ cho người có thể truy cập địa chỉ máy. Tên dưới thư mục cá nhân hiển thị theo đường dẫn tương đối. Với thư mục tuyệt đối ở nơi khác, monitor gửi tên cuối. Các lệnh điều khiển, đường dẫn tuyệt đối, danh sách tác vụ, thông báo và cài đặt cá nhân tiếp tục dùng API riêng. Nếu monitor không tự tải lại mã nguồn, khởi động lại dịch vụ monitor. Nếu có nhiều monitor, dùng `--file /đường/dẫn/monitor.py` để chọn. Danh sách tài khoản quản lý hiện có được giữ nguyên. Với bản cài mới có thể thêm `--user` để bật danh tính Tailscale cho quản lý. Những lần cập nhật giao diện sau đó không yêu cầu chạy lại gói này.
 
 Mở **Thông báo → Bật thông báo trên thiết bị** trong DFT Console. Trên iPad hoặc iPhone từ phiên bản 16.4, thêm chính DFT Console vào Màn hình chính rồi mở biểu tượng đó để cấp quyền thông báo của hệ điều hành. Hộp thư hợp nhất vẫn dùng được trong tab trình duyệt khi các nguồn cho phép đọc. PC và HP Z840 giữ khóa gửi Web Push riêng. Mỗi máy gửi sự kiện tới đăng ký của nó thuộc cùng Console. Chạm thông báo sẽ mở hộp thư của máy gửi trong Console. Trạng thái **Đã bật gửi nền** chỉ xuất hiện sau khi monitor đã lưu đăng ký. [WebKit](https://webkit.org/blog/13878/web-push-for-web-apps-on-ios-and-ipados/)
 

@@ -5,14 +5,14 @@ const path = require('node:path');
 const http = require('node:http');
 const root = path.resolve(__dirname, '..');
 const staticFiles = ['index.html','styles.css','hosts.js','browser-access.js','app.js','telemetry.js','device-sync.js','device-notices.js','notify-worker.js','updates.js','sw.js','manifest.webmanifest','icon.svg','lotus.svg','icon-180.png','icon-192.png','icon-512.png','banner.webp','waves.webp','pc.webp','truong.webp'];
-let release = '26.16';
+let release = '26.17';
 const server = http.createServer((req,res) => {
   const file = new URL(req.url,'http://local').pathname.slice(1) || 'index.html';
   if (!staticFiles.includes(file)) {res.writeHead(404);res.end();return;}
   const type = {'.html':'text/html','.css':'text/css','.js':'application/javascript','.svg':'image/svg+xml','.webp':'image/webp','.png':'image/png'};
   res.setHeader('Content-Type', type[path.extname(file)] || 'application/json');
   const contents=fs.readFileSync(path.join(root,file));
-  res.end(['index.html','sw.js'].includes(file)?contents.toString().replaceAll('26.16',release):contents);
+  res.end(['index.html','sw.js'].includes(file)?contents.toString().replaceAll('26.17',release):contents);
 });
 const snapshot = {
   cpu: 72.4, threads: 192, physical_cores: 96, cpu_model: 'AMD EPYC (test fixture)',
@@ -84,7 +84,7 @@ const snapshot = {
       const head=document.querySelector('header').getBoundingClientRect(), rail=document.querySelector('#sidebar').getBoundingClientRect(), main=document.querySelector('main').getBoundingClientRect();
       if (Math.abs(rail.top-head.bottom)>1 || Math.abs(rail.right-main.left)>1) issues.push('Gap between navigation and header or content');
       if (document.documentElement.scrollHeight > innerHeight || document.documentElement.scrollWidth > innerWidth) issues.push('Page overflow');
-      for (const el of document.querySelectorAll('#scope-tabs a,#totals .stat,#machines .hardware,#machines .job-tile,#machines .metric-detail,#machines .metric-dial')) {
+      for (const el of document.querySelectorAll('#machines .host-title,#totals .stat,#machines .hardware,#machines .job-tile,#machines .metric-detail,#machines .metric-dial')) {
         if (!visible(el)) issues.push('Outside viewport: '+el.className);
       }
       for (const card of cards) {
@@ -148,7 +148,7 @@ const snapshot = {
         assert(privateCalls.every(r=>!r.auth));
         assert.equal(privateCalls.filter(r=>r.action==='push/clear').length,1);
         assert.equal(publicWrites.length,0,'Replayed a failed write via Funnel');
-        assert.equal(await fresh.page.locator('#scope-tabs [data-scope="truong"]').getAttribute('href'),'https://truong.tail9fca90.ts.net/');
+        assert.equal(await fresh.page.locator('[data-machine="truong"] .host-title').getAttribute('href'),'https://truong.tail9fca90.ts.net/');
       } finally {await fresh.context.close();}
       const paired=await device(false,{...devices['iPad (gen 7)'],serviceWorkers:'block'},undefined,tabletEngine);
       try {
@@ -226,7 +226,8 @@ const snapshot = {
             // A launcher installed before this release must also start live.
             localStorage.setItem('ui:ipad-live','false');
           },desktopUA);
-          let hpOnline=true, running=3;
+          let hpOnline=true, running=3, sendFolders=true;
+          const project='test/InSeCl (copy)/PBE/0.0 percent';
           const headers={'Access-Control-Allow-Origin':base,'Access-Control-Allow-Methods':'GET,POST,OPTIONS','Access-Control-Allow-Headers':'Authorization,Content-Type'};
           const reads=[];
           await context.route('https://*.tail9fca90.ts.net*/**',route=>{
@@ -239,7 +240,8 @@ const snapshot = {
             if(hp && !hpOnline) return route.abort();
             return route.fulfill({headers,json:{schema:'dft-overview-v1',cpu:hp?87:21,threads:hp?72:16,
               ram:{used:7.8,total:62.8},disk:{available_bytes:36,total_bytes:914},cpu_temperature:{celsius:89},
-              counts:{running:hp?running:1,queued:0},queue_error:false}});
+              counts:{running:hp?running:1,queued:hp?1:0},queue_error:false,
+              ...(sendFolders?{folders:{running:hp?project:'PC/project',queued:hp?'test/InSeCl (copy)/PBE':null}}:{})}});
           });
           const page=await context.newPage();
           await page.goto(base);
@@ -247,6 +249,17 @@ const snapshot = {
           await page.waitForFunction(()=>state.pc.publicView && state.truong.publicView && !busy);
           assert.equal(await hp.locator('[data-metric="cpu"] .metric-reading').innerText(),'87%');
           assert.equal(await hp.locator('.job-count').first().innerText(),'3');
+          assert.equal(await hp.locator('.running .job-name').textContent(),project);
+          assert.equal(await hp.locator('.queued .job-name').textContent(),'test/InSeCl (copy)/PBE');
+          assert.equal(await hp.locator('.last-job').count(),0);
+          assert.equal(await hp.locator('.running .job-name').evaluate(e=>getComputedStyle(e).fontWeight),'400');
+          assert((await hp.locator('.running .job-name').evaluate(e=>getComputedStyle(e).fontFamily)).startsWith('Arial'));
+          assert.equal(await hp.locator('a').count(),1);
+          assert.equal(await page.locator('#scope-tabs').count(),0);
+          sendFolders=false;
+          await page.waitForFunction(()=>document.querySelector('[data-machine=truong] .running .missing-folder'));
+          sendFolders=true;
+          await page.waitForFunction(()=>!document.querySelector('[data-machine=truong] .running .missing-folder'));
           assert.equal(await page.locator('[data-metric]').count(),8);
           assert(await page.locator('#overview').isVisible());
           assert.equal(await page.locator('#ipad-live,#ipad-launcher,[data-pair-host]').count(),0);
@@ -257,10 +270,10 @@ const snapshot = {
           running=4;
           await page.waitForFunction(()=>state.truong.data.counts.running===4);
           assert.equal(reads.filter(r=>r.path==='/api/central-detail').length,protectedReads);
-          assert.equal(await hp.locator('.job-row.running').getAttribute('href'),'https://truong.tail9fca90.ts.net/');
+          assert.equal(await hp.locator('.host-title').getAttribute('href'),'https://truong.tail9fca90.ts.net/');
           hpOnline=false;
           await page.waitForFunction(()=>!state.truong.ok && state.pc.ok);
-          assert(await hp.getByRole('link',{name:'Mở ứng dụng gốc HP Z840'}).isVisible());
+          assert(await hp.getByRole('link',{name:'Mở ứng dụng HP Z840'}).isVisible());
           assert.match(await hp.innerText(),/Số liệu đã lưu/);
           hpOnline=true;
           await page.evaluate(()=>dispatchEvent(new Event('online')));
@@ -268,8 +281,8 @@ const snapshot = {
           await page.reload();
           await page.waitForFunction(()=>state.pc.ok && state.truong.ok);
           assert(!reads.some(r=>r.auth || r.path==='/api/central-browser'));
-          assert.equal(await page.locator('#scope-tabs [data-scope="truong"]').getAttribute('href'),'https://truong.tail9fca90.ts.net/');
-          await page.locator('#scope-tabs [data-scope="truong"]').click();
+          assert.equal(await page.locator('[data-machine="truong"] .host-title').getAttribute('href'),'https://truong.tail9fca90.ts.net/');
+          await page.locator('[data-machine="truong"] .host-title').click();
           await page.waitForURL('https://truong.tail9fca90.ts.net/');
           await page.goto(base+'/?may=pc',{waitUntil:'commit'});
           await page.waitForURL('https://pc.tail9fca90.ts.net/');
@@ -322,6 +335,7 @@ const snapshot = {
     const extraStatuses=[{id:9001,state:'finished',code:7},{id:9002,state:'finished',code:null},{id:9003,state:'hold_review'}];
     dataByHost.pc.jobs.push(...extraStatuses);
     await a.page.evaluate(()=>refresh());
+    await a.page.waitForFunction(()=>state.pc.detail?.jobs.some(job=>job.id===9003));
     const signals=await a.page.locator('#jobtable [data-status]').evaluateAll(nodes=>Object.fromEntries(nodes.map(el=>[el.dataset.status,[getComputedStyle(el).color,el.querySelector('path')?.getAttribute('d')]])));
     const types=['running','queued','held','hold_review','success','failed','finished'];
     assert(types.every(type=>signals[type]?.[1]));
@@ -481,16 +495,11 @@ const snapshot = {
     assert.equal(await a.page.locator('#jobtable [data-host="pc"]').count(),0);
     await a.page.evaluate(()=>select('overview'));
     for(const [id,name] of [['pc','PC'],['truong','HP Z840']]){
-      await a.page.locator('[data-machine="'+id+'"] a.running .job-name').click();
-      assert.equal(a.page.url(),'https://'+id+'.tail9fca90.ts.net/');
-      await a.page.goBack();await a.page.locator('#overview:visible').waitFor();
-      await a.page.locator('[data-scope="'+id+'"]').click();
-      assert.equal(a.page.url(),'https://'+id+'.tail9fca90.ts.net/');
-      await a.page.locator('#native-test').click();
-      await a.page.goBack();await a.page.locator('#overview:visible').waitFor();
+      assert.equal(await a.page.locator('[data-machine="'+id+'"] a').count(),1);
       await a.page.locator('#machines').getByRole('link',{name:'Mở ứng dụng '+name}).click();
       assert.equal(a.page.url(),'https://'+id+'.tail9fca90.ts.net/');
       assert.equal(await a.page.locator('#sidebar').count(),0);
+      await a.page.locator('#native-test').click();
       await a.page.goBack();await a.page.locator('#overview:visible').waitFor();
     }
     await a.page.evaluate(async()=>{clearInterval(timer);await refresh();await refresh()});
@@ -709,12 +718,12 @@ const snapshot = {
     assert.equal(await a.page.evaluate(()=>Object.keys(store.get('ui:shared-preferences').pending).length),0);
     dataByHost.hpc=structuredClone(snapshot);notices.hpc={count:0,history:[]};
     const future=await device(true);
-    assert.equal(await future.page.locator('[data-scope]').count(),4);
+    assert.equal(await future.page.locator('[data-work-host]').count(),4);
     await future.page.locator('#next-machines').click();
     assert.equal(await future.page.locator('#machines').getByRole('link',{name:'Mở ứng dụng HPC mới'}).count(),1);
     await future.page.locator('#prev-machines').click();
     assert.equal(await future.page.locator('#machines .machine').count(),2);
-    await future.page.locator('[data-scope="hpc"]').click();assert.equal(future.page.url(),'https://hpc.tail9fca90.ts.net/');await future.context.close();
+    await future.page.locator('#next-machines').click();await future.page.locator('[data-machine="hpc"] .host-title').click();assert.equal(future.page.url(),'https://hpc.tail9fca90.ts.net/');await future.context.close();
     unauthorized=true;
     await a.page.evaluate(()=>{select('settings');return refresh()});
     await a.page.evaluate(()=>select('tasks'));
@@ -752,18 +761,18 @@ const snapshot = {
     // The installed worker contains one complete release, with no machine APIs.
     const cached=await b.page.evaluate(async()=>{
       await navigator.serviceWorker.ready;
-      const cache=await caches.open('dft-central-v26.16');return (await cache.keys()).map(r=>r.url);
+      const cache=await caches.open('dft-central-v26.17');return (await cache.keys()).map(r=>r.url);
     });
-    assert(cached.some(url=>url.endsWith('telemetry.js?v=26.16')));
+    assert(cached.some(url=>url.endsWith('telemetry.js?v=26.17')));
     assert(!cached.some(url=>url.includes('/api/')));
     await b.page.evaluate(()=>store.set('browser-session:'+hosts[1].url,{approved:true,credential:'dftb1.'+'Q'.repeat(43)}));
-    release='26.16.1';
+    release='26.17.1';
     await b.page.evaluate(async()=>{const registration=await navigator.serviceWorker.getRegistration();await registration.update()});
-    await b.page.waitForFunction(()=>document.querySelector('.version')?.textContent.includes('26.16.1'));
+    await b.page.waitForFunction(()=>document.querySelector('.version')?.textContent.includes('26.17.1'));
     assert.equal(await b.page.evaluate(()=>DFTBrowser.credential(hosts[1])),'dftb1.'+'Q'.repeat(43));
     await b.context.setOffline(true);await b.page.reload();
     assert.equal(await b.page.locator('.metric-dial').count(),8);
-    assert((await b.page.locator('.version').innerText()).includes('26.16.1'));
+    assert((await b.page.locator('.version').innerText()).includes('26.17.1'));
     await b.context.setOffline(false);
     console.log('PASS: host command routing, MPI, queue controls, notifications, native UI, offline isolation; 1366x768/1920x1080/2560x1440, internal scrolling, Arial/header; real-value gauges, unknown sensors, 6 widths/all tabs, token-free requests, 2-device settings, offline retry, honest auth failure, release auto-update and offline reload.');
   } finally {await browser.close();await new Promise(resolve=>server.close(resolve))}

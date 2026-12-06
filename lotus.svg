@@ -1,46 +1,59 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 260 166" fill="none" stroke-linecap="round" stroke-linejoin="round">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 184" fill="none" aria-hidden="true">
   <defs>
-    <linearGradient id="silk" x2=".25" y2="1" gradientUnits="objectBoundingBox">
-      <stop stop-color="#b0eff3" stop-opacity=".22"/><stop offset=".46" stop-color="#68cbdf" stop-opacity=".08"/><stop offset="1" stop-color="#289bbd" stop-opacity=".30"/>
+    <linearGradient id="rear" x2="0" y2="1">
+      <stop stop-color="#f1fcff"/><stop offset=".55" stop-color="#c8eaf4"/><stop offset="1" stop-color="#87c8db"/>
     </linearGradient>
-    <g id="back">
-      <path d="M130 123C102 108 88 78 87 38c26 16 47 44 47 75" fill="url(#silk)"/>
-      <path d="M89 43c16 24 29 51 38 73m-31-57c3 15 10 29 17 40" class="vein"/>
+    <linearGradient id="petal" x2="0" y2="1">
+      <stop stop-color="#f8fdff"/><stop offset=".48" stop-color="#daeff8"/><stop offset="1" stop-color="#9cd6e5"/>
+    </linearGradient>
+    <linearGradient id="lip" x2="0" y2="1">
+      <stop stop-color="#f8fdff"/><stop offset=".55" stop-color="#e4f5f9"/><stop offset="1" stop-color="#b0e0e9"/>
+    </linearGradient>
+    <linearGradient id="calyx" x2="0" y2="1">
+      <stop stop-color="#d7f3f3"/><stop offset="1" stop-color="#82c3ce"/>
+    </linearGradient>
+    <g id="spire">
+      <path fill="url(#rear)" d="M160 149C129 131 99 91 95 37C126 53 151 78 160 113Z"/>
+      <path class="vein" d="M99 45C108 76 125 105 146 125M107 53C124 68 137 85 146 107"/>
     </g>
-    <g id="side">
-      <path d="M132 127C98 133 66 107 53 75c-4-9-5-14-10-22 38 4 76 29 89 74Z" fill="url(#silk)"/>
-      <path d="M47 56c21 15 40 42 77 65M53 62c18 7 34 17 48 32m-36-19c7 16 20 29 35 38" class="vein"/>
+    <g id="wing">
+      <path fill="url(#petal)" d="M157 151C121 152 83 128 58 93C48 79 43 65 36 56C68 59 97 71 120 89C141 106 153 128 157 151Z"/>
+      <path class="vein" d="M43 62C67 78 86 100 112 120C126 131 139 140 150 145M55 66C75 71 92 80 105 92"/>
     </g>
-    <g id="fan">
-      <path d="M129 130c-37 9-68-2-91-23-10-9-14-18-28-25 22-2 47-4 72 5 22 8 38 22 47 43Z" fill="url(#silk)"/>
-      <path d="M18 83c35 6 63 33 102 43m-83-40c15 1 31 5 47 13m-42-7c10 12 22 19 36 25" class="vein"/>
+    <g id="blade">
+      <path fill="url(#petal)" d="M156 152C118 164 79 150 44 128C30 119 20 111 10 106C39 103 65 94 93 99C120 103 146 122 156 152Z"/>
+      <path class="vein" d="M19 107C62 108 82 127 117 139C128 143 138 146 147 148M42 106C59 104 77 106 92 112"/>
     </g>
-    <g id="low">
-      <path d="M132 131c-21 19-53 19-78 10-12-4-19-9-30-12 19-7 34-16 56-17 23-1 39 6 52 19Z" fill="url(#silk)"/>
-      <path d="M32 129c26 1 47-8 70-5l20 6m-63 7c14 1 26 0 37-4" class="vein"/>
+    <g id="bowl">
+      <path fill="url(#lip)" d="M158 151C141 151 119 141 104 124C92 110 83 88 83 66C101 79 119 79 136 98C150 113 157 130 158 151Z"/>
+      <path class="vein" d="M88 75C96 98 110 119 132 135M97 82C109 90 121 98 129 110"/>
     </g>
-    <g id="cup">
-      <path d="M130 132c-25-2-47-22-52-48 18 7 35 5 48 20 8 9 10 18 4 28Z" fill="url(#silk)"/>
-      <path d="M82 88c15 11 26 27 43 39m-32-35c14 6 19 14 24 21" class="vein"/>
+    <g id="skirt">
+      <path fill="url(#lip)" d="M160 153C140 165 109 169 82 162C63 157 50 149 33 147C54 140 70 128 93 127C119 125 143 136 160 153Z"/>
+      <path class="vein" d="M44 147C71 144 91 138 113 143C127 145 138 150 147 153"/>
     </g>
-    <style>.vein{stroke-width:.75;opacity:.72}</style>
+    <g id="heart">
+      <path fill="url(#petal)" d="M159 143C145 138 130 123 126 106C122 92 126 77 122 65C138 75 151 86 158 103C162 115 162 131 159 143Z"/>
+      <path class="vein" d="M128 74C135 91 138 109 151 129"/>
+    </g>
+    <g id="pollen" stroke="#b18d52" stroke-width="1.25">
+      <path d="M158 139Q150 119 140 112M157 137Q153 116 149 106M159 134Q157 116 156 103"/>
+      <g fill="#dcb777"><ellipse cx="139.8" cy="111" rx="1.6" ry="2.4" transform="rotate(-36 139.8 111)"/><ellipse cx="148.7" cy="105" rx="1.5" ry="2.3"/><ellipse cx="156" cy="102" rx="1.4" ry="2.1"/></g>
+    </g>
+    <style>.vein{fill:none;stroke:#689fb2;stroke-width:1.05}</style>
   </defs>
-  <g stroke="#69c5da" stroke-width="1.45" opacity=".55">
-    <use href="#back"/><use href="#back" transform="translate(260) scale(-1 1)"/>
-    <path d="M130 120c-21-20-27-47-19-74 5-17 14-30 19-39 6 14 18 32 22 50 5 25-4 46-22 63Z" fill="url(#silk)"/>
-    <path class="vein" d="M130 15c-6 29-7 64 0 97m0-92c5 24 11 40 8 62m-14-56c-6 17-9 34-7 48"/>
-    <use href="#side"/><use href="#side" transform="translate(260) scale(-1 1)"/>
-    <use href="#fan"/><use href="#fan" transform="translate(260) scale(-1 1)"/>
-    <use href="#low"/><use href="#low" transform="translate(260) scale(-1 1)"/>
-    <g stroke="#c8ca82" stroke-width="1.1">
-      <path d="M130 124c-6-16-10-26-18-35m17 30c-4-17-5-26-7-33m9 32c4-16 7-25 13-32m-14 32c-2-18 0-31 2-41m2 44c8-12 13-18 20-24"/>
-      <g fill="#d9d898"><circle cx="112" cy="89" r="1.6"/><circle cx="122" cy="86" r="1.6"/><circle cx="144" cy="86" r="1.6"/><circle cx="132" cy="77" r="1.6"/><circle cx="154" cy="97" r="1.6"/></g>
-    </g>
-    <use href="#cup"/><use href="#cup" transform="translate(260) scale(-1 1)"/>
-    <path d="M130 136c-13-3-21-12-23-26 9 3 17-1 23-9 6 8 14 12 23 9-2 14-10 23-23 26Z" fill="url(#silk)"/>
-    <path d="M130 106v24m-17-16c4 6 8 11 13 15m23-15c-4 6-8 11-13 15" class="vein"/>
-  </g>
-  <g stroke="#74c6d7" opacity=".32" stroke-width=".95">
-    <path d="M43 148c19 4 39 4 60 2m6 2c27 2 64 4 96-3m-109 9c19 2 37 2 55 1m40-14c12 0 20-1 28-3"/>
+  <g opacity=".55" stroke="#4f91aa" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+    <use href="#spire"/><use href="#spire" transform="translate(320) scale(-1 1)"/>
+    <path fill="url(#rear)" d="M160 9C157 19 140 36 137 59C133 87 145 112 160 127C175 112 187 87 183 59C180 36 163 19 160 9Z"/>
+    <path class="vein" d="M160 22V110M155 37Q145 64 152 86M165 37Q175 64 168 86"/>
+    <use href="#wing"/><use href="#wing" transform="translate(320) scale(-1 1)"/>
+    <use href="#blade"/><use href="#blade" transform="translate(320) scale(-1 1)"/>
+    <use href="#bowl"/><use href="#bowl" transform="translate(320) scale(-1 1)"/>
+    <use href="#skirt"/><use href="#skirt" transform="translate(320) scale(-1 1)"/>
+    <use href="#heart"/><use href="#heart" transform="translate(320) scale(-1 1)"/>
+    <use href="#pollen"/><use href="#pollen" transform="translate(320) scale(-1 1)"/>
+    <path fill="url(#calyx)" d="M118 151C133 154 149 152 160 149C171 152 187 154 202 151C191 161 175 170 160 171C145 170 129 161 118 151Z"/>
+    <path fill="url(#lip)" d="M160 113C151 124 140 126 121 126C127 147 142 160 160 165C178 160 193 147 199 126C180 126 169 124 160 113Z"/>
+    <path class="vein" d="M160 121V158M124 131C132 142 143 151 153 156M196 131C188 142 177 151 167 156"/>
   </g>
 </svg>

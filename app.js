@@ -10,7 +10,6 @@ if (isIPad || /iPhone|iPod/.test(navigator.userAgent)) {
   for (const type of ['gesturestart','gesturechange']) document.addEventListener(type,stopZoom,{passive:false});
   document.addEventListener('touchmove',event=>{if(event.touches.length>1)stopZoom(event)},{passive:false});
 }
-$('scope-tabs').innerHTML='<button data-scope="all" class="scope-tab active">'+icon('grid')+'<span>Tổng quan</span></button>'+hosts.map(h=>'<a class="scope-tab" data-scope="'+h.id+'" href="'+esc(h.url)+'/" aria-label="Mở ứng dụng '+esc(h.name)+'" rel="noreferrer"><span class="host-dot" data-dot="'+h.id+'"></span><span>'+esc(h.name)+'</span>'+icon('external')+'</a>').join('');
 const workViews = ['tasks','queue','history','mpi'];
 let workHost = null; // A null scope shows all monitors. Actions always name a specific host.
 const visibleHosts = () => workHost ? [workHost] : hosts;
@@ -46,7 +45,7 @@ function connectionKind(station) {
 }
 $('clear-history').insertAdjacentHTML('afterbegin',icon('trash'));
 $('history-menu').querySelector('summary').insertAdjacentHTML('afterbegin',icon('trash'));
-const ui={ask(message,{input=false,info=false,host=null,title='Xác nhận thao tác'}={}){return new Promise(resolve=>{const dialog=$('action-dialog');$('dialog-title').textContent=title;$('dialog-message').textContent=message;$('dialog-native').innerHTML=host?webLink(host,'Mở ứng dụng '+host.name):'';$('dialog-label').hidden=!input;$('dialog-input').value='';$('dialog-cancel').hidden=info;$('dialog-confirm').textContent=info?'Đã hiểu':'Xác nhận';dialog.returnValue='cancel';dialog.addEventListener('close',()=>resolve(dialog.returnValue==='confirm'?(input?$('dialog-input').value.trim():true):false),{once:true});dialog.showModal();(input?$('dialog-input'):info?$('dialog-confirm'):$('dialog-cancel')).focus()})},alert(message){return this.ask(message,{info:true,title:'Thông tin'})}};
+const ui={ask(message,{input=false,info=false,host=null,title='Xác nhận thao tác'}={}){return new Promise(resolve=>{const dialog=$('action-dialog');$('dialog-title').textContent=title;$('dialog-message').textContent=message;$('dialog-native').innerHTML=host?hostNameLink(host):'';$('dialog-label').hidden=!input;$('dialog-input').value='';$('dialog-cancel').hidden=info;$('dialog-confirm').textContent=info?'Đã hiểu':'Xác nhận';dialog.returnValue='cancel';dialog.addEventListener('close',()=>resolve(dialog.returnValue==='confirm'?(input?$('dialog-input').value.trim():true):false),{once:true});dialog.showModal();(input?$('dialog-input'):info?$('dialog-confirm'):$('dialog-cancel')).focus()})},alert(message){return this.ask(message,{info:true,title:'Thông tin'})}};
 
 function elapsed(x){let z=Number(x);if(x===null||x===undefined||x===''||!Number.isFinite(z))return esc(x||'—');return [Math.floor(z/3600),Math.floor(z%3600/60),Math.floor(z%60)].map(v=>String(v).padStart(2,'0')).join(':')}
 function stat(label,value,kind) {
@@ -59,8 +58,8 @@ function totals() {
     + stat('Đang chạy',fmt(sum(d=>d.queue_error ? null : d.counts?.running)),'play')
     + stat('Đang chờ',fmt(sum(d=>d.queue_error ? null : d.counts?.queued)),'hourglass');
 }
-function webLink(host, label = 'Mở ứng dụng gốc') {
-  return `<a class="host-link" href="${esc(host.url)}/" aria-label="Mở ứng dụng gốc ${esc(host.name)}" rel="noreferrer">${esc(label)} ${icon('external')}</a>`;
+function hostNameLink(host) {
+  return `<a class="host-title" href="${esc(host.url)}/" aria-label="Mở ứng dụng ${esc(host.name)}" rel="noreferrer">${esc(host.name)} ${icon('external')}</a>`;
 }
 const previousMarkup = new WeakMap();
 function setText(node, value) {
@@ -106,26 +105,35 @@ function patchMarkup(node, markup) {
   patchChildren(node,template.content);
   previousMarkup.set(node,markup);
 }
+function folderLabel(directory) {
+  if (typeof directory !== 'string') return '';
+  const path = directory.trim().replaceAll('\\','/').replace(/\/+$/,'')
+    .replace(/^(?:(?:[A-Za-z]:)?\/(?:home|Users)\/[^/]+|\/root|~)(?:\/|$)/,'');
+  const parts = path.split('/');
+  const label = /^(?:\/|[A-Za-z]:)/.test(path) || parts.includes('..') ? parts.at(-1) : parts.filter(p=>p && p!=='.').join('/');
+  return label === '..' || label === '.' ? '' : label.replace(/[\x00-\x1f\x7f]/g,' ');
+}
 function jobRow(host, stateKey, job, count) {
   const snapshot = state[host.id];
   const running = stateKey === 'running';
   const label = running ? 'Đang chạy' : 'Đang chờ';
-  const fresh = snapshot.ok && snapshot.detail && !snapshot.detail.queue_error;
-  const canOpen = fresh && count > 0;
-  const title = job && (job.directory?.replace(/^\/home\/[^/]+\//,'') || job.command || 'Tác vụ #' + job.id);
+  const folder = count > 0 ? snapshot.data?.folders?.[stateKey] : null;
+  const reported = typeof folder === 'string' && !!folder;
+  const fresh = snapshot.ok && !snapshot.data?.queue_error && (snapshot.detail || reported);
+  const canOpen = !running && snapshot.ok && snapshot.detail && !snapshot.detail.queue_error && count > 0;
+  const title = reported ? folder : job && (folderLabel(job.directory) || job.command || 'Tác vụ #' + job.id);
   const badge = `<span class="job-icon">${icon(running ? 'play' : 'hourglass')}</span>`;
   const heading = `<span class="job-label">${label}</span><b class="job-count">${fmt(count)}</b>`;
-  const head = running
-    ? `<span class="job-heading">${heading}<span class="job-arrow" aria-hidden="true">›</span></span>`
-    : canOpen
-      ? `<button type="button" class="job-heading" data-job-list="queued" data-host="${esc(host.id)}" aria-label="Xem hàng đợi của ${esc(host.name)}">${heading}<span class="job-arrow" aria-hidden="true">›</span></button>`
-      : `<span class="job-heading">${heading}</span>`;
+  const head = canOpen
+    ? `<button type="button" class="job-heading" data-job-list="queued" data-host="${esc(host.id)}" aria-label="Xem hàng đợi của ${esc(host.name)}">${heading}<span class="job-arrow" aria-hidden="true">›</span></button>`
+    : `<span class="job-heading">${heading}</span>`;
   const time = running && job?.elapsed != null && job.elapsed !== ''
     ? `<span class="time">${icon('clock')}${elapsed(job.elapsed)}</span>` : '';
-  const row = running ? `a href="${esc(host.url)}/" rel="noreferrer" aria-label="Mở tác vụ đang chạy trên ${esc(host.name)}"` : 'div';
-  return `<${row} class="job-row ${stateKey}">${badge}<div class="job-body"><div class="job-top">${head}${time}</div>
-    ${title ? `<div class="job-name" title="${esc(title)}">${esc(title)}</div>` : ''}
-    ${title && !fresh ? '<span class="last-job">Ghi nhận gần nhất</span>' : ''}</div></${running ? 'a' : 'div'}>`;
+  const folderLine = title
+    ? `<div class="job-name" title="${esc(title)}"${title.length > 80 ? ' tabindex="0"' : ''}>${esc(title).replaceAll('/','/<wbr>')}</div>`
+    : count > 0 ? '<div class="job-name missing-folder">Máy chưa gửi tên thư mục</div>' : '';
+  return `<div class="job-row ${stateKey}">${badge}<div class="job-body"><div class="job-top">${head}${time}</div>
+    ${folderLine}${title && !fresh ? '<span class="last-job">Ghi nhận gần nhất</span>' : ''}</div></div>`;
 }
 function machine(host) {
   const snapshot = state[host.id];
@@ -136,10 +144,9 @@ function machine(host) {
   const cached = data && (!snapshot.ok || snapshot.partialReadings);
   const signal = statusBadge(connectionKind(snapshot),status,'pill');
   const note = cached ? 'Số liệu đã lưu' : '';
-  const openMachine = !snapshot.ok && snapshot.reason !== 'Chưa kết nối' ? webLink(host,'Mở '+host.name) : '';
   const portrait = `<span class="host-symbol">${icon('server')}${host.image ? `<img class="tower" src="${esc(host.image)}" alt="">` : ''}</span>`;
-  const header = `<div class="hardware">${portrait}<h3><a class="host-title" href="${esc(host.url)}/" rel="noreferrer" aria-label="Mở ứng dụng ${esc(host.name)}">${esc(host.name)} ${icon('external')}</a></h3>
-    ${signal}<span class="sample-note"${note ? '' : ' hidden'}>${esc(note)}</span>${openMachine}</div>`;
+  const header = `<div class="hardware">${portrait}<h3>${hostNameLink(host)}</h3>
+    ${signal}<span class="sample-note"${note ? '' : ' hidden'}>${esc(note)}</span></div>`;
   return `<article class="machine${data ? '' : ' no-sample'}" data-machine="${host.id}" aria-label="${esc(host.name)}">${header}
     ${data ? `<div class="job-tile">${jobRow(host,'running',snapshot.activity,counts.running)}${jobRow(host,'queued',snapshot.nextQueued,counts.queued)}</div>
     ${DFTTelemetry.render(data,cached)}` : ''}</article>`;
@@ -324,6 +331,7 @@ async function poll(host) {
     if (!detail.queue_error) {
       station.activity = jobs.find(job=>job.state==='running') || null;
       station.nextQueued = jobs.find(job=>job.state==='queued') || null;
+      summary.folders = {running:folderLabel(station.activity?.directory),queued:folderLabel(station.nextQueued?.directory)};
     }
     rememberReadings(station,{...summary,counts,mpi_ranks:mpi.reduce((sum,item) => sum+(Number(item.ranks)||0),0)},true);
     station.accessStatus = null;
@@ -338,6 +346,7 @@ async function poll(host) {
     try {
       const summary = await request(host,'/api/central-summary');
       rememberReadings(station,summary,!refused(error));
+      if (summary.folders) station.activity = station.nextQueued = null;
       if (!summary.queue_error && summary.counts?.running === 0) {
         station.activity = null;
 
@@ -425,15 +434,6 @@ function render(changedHost){
  $('connection-status').hidden = navigator.onLine;
  if (!navigator.onLine) patchMarkup($('connection-status'),statusBadge('offline','Thiết bị mất mạng'));
  setText($('updated'),latest?'Cập nhật '+new Date(latest).toLocaleTimeString('vi-VN'):'Chưa có dữ liệu');$('updated').title=latest?new Date(latest).toLocaleString('vi-VN'):'';
- for (const h of hosts) {
-   const dot = document.querySelector('[data-dot="'+h.id+'"]');
-   if (!dot) continue;
-   const kind = connectionKind(state[h.id]);
-   dot.dataset.kind = kind;
-   dot.title = state[h.id].ok ? 'Trực tuyến' : state[h.id].reason;
-   patchMarkup(dot,icon(statusIcons[kind]));
- }
-
  if(['tasks','queue','history'].includes(tab))renderJobs();if(tab==='settings')renderResources();if(tab==='mpi')renderMPI();
 }
 const pendingPolls = new Map();
@@ -501,7 +501,6 @@ function select(section, keepFilter = false) {
   const work = workViews.includes(tab);
   const scoped = work || tab === 'notifications' || tab === 'settings';
   $('work-hosts').hidden = !scoped;
-  $('scope-tabs').hidden = scoped;
   $('history-menu').open = false;
   for (const id of ['overview','work','notifications','settings']) {
     $(id).hidden = id !== (work ? 'work' : tab);
@@ -592,7 +591,7 @@ function updateWorkBar() {
   $('workhint').hidden = !issues.length;
   patchMarkup($('workhint'),issues.map(host=>{
     const s = state[host.id], kind = s.ok ? 'hold_review' : connectionKind(s);
-    return '<div>'+statusBadge(kind,kind === 'denied' ? 'Chưa có quyền đọc' : 'Chưa đủ dữ liệu')+' '+webLink(host,'Mở '+host.name)+'</div>';
+    return '<div>'+statusBadge(kind,kind === 'denied' ? 'Chưa có quyền đọc' : 'Chưa đủ dữ liệu')+' '+hostNameLink(host)+'</div>';
   }).join(''));
 }
 function jobIdentity(job) {
@@ -797,7 +796,7 @@ document.addEventListener('click', async event => {
     }
   }
 });
-document.addEventListener('click',async e=>{let b=e.target.closest('button');if(!b)return;if(b.dataset.scope==='all'){select('overview');return}if(b.dataset.tab)select(b.dataset.tab);if(b.dataset.action)await jobAction(b);if(b.dataset.push){let h=hosts.find(h=>h.id===b.dataset.host),x=h && state[h.id].history;if(tab!=='notifications'||!includesHost(h)||!x||state[h.id].historyError||operating)return;if(!b.dataset.history&&!await ui.ask(b.textContent+' trên '+h.name+'?'))return;if(tab!=='notifications'||!includesHost(h)||operating)return;let through=Math.max(0,...(x.history||[]).map(i=>Number(i.history_id)||0));if(!Number.isInteger(through)){await ui.alert('Không xác định được mốc thông báo. Hãy tải lại dữ liệu trước khi thử lại.');return}operating=true;try{safelyApplyHistory(h,await control(h,'push/'+b.dataset.push,b.dataset.history?{history:true,history_id:Number(b.dataset.history)}:{history:true,through_id:through}))}catch(e){if(refused(e))await ui.alert(h.name+' chưa cấp quyền thay đổi thông báo cho Console.');else await ui.alert(e.message)}finally{await pendingNotices.get(h.id);operating=false;await refreshNotices(h,false)}}});for(let id of ['jobfilter','search'])$(id).addEventListener(id==='search'?'input':'change',renderJobs);
+document.addEventListener('click',async e=>{let b=e.target.closest('button');if(!b)return;if(b.dataset.tab)select(b.dataset.tab);if(b.dataset.action)await jobAction(b);if(b.dataset.push){let h=hosts.find(h=>h.id===b.dataset.host),x=h && state[h.id].history;if(tab!=='notifications'||!includesHost(h)||!x||state[h.id].historyError||operating)return;if(!b.dataset.history&&!await ui.ask(b.textContent+' trên '+h.name+'?'))return;if(tab!=='notifications'||!includesHost(h)||operating)return;let through=Math.max(0,...(x.history||[]).map(i=>Number(i.history_id)||0));if(!Number.isInteger(through)){await ui.alert('Không xác định được mốc thông báo. Hãy tải lại dữ liệu trước khi thử lại.');return}operating=true;try{safelyApplyHistory(h,await control(h,'push/'+b.dataset.push,b.dataset.history?{history:true,history_id:Number(b.dataset.history)}:{history:true,through_id:through}))}catch(e){if(refused(e))await ui.alert(h.name+' chưa cấp quyền thay đổi thông báo cho Console.');else await ui.alert(e.message)}finally{await pendingNotices.get(h.id);operating=false;await refreshNotices(h,false)}}});for(let id of ['jobfilter','search'])$(id).addEventListener(id==='search'?'input':'change',renderJobs);
 function setArt(off){document.body.classList.toggle('art-off',off);$('art-toggle').textContent=off?'Hiện ảnh máy chủ':'Ẩn ảnh máy chủ';$('art-toggle').setAttribute('aria-label',off?'Hiện ảnh máy chủ':'Ẩn ảnh máy chủ');$('art-toggle').title=off?'Hiện ảnh máy chủ':'Ẩn ảnh máy chủ';$('art-toggle').setAttribute('aria-pressed',String(off));store.set('ui:art-off',off);DFTSync.change('artOff',off)}
 setArt(store.get('ui:art-off')??matchMedia('(max-width:1100px)').matches);$('art-toggle').onclick=()=>setArt(!document.body.classList.contains('art-off'));
 // One navigation state for desktop rail and mobile drawer.

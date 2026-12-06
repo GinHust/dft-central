@@ -116,8 +116,33 @@ class BrowserAccess:
             return db.execute('DELETE FROM devices WHERE code=?',(code,)).rowcount == 1
 
 
+def folder_label(directory):
+    """Show the project path below home, or just the folder for other absolute paths."""
+    if not isinstance(directory, str):
+        return None
+    path = directory.strip().replace('\\', '/').rstrip('/')
+    relative = re.sub(r'^(?:(?:[A-Za-z]:)?/(?:home|Users)/[^/]+|/root|~)(?:/|$)', '', path)
+    if relative.startswith('/') or re.match(r'^[A-Za-z]:', relative) or '..' in relative.split('/'):
+        relative = relative.rsplit('/', 1)[-1]
+    relative = '/'.join(part for part in relative.split('/') if part not in ('', '.', '..'))
+    return re.sub(r'[\x00-\x1f\x7f]', ' ', relative) or None
+
+
+def overview_folders(jobs):
+    folders = {}
+    for job in jobs:
+        if not isinstance(job, dict):
+            continue
+        state = job.get('state')
+        if state in ('running', 'queued') and state not in folders:
+            folders[state] = folder_label(job.get('directory'))
+            if len(folders) == 2:
+                break
+    return folders
+
+
 def public_overview(sample):
-    """Only measured numbers and anonymous queue totals may leave this endpoint."""
+    """Publish measured values, queue totals and the first folder label in each active state."""
     def number(value):
         return value if type(value) in (int, float) and math.isfinite(value) else None
 
@@ -137,6 +162,7 @@ def public_overview(sample):
         'cpu_temperature': readings('cpu_temperature', ('celsius',)),
         'disk': readings('disk', ('available_bytes', 'total_bytes')),
         'queue_error': not available,
+        'folders': overview_folders(jobs) if available else {},
         'counts': {state: sum(isinstance(job, dict) and job.get('state') == state for job in jobs)
                    for state in ('running', 'queued')} if available else {}
     }
@@ -392,6 +418,7 @@ def install(handler, source_file, origin, snapshot, ui_version):
                 'disk', 'slots', 'updated', 'queue_error')}
             result['counts'] = {key: sum(job.get('state') == key for job in jobs) for key in (
                 'running', 'queued', 'held', 'hold_review', 'finished')}
+            result['folders'] = overview_folders(jobs) if not data.get('queue_error') else {}
             result['ui_version'] = ui_version
             return reply(self, 200, result)
         except Exception:

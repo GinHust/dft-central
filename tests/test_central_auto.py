@@ -138,6 +138,22 @@ class AutoConnectionTests(unittest.TestCase):
         self.assertEqual(sample['counts'], {})
         self.assertTrue(public_overview({})['queue_error'])
 
+    def test_live_folder_labels_match_head_jobs_and_exclude_private_fields(self):
+        jobs = [
+            {'state':'finished','directory':'/private/finished'},
+            {'state':'running','directory':'/home/private/test/InSeCl (copy)/PBE/0.0 percent','command':'private'},
+            {'state':'running','directory':'/private/other'},
+            {'state':'queued','directory':r'C:\Users\private\mẫu mới\PBE'}
+        ]
+        sample = public_overview({'jobs':jobs})
+        self.assertEqual(sample['folders'],{'running':'test/InSeCl (copy)/PBE/0.0 percent','queued':'mẫu mới/PBE'})
+        self.assertEqual(sample['counts'],{'running':2,'queued':1})
+        self.assertNotIn('private',json.dumps(sample))
+        jobs[1]['directory'] = None
+        jobs[3]['directory'] = '/shared/private/batch'
+        self.assertEqual(public_overview({'jobs':jobs})['folders'],{'running':None,'queued':'batch'})
+        self.assertEqual(public_overview({'jobs':jobs,'queue_error':'private'})['folders'],{})
+
     def test_user_origin_and_listener_are_required(self):
         self.assertEqual(self.request(user='mallory@example.com')[0], 401)
         self.assertEqual(self.request(user='')[0], 401)
