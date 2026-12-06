@@ -6,7 +6,7 @@
   --cyan: #57d9f5;
   --shell:radial-gradient(ellipse at 2% 100%,#a6dff5,transparent 57%),linear-gradient(110deg,#e4f6ff,#f6fcff 42%,#bfe9fa 78%,#a9e8f3);
   --canvas:var(--lotus) right 12px bottom 6px / clamp(210px,23vw,415px) auto no-repeat,radial-gradient(ellipse at 99% 0%,#d2f4fd,transparent 55%),linear-gradient(142deg,#f3fbff,#fafdff 54%,#e9f7ff);
-  --lotus:url('./lotus.svg?v=26.18');
+  --lotus:url('./lotus.svg?v=26.19');
   --ink:#102947;
   --secondary:#304d68;
   --muted:#405c74;
@@ -465,3 +465,12 @@ dialog::backdrop { background: #0a264e70; }
 .notice-source { font-weight:700; color:#164e85; }
 .notice-controls { display:flex; flex-wrap:wrap; gap:5px; margin-left:auto; }
 .notice-state { font-size:15px; color:var(--secondary); margin-top:6px; }
+
+.notice-card .notice-line { display:flex; align-items:center; flex-wrap:wrap; gap:.4rem .65rem; }
+.notice-details { display:grid; grid-template-columns:max-content minmax(0,1fr); gap:.35rem .85rem; margin:.65rem 0; }
+.notice-details dt { color:#405b71; }
+.notice-details dd { margin:0; overflow-wrap:anywhere; }
+.notice-details time { font-variant-numeric:tabular-nums; }
+.notice-card details { margin:.4rem 0; }
+.notice-card summary { cursor:pointer; }
+@media (max-width:420px) { .notice-details {grid-template-columns:1fr; gap:.15rem;} .notice-details dd+dt {margin-top:.35rem;} }

@@ -39,6 +39,42 @@ def find_running_monitor(proc=pathlib.Path('/proc')):
     return found
 
 
+def capture_completion(source):
+    """Reuse the existing TSP detail lookup before the monitor takes its push lock."""
+    replacements = [
+        ("and j['id'] not in known and not j['directory']:", "and j['id'] not in known:"),
+        ("folder=info_field(job_info(j),'DFT_CWD_V1')",
+         "from central_auto import completion_stamp\n"
+         "                        info=job_info(j)\n"
+         "                        j['finished_at']=completion_stamp(info)\n"
+         "                        folder=info_field(info,'DFT_CWD_V1')"),
+        ("if os.path.isabs(folder): j['directory']=folder",
+         "if not j.get('directory') and os.path.isabs(folder): j['directory']=folder"),
+    ]
+    records = [
+        ("'code':j['code'],'time':now}", "'code':j['code'],'time':now,'finished_at':j.get('finished_at')}"),
+        ("**push_event(j,d['serial'],now),'history_id':hid}", "**push_event(j,d['serial'],now),'history_id':hid,'finished_at':j.get('finished_at')}"),
+    ]
+    lines = source.splitlines(keepends=True)
+    changes = []
+    functions = {node.name:node for node in ast.parse(source).body if isinstance(node, ast.FunctionDef)}
+    for name, pairs in [('push_scan_loop', replacements), ('push_scan', records)]:
+        node = functions.get(name)
+        if not node:
+            return source
+        body = ''.join(lines[node.lineno - 1:node.end_lineno])
+        for old, new in pairs:
+            if body.count(old) != 1:
+                return source
+            body = body.replace(old, new)
+        changes.append((node.lineno - 1, node.end_lineno, body))
+    for start, stop, body in sorted(changes, reverse=True):
+        lines[start:stop] = [body]
+    result = ''.join(lines)
+    ast.parse(result)
+    return result
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     location = parser.add_mutually_exclusive_group()
@@ -54,7 +90,8 @@ def main():
         print('Monitor:', path)
     else:
         path = pathlib.Path(args.file).expanduser().resolve()
-    source = path.read_text(encoding='utf-8')
+    original = path.read_text(encoding='utf-8')
+    source = capture_completion(original)
     extension = pathlib.Path(__file__).with_name('central_auto.py').resolve()
     extension_source = extension.read_text(encoding='utf-8')
     ast.parse(extension_source)
@@ -64,7 +101,7 @@ def main():
             destination = path.with_name('central_auto.py')
             if not destination.is_file():
                 parser.error('Thiếu central_auto.py cạnh monitor đang chạy.')
-            if destination.read_bytes() == extension.read_bytes() and revision in source:
+            if destination.read_bytes() == extension.read_bytes() and revision in source and source == original:
                 print('Monitor đã được cập nhật.')
                 return
             backup_module = destination.with_name('central_auto.py.pre-push')
@@ -73,7 +110,7 @@ def main():
             temp_module = destination.with_name('central_auto.py.push-tmp')
             shutil.copy2(extension, temp_module)
             os.replace(temp_module, destination)
-            if revision not in source:
+            if revision not in source or source != original:
                 temp = path.with_name(path.name + '.push-tmp')
                 source = re.sub(r'^# DFT_CONSOLE_EXTENSION [0-9a-f]+\n', '', source, flags=re.M)
                 temp.write_text(source + '\n' + revision + '\n', encoding='utf-8')

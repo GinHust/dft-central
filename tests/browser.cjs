@@ -4,15 +4,15 @@ const fs = require('node:fs');
 const path = require('node:path');
 const http = require('node:http');
 const root = path.resolve(__dirname, '..');
-const staticFiles = ['index.html','styles.css','hosts.js','browser-access.js','app.js','telemetry.js','device-sync.js','device-notices.js','notify-worker.js','updates.js','sw.js','manifest.webmanifest','icon.svg','lotus.svg','icon-180.png','icon-192.png','icon-512.png','banner.webp','waves.webp','pc.webp','truong.webp'];
-let release = '26.18';
+const staticFiles = ['index.html','styles.css','hosts.js','browser-access.js','app.js','telemetry.js','device-sync.js','device-notices.js','notice-data.js','notify-worker.js','updates.js','sw.js','manifest.webmanifest','icon.svg','lotus.svg','icon-180.png','icon-192.png','icon-512.png','banner.webp','waves.webp','pc.webp','truong.webp'];
+let release = '26.19';
 const server = http.createServer((req,res) => {
   const file = new URL(req.url,'http://local').pathname.slice(1) || 'index.html';
   if (!staticFiles.includes(file)) {res.writeHead(404);res.end();return;}
   const type = {'.html':'text/html','.css':'text/css','.js':'application/javascript','.svg':'image/svg+xml','.webp':'image/webp','.png':'image/png'};
   res.setHeader('Content-Type', type[path.extname(file)] || 'application/json');
   const contents=fs.readFileSync(path.join(root,file));
-  res.end(['index.html','sw.js'].includes(file)?contents.toString().replaceAll('26.18',release):contents);
+  res.end(['index.html','sw.js'].includes(file)?contents.toString().replaceAll('26.19',release):contents);
 });
 const snapshot = {
   cpu: 72.4, threads: 192, physical_cores: 96, cpu_model: 'AMD EPYC (test fixture)',
@@ -457,9 +457,14 @@ const snapshot = {
       const scopes=await page.evaluate(async()=>(await navigator.serviceWorker.getRegistrations()).map(r=>new URL(r.scope).pathname).sort());
       assert(scopes.includes('/notify/pc/') && scopes.includes('/notify/truong/'));
       notices.pc.history[0].time='2026-01-01T12:00:00Z';
-      notices.truong.history[0].time='2026-01-02T12:00:00Z';
+      Object.assign(notices.truong.history[0],{id:0,title:'Tác vụ kết thúc',directory:'/home/group/Vật liệu/PBE/<strain>',finished_at:'2026-01-02T12:00:00Z',time:'2026-01-02T12:00:04Z'});
       await page.evaluate(()=>refresh());
       assert.deepEqual(await page.locator('.notice-card .notice-source').allTextContents(),['HP Z840','PC']);
+      const card=page.locator('.notice-card').first();
+      assert.match(await card.innerText(),/Tác vụ #0/);
+      assert.match(await card.innerText(),/Vật liệu\/PBE\/<strain>/);
+      assert.equal(await card.locator('time').getAttribute('datetime'),'2026-01-02T12:00:00.000Z');
+      assert.match(await page.locator('.notice-card').nth(1).innerText(),/Ghi nhận kết thúc/);
       const worker=context.serviceWorkers().find(w=>w.url().includes('host=truong'));
       await page.close();
       const delivery=await worker.evaluate(async()=>{
@@ -485,6 +490,35 @@ const snapshot = {
         return new URL(target).search;
       });
       assert.equal(opened,'');
+      const guest=await worker.evaluate(async()=>{
+        let shown,pending,target;
+        self.registration.showNotification=async(title,options)=>{shown={title,...options};};
+        const payload={job_id:'0',history_id:47,overview:true,directory:'Dự án/Si/PBE',code:2,
+          finished_at:'2026-01-02T12:00:00Z',time:'2026-01-02T12:01:00Z'};
+        for(let attempt=0;attempt<2;attempt++){
+          const e=new Event('push');e.data={json:()=>payload};e.waitUntil=p=>{pending=p};
+          self.dispatchEvent(e);await pending;
+        }
+        self.clients.openWindow=async url=>{target=url};
+        const e=new Event('notificationclick');
+        e.notification={data:shown.data,close(){}};e.waitUntil=p=>{pending=p};
+        self.dispatchEvent(e);await pending;
+        return {shown,target};
+      });
+      assert.match(guest.shown.title,/HP Z840 · Tác vụ #0 · Gặp lỗi \(mã 2\)/);
+      assert.match(guest.shown.body,/Thư mục: Dự án\/Si\/PBE\nHoàn tất:/);
+      assert.equal(new URL(guest.target).search,'?muc=notifications&host=truong');
+      await context.route('**/api/central-control',route=>route.fulfill({status:401,headers:{'Access-Control-Allow-Origin':base}}));
+      const inboxPage=await context.newPage();await inboxPage.goto(guest.target);
+      const guestCard=inboxPage.locator('.notice-card');
+      await guestCard.waitFor();
+      assert.equal(await guestCard.count(),1);
+      assert.match(await guestCard.innerText(),/Dự án\/Si\/PBE/);
+      assert.equal(await guestCard.locator('time').getAttribute('datetime'),'2026-01-02T12:00:00.000Z');
+      await guestCard.getByRole('button',{name:'Đánh dấu đã đọc'}).click();
+      await inboxPage.reload();await inboxPage.locator('.notice-card .notice-source').waitFor();
+      assert.match(await guestCard.innerText(),/Đã đọc/);
+
 
     } finally {await pushDevice.context.close();}
     await a.page.evaluate(()=>{clearInterval(timer);return refresh()});
@@ -834,18 +868,18 @@ const snapshot = {
     // The installed worker contains one complete release, with no machine APIs.
     const cached=await b.page.evaluate(async()=>{
       await navigator.serviceWorker.ready;
-      const cache=await caches.open('dft-central-v26.18');return (await cache.keys()).map(r=>r.url);
+      const cache=await caches.open('dft-central-v26.19');return (await cache.keys()).map(r=>r.url);
     });
-    assert(cached.some(url=>url.endsWith('telemetry.js?v=26.18')));
+    assert(cached.some(url=>url.endsWith('telemetry.js?v=26.19')));
     assert(!cached.some(url=>url.includes('/api/')));
     await b.page.evaluate(()=>store.set('browser-session:'+hosts[1].url,{approved:true,credential:'dftb1.'+'Q'.repeat(43)}));
-    release='26.18.1';
+    release='26.19.1';
     await b.page.evaluate(async()=>{const registration=await navigator.serviceWorker.getRegistration();await registration.update()});
-    await b.page.waitForFunction(()=>document.querySelector('.version')?.textContent.includes('26.18.1'));
+    await b.page.waitForFunction(()=>document.querySelector('.version')?.textContent.includes('26.19.1'));
     assert.equal(await b.page.evaluate(()=>DFTBrowser.credential(hosts[1])),'dftb1.'+'Q'.repeat(43));
     await b.context.setOffline(true);await b.page.reload();
     assert.equal(await b.page.locator('.metric-dial').count(),8);
-    assert((await b.page.locator('.version').innerText()).includes('26.18.1'));
+    assert((await b.page.locator('.version').innerText()).includes('26.19.1'));
     await b.context.setOffline(false);
     console.log('PASS: host command routing, MPI, queue controls, notifications, native UI, offline isolation; 1366x768/1920x1080/2560x1440, internal scrolling, Arial/header; real-value gauges, unknown sensors, 6 widths/all tabs, token-free requests, 2-device settings, offline retry, honest auth failure, release auto-update and offline reload.');
   } finally {await browser.close();await new Promise(resolve=>server.close(resolve))}

@@ -242,9 +242,13 @@ class AutoConnectionTests(unittest.TestCase):
         path, body = self.subscriptions[0]
         self.assertEqual(path, '/api/push/subscribe')
         native = sys.modules[__name__].delivery_payload
-        event = {'serial': 9, 'history_id': 11}
-        self.assertEqual(native(event,1,'fixture-reference',body['subscription']),
-                         {'serial':9,'history_id':11,'title':'DFT','body':'done'})
+        event = {'job_id':0,'code':1,'directory':'/home/fixture/DFT/strain','serial':9,'history_id':11}
+        notice = native(event,1,'fixture-reference',body['subscription'])
+        self.assertEqual(notice['directory'],event['directory'])
+        self.assertIn('#0',notice['title'])
+        self.assertIn('mã 1',notice['title'])
+        self.assertEqual(notice['history_id'],11)
+        self.assertNotIn('fixture-reference',str(notice))
         self.assertEqual(native(event,1,'fixture-reference',subscription)['web_push'],8030)
         self.assertEqual(self.request(route,body={})[0],400)
 
@@ -263,10 +267,19 @@ class AutoConnectionTests(unittest.TestCase):
         self.assertEqual(len(self.devices),1)
         device = next(iter(self.devices.values()))['subscription']
         self.assertNotIn('_dft_browser',device)
-        payload = sys.modules[__name__].delivery_payload({'directory':'private','history_id':43},3,'private',device)
-        self.assertEqual(set(payload),{'overview','title','body'})
+        event = {'directory':'/home/private/Vật liệu/PBE','job_id':'42','code':0,'history_id':43,
+                 'command':'private-command','finished_at':'2026-03-01T18:01:02+07:00','time':'2026-03-01T18:01:04+07:00'}
+        deliver = sys.modules[__name__].delivery_payload
+        payload = deliver(event,3,'private-token',device)
         self.assertTrue(payload['overview'])
+        self.assertEqual(payload['directory'],'Vật liệu/PBE')
+        self.assertEqual(payload['finished_at'],event['finished_at'])
+        self.assertEqual(payload['job_id'],'42')
         self.assertNotIn('private', str(payload))
+        large = deliver({**event,'directory':'/home/private/'+'"'*1800},3,'private-token',device)
+        self.assertLess(len(json.dumps(large,ensure_ascii=False).encode()),3800)
+        long_path = 'DFT/' + 'Đ'*680
+        self.assertEqual(deliver({**event,'directory':long_path},3,'token',device)['directory'],long_path)
         self.assertEqual(self.request(route,origin='https://another.example',user='',body={'subscription':sub})[0],401)
         for bad in [{**sub,'endpoint':'https://example.invalid/fixture'},
                     {**sub,'endpoint':'https://web.push.apple.com:81/fixture'},
@@ -278,6 +291,15 @@ class AutoConnectionTests(unittest.TestCase):
             self.assertEqual(register({**sub,'endpoint':'https://web.push.apple.com/fixture-'+str(i)})[0],200)
         self.assertEqual(register({**sub,'endpoint':'https://web.push.apple.com/extra'})[0],409)
         self.assertEqual(self.request('/api/central-control',user='')[0],401)
+
+    def test_tsp_completion_time(self):
+        from central_auto import completion_stamp
+        from datetime import datetime
+        exact = '2026-03-01T18:01:02+07:00'
+        self.assertEqual(datetime.fromisoformat(completion_stamp('End time: ' + exact)),datetime.fromisoformat(exact))
+        self.assertEqual(datetime.fromisoformat(completion_stamp('Start time: other\nEnd time: Sun Mar  1 18:01:02 2026')).hour,18)
+        self.assertIsNone(completion_stamp('End time: invalid'))
+        self.assertIsNone(completion_stamp('Start time: Sun Mar  1 18:01:02 2026'))
 
     def test_preflight_and_legacy_auth(self):
         status, headers, _ = self.request(method='OPTIONS', user='')

@@ -18,6 +18,8 @@ import tempfile
 import threading
 import time
 from contextlib import contextmanager
+from datetime import datetime
+from email.utils import parsedate_to_datetime
 from urllib.parse import urlsplit
 
 
@@ -130,6 +132,56 @@ def folder_label(directory):
     return re.sub(r'[\x00-\x1f\x7f]', ' ', relative) or None
 
 
+def completion_stamp(info):
+    match = re.search(r'^[ \t]*End time:[ \t]*([^\r\n]+)', info, re.M | re.I)
+    if not match:
+        return None
+    value = match[1].strip()
+    try:
+        try:
+            stamp = datetime.fromisoformat(value)
+        except ValueError:
+            stamp = parsedate_to_datetime(value)
+        return stamp.astimezone().isoformat(timespec='seconds')
+    except (ValueError, TypeError, OverflowError, OSError):
+        return None
+
+
+def console_notice(event, guest):
+    # An overview subscriber gets the same project label exposed during execution.
+    # Absolute paths belong to the authenticated inbox. Never include a command.
+    job = event.get('job_id', event.get('id'))
+    code = event.get('code')
+    path = event.get('directory')
+    path = folder_label(path) if guest else path
+    path = re.sub(r'[\x00-\x1f\x7f]', ' ', str(path or ''))
+    result = 'kết thúc' if code is None else 'hoàn thành' if str(code) == '0' else 'gặp lỗi (mã ' + str(code) + ')'
+    title = ('Tác vụ #' + str(job) if job is not None else 'Tác vụ') + ' ' + result
+    finished = event.get('finished_at')
+    observed = event.get('time')
+    body = [path] if path else []
+    stamp = finished or observed
+    if stamp:
+        body.append(('Hoàn tất: ' if finished else 'Ghi nhận kết thúc: ') + str(stamp))
+    message = {'title':title, 'body':'\n'.join(body), 'overview':guest,
+            'history_id':event.get('history_id'), 'serial':event.get('serial'),
+            'job_id':job, 'code':code, 'directory':path, 'finished_at':finished, 'time':observed}
+    def size():
+        return len(json.dumps(message, ensure_ascii=False, separators=(',', ':')).encode('utf-8'))
+    if size() > 3700:
+        # Older workers read body; newer ones build it from the structured fields.
+        short_path = '…/' + path[-72:] if len(path) > 76 else path
+        message['body'] = '\\n'.join(filter(None, [short_path, body[-1] if stamp else '']))
+    if size() > 3700:
+        # Preserve the calculation folder at the end of unusually long paths.
+        message['directory'] = ''
+        budget = max(0, 3700 - size() - 8)
+        # Quotes and backslashes can double the serialized size.
+        tail = path.encode('utf-8')[-(budget // 2):] if budget >= 2 else b''
+        message['directory'] = '…/' + tail.decode('utf-8', 'ignore')
+    return message
+
+
 def overview_folders(jobs):
     folders = {}
     for job in jobs:
@@ -221,17 +273,9 @@ def install(handler, source_file, origin, snapshot, ui_version):
     deliver_batch = monitor.get('push_delivery_once')
     if callable(deliver):
         def delivery_payload(event, count, token, subscription):
-            if subscription.get('_dft_overview') is True and subscription.get('_dft_console') == origin:
-                return {'overview':True, 'title':'Tác vụ vừa kết thúc',
-                        'body':'Mở Tổng quan để xem số tác vụ đang chạy và đang chờ.'}
-            payload = deliver(event, count, token, subscription)
-            if subscription.get('_dft_console') != origin:
-                return payload
-            # Standard encrypted Web Push wakes the Console's own service worker.
-            # Keep the device management token and native navigation out of it.
-            notice = payload.get('notification') or payload
-            return {'title': notice['title'], 'body': notice.get('body', ''),
-                    'history_id': event.get('history_id'), 'serial': event.get('serial')}
+            if subscription.get('_dft_console') == origin:
+                return console_notice(event, subscription.get('_dft_overview') is True)
+            return deliver(event, count, token, subscription)
         monitor['delivery_payload'] = delivery_payload
 
     if callable(deliver_batch):

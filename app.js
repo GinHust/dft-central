@@ -377,6 +377,16 @@ async function poll(host) {
   station.publicView = false;
   saveReadings(host,station);
 }
+async function loadReceipts(host) {
+  const station = state[host.id];
+  const revision = station.noticeRevision || 0;
+  try {
+    const receipts = await DFTNotice.receipts(host.id);
+    if (revision !== (station.noticeRevision || 0)) return;
+    station.receipts = receipts;
+    if (!station.history) render(host);
+  } catch { /* Storage may be unavailable in private browsing. */ }
+}
 async function pollNotices(host) {
   const station = state[host.id];
   const revision = station.noticeRevision || 0;
@@ -393,6 +403,7 @@ async function pollNotices(host) {
     if (refused(error)) station.history = null;
     station.historyError = error.message;
     station.noticesInNative = refused(error);
+    await loadReceipts(host);
   }
 }
 
@@ -427,7 +438,7 @@ function renderMachines(changedHost) {
 $('prev-machines').onclick = () => { if (machinePage > 0) { machinePage--; renderMachines(); } };
 $('next-machines').onclick = () => { if ((machinePage + 1) * machinesPerPage < hosts.length) { machinePage++; renderMachines(); } };
 function render(changedHost){
- const unread=hosts.reduce((sum,host)=>sum+(Number(state[host.id].history?.count)||0),0);
+ const unread=hosts.reduce((sum,host)=>sum+(Number((state[host.id].history || state[host.id].receipts)?.count)||0),0);
  setText($('badge'),String(unread));$('badge').hidden=!unread;
  if(tab==='notifications')renderNotices();
  if (tab==='overview') {patchMarkup($('totals'),totals());renderMachines(changedHost);}
@@ -525,6 +536,7 @@ function select(section, keepFilter = false) {
       if (active) $(panel).setAttribute('aria-labelledby',button.id);
     }
     if (tab === 'notifications') {
+      for (const host of visibleHosts()) if (!state[host.id].history) void loadReceipts(host);
       setText($('inbox-title'),workHost ? 'Hộp thư '+workHost.name : 'Hộp thư chung');
       globalThis.DFTDeviceNotices?.sync();
       globalThis.DFTDeviceNotices?.render();
@@ -733,21 +745,26 @@ function renderNotices() {
   const entries = [];
   const chosen = visibleHosts();
   const sources = chosen.map(host => {
-    const station = state[host.id], feed = station.history;
+    const station = state[host.id];
+    const local = !station.history && !!station.receipts?.history.length;
+    const feed = station.history || (local ? station.receipts : null);
     const count = Number(feed?.count) || 0;
     let label = count + ' chưa đọc';
-    if (station.historyError) label = station.noticesInNative ? 'Chưa có quyền đọc' : feed ? 'Lần nhận gần nhất' : 'Chưa nhận được dữ liệu';
+    if (local) label += ' · Trên thiết bị này';
+    else if (station.historyError) label = station.noticesInNative ? 'Chưa có quyền đọc' : feed ? 'Lần nhận gần nhất' : 'Chưa nhận được dữ liệu';
     else if (!feed) label = 'Đang lấy tin…';
-    const feedState = station.historyError ? (station.noticesInNative ? 'denied' : feed ? 'cached' : 'offline') : !feed ? 'loading' : count ? 'unread' : 'read';
-    const action = (key,text,id) => `<button data-host="${esc(host.id)}" data-push="${key}" ${id===undefined?'':`data-history="${id}"`} ${station.historyError||operating?'disabled':''}>${text}</button>`;
+    const feedState = !local && station.historyError ? (station.noticesInNative ? 'denied' : feed ? 'cached' : 'offline') : !feed ? 'loading' : count ? 'unread' : 'read';
+    const action = (key,text,id) => `<button data-host="${esc(host.id)}" data-push="${key}" ${local ? `data-local="true"` : ''} ${id===undefined?'':`data-history="${id}"`} ${(!local && station.historyError)||operating?'disabled':''}>${text}</button>`;
     for (const item of feed?.history || []) {
-      const when = item.time || item.created || '';
-      const time = typeof when === 'number' ? (when < 1e12 ? when * 1000 : when) : Date.parse(when);
-      const caption = item.title || (item.code == null ? 'Tác vụ kết thúc' : Number(item.code) === 0 ? 'Hoàn thành' : 'Tác vụ gặp lỗi');
-      const job = item.id ?? item.job_id;
-      entries.push({time:Number.isFinite(time) ? time : -Infinity, markup:
-        `<article class="notice-card ${item.read?'':'unread'}"><div class="notice-line"><span class="notice-source">${esc(host.name)}</span><time>${esc(when)}</time>${statusBadge(item.read?'read':'unread',item.read?'Đã đọc':'Chưa đọc')}</div>
-        <b>${statusBadge(resultKind(item.code),caption)}${job==null||item.title?'':' · #'+esc(job)}</b><div>${esc(item.command || item.body || '')}</div><small>${esc(item.directory || '')}</small>
+      const info = DFTNotice.describe(item);
+      const stamp = info.ms === null ? 'Máy chưa ghi nhận' :
+        `<time datetime="${new Date(info.ms).toISOString()}">${esc(info.time)}</time>`;
+      entries.push({time:info.ms ?? -Infinity, markup:
+        `<article class="notice-card ${item.read?'':'unread'}"><div class="notice-line"><span class="notice-source">${esc(host.name)}</span>
+        <strong>${esc(info.task)}</strong>${statusBadge(resultKind(item.code),info.result)}${statusBadge(item.read?'read':'unread',item.read?'Đã đọc':'Chưa đọc')}</div>
+        <dl class="notice-details"><dt>Thư mục</dt><dd dir="auto">${esc(info.folder || 'Máy chưa ghi đường dẫn')}</dd>
+        <dt>${info.timeLabel}</dt><dd>${stamp}</dd></dl>
+        ${item.command ? `<details><summary>Lệnh chạy</summary><div>${esc(item.command)}</div></details>` : !info.folder && item.body ? `<p>${esc(item.body)}</p>` : ''}
         ${!item.read && Number.isSafeInteger(item.history_id)?action('read','Đánh dấu đã đọc',item.history_id):''}</article>`});
     }
     return `<div class="notice-summary"><strong>${esc(host.name)}</strong>${statusBadge(feedState,label)}<div class="notice-controls">
@@ -798,7 +815,22 @@ document.addEventListener('click', async event => {
     }
   }
 });
-document.addEventListener('click',async e=>{let b=e.target.closest('button');if(!b)return;if(b.dataset.tab)select(b.dataset.tab);if(b.dataset.action)await jobAction(b);if(b.dataset.push){let h=hosts.find(h=>h.id===b.dataset.host),x=h && state[h.id].history;if(tab!=='notifications'||!includesHost(h)||!x||state[h.id].historyError||operating)return;if(!b.dataset.history&&!await ui.ask(b.textContent+' trên '+h.name+'?'))return;if(tab!=='notifications'||!includesHost(h)||operating)return;let through=Math.max(0,...(x.history||[]).map(i=>Number(i.history_id)||0));if(!Number.isInteger(through)){await ui.alert('Không xác định được mốc thông báo. Hãy tải lại dữ liệu trước khi thử lại.');return}operating=true;try{safelyApplyHistory(h,await control(h,'push/'+b.dataset.push,b.dataset.history?{history:true,history_id:Number(b.dataset.history)}:{history:true,through_id:through}))}catch(e){if(refused(e))await ui.alert(h.name+' chưa cấp quyền thay đổi thông báo cho Console.');else await ui.alert(e.message)}finally{await pendingNotices.get(h.id);operating=false;await refreshNotices(h,false)}}});for(let id of ['jobfilter','search'])$(id).addEventListener(id==='search'?'input':'change',renderJobs);
+async function updateLocalNotices(button) {
+  const host = hosts.find(h=>h.id===button.dataset.host);
+  if (!host || !includesHost(host) || tab!=='notifications' || operating) return;
+  const station = state[host.id];
+  if (station.history || !station.receipts) return;
+  const ids = button.dataset.history ? [Number(button.dataset.history)] : station.receipts.history.map(row=>row.history_id);
+  if (!button.dataset.history && !await ui.ask(button.textContent+' trên thiết bị này cho '+host.name+'?')) return;
+  if (station.history || !includesHost(host) || tab!=='notifications' || operating) return;
+  operating=true;
+  try {
+    station.noticeRevision=(station.noticeRevision || 0)+1;
+    station.receipts=await DFTNotice.receipts(host.id,button.dataset.push,ids);
+  } catch {await ui.alert('Thiết bị chưa lưu được thay đổi thông báo.');}
+  finally {operating=false; render(host);}
+}
+document.addEventListener('click',async e=>{let b=e.target.closest('button');if(!b)return;if(b.dataset.tab)select(b.dataset.tab);if(b.dataset.action)await jobAction(b);if(b.dataset.local){await updateLocalNotices(b);return}if(b.dataset.push){let h=hosts.find(h=>h.id===b.dataset.host),x=h && state[h.id].history;if(tab!=='notifications'||!includesHost(h)||!x||state[h.id].historyError||operating)return;if(!b.dataset.history&&!await ui.ask(b.textContent+' trên '+h.name+'?'))return;if(tab!=='notifications'||!includesHost(h)||operating)return;let through=Math.max(0,...(x.history||[]).map(i=>Number(i.history_id)||0));if(!Number.isInteger(through)){await ui.alert('Không xác định được mốc thông báo. Hãy tải lại dữ liệu trước khi thử lại.');return}operating=true;try{safelyApplyHistory(h,await control(h,'push/'+b.dataset.push,b.dataset.history?{history:true,history_id:Number(b.dataset.history)}:{history:true,through_id:through}))}catch(e){if(refused(e))await ui.alert(h.name+' chưa cấp quyền thay đổi thông báo cho Console.');else await ui.alert(e.message)}finally{await pendingNotices.get(h.id);operating=false;await refreshNotices(h,false)}}});for(let id of ['jobfilter','search'])$(id).addEventListener(id==='search'?'input':'change',renderJobs);
 function setArt(off){document.body.classList.toggle('art-off',off);$('art-toggle').textContent=off?'Hiện ảnh máy chủ':'Ẩn ảnh máy chủ';$('art-toggle').setAttribute('aria-label',off?'Hiện ảnh máy chủ':'Ẩn ảnh máy chủ');$('art-toggle').title=off?'Hiện ảnh máy chủ':'Ẩn ảnh máy chủ';$('art-toggle').setAttribute('aria-pressed',String(off));store.set('ui:art-off',off);DFTSync.change('artOff',off)}
 setArt(store.get('ui:art-off')??matchMedia('(max-width:1100px)').matches);$('art-toggle').onclick=()=>setArt(!document.body.classList.contains('art-off'));
 // One navigation state for desktop rail and mobile drawer.

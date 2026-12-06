@@ -1,4 +1,5 @@
 'use strict';
+importScripts('./notice-data.js?v=26.19');
 // Each monitor already has its own VAPID key. Separate registrations keep both
 // subscriptions under the single Console origin and its notification permission.
 const workerURL = new URL(self.location.href);
@@ -12,11 +13,15 @@ self.addEventListener('push', event => {
   const data = (() => {try {return event.data.json() || {}} catch {return {}}})();
   const notice = data.notification || data;
   const id = data.history_id ?? data.serial;
+  const detailed = data.job_id != null || !!data.finished_at || !!data.time;
+  const info = detailed ? DFTNotice.describe(data) : notice;
   event.waitUntil((async () => {
-    await self.registration.showNotification((hostName || 'DFT Console') + ' · ' + (notice.title || 'Thông báo tác vụ'), {
-      body: String(notice.body || ''), data:{overview:data.overview===true,host:hostId}, lang: 'vi', icon: new URL('./icon-192.png?v=26.18', workerURL).href,
+    const save = hostId && detailed && data.overview===true
+      ? DFTNotice.receipts(hostId,'save',data).catch(()=>{}) : Promise.resolve();
+    await Promise.all([save,self.registration.showNotification((hostName || 'DFT Console') + ' · ' + (info.title || 'Thông báo tác vụ'), {
+      body: String(info.body || ''), data:{overview:data.overview===true && !detailed,host:hostId}, lang: 'vi', icon: new URL('./icon-192.png?v=26.19', workerURL).href,
       tag: id == null ? undefined : 'dft-' + hostId + '-' + id
-    });
+    })]);
     const windows = await self.clients.matchAll({type:'window',includeUncontrolled:true});
     for (const win of windows) if (new URL(win.url).pathname.startsWith(inbox.pathname)) win.postMessage({type:'dft-notice',host:hostId});
   })());

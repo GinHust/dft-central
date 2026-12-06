@@ -179,10 +179,13 @@ globalThis.DFTDeviceNotices = (() => {
       if (fresh.length && !status.get(host.id)?.registered) {
         const registration = await navigator.serviceWorker.getRegistration(location.href);
         if (!registration?.active) return;
-        for (const item of fresh) await registration.showNotification(host.name+' · '+(item.title || 'Tác vụ #'+item.id),{
-          body: String(item.body || item.directory || item.command || ''),lang:'vi',icon:'./icon-192.png?v=26.18',
+        for (const item of fresh) {
+          const info=DFTNotice.describe(item);
+          await registration.showNotification(host.name+' · '+info.title,{
+          body: info.body,lang:'vi',icon:'./icon-192.png?v=26.19',
           data:{host:host.id},tag:'dft-'+host.id+'-'+item.history_id
-        });
+          });
+        }
       }
       if (last !== newest) store.set(key,newest);
     };
@@ -194,7 +197,7 @@ globalThis.DFTDeviceNotices = (() => {
     if (event.data?.type==='dft-overview') {select('overview');refresh();}
     if (event.data?.type==='dft-notice') {
       const host=hosts.find(h=>h.id===event.data.host);
-      if(host) refreshNotices(host,false);
+      if(host) {void loadReceipts(host); refreshNotices(host,false);}
     }
   });
   render();
