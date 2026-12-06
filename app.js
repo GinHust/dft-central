@@ -14,11 +14,38 @@ const ipadLiveKey = 'ui:ipad-live';
 const directIPad = isIPad && store.get(ipadLiveKey) === false;
 $('scope-tabs').innerHTML='<button data-scope="all" class="scope-tab active">'+icon('grid')+'<span>Tổng quan</span></button>'+hosts.map(h=>'<a class="scope-tab" data-scope="'+h.id+'" href="'+esc(h.url)+'/" aria-label="Mở ứng dụng '+esc(h.name)+'" rel="noreferrer"><span class="host-dot" data-dot="'+h.id+'"></span><span>'+esc(h.name)+'</span>'+icon('external')+'</a>').join('');
 const workViews = ['tasks','queue','history','mpi'];
-let workHost = null;
-$('work-hosts').innerHTML = hosts.map(host =>
-  `<button role="tab" type="button" id="tab-${esc(host.id)}" data-work-host="${esc(host.id)}" aria-controls="host-panel">${icon('server')}${esc(host.name)}</button>`
-).join('');
-$('clear-history').insertAdjacentHTML('afterbegin','<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7"/></svg>');
+let workHost = null; // A null scope shows all monitors. Actions always name a specific host.
+const visibleHosts = () => workHost ? [workHost] : hosts;
+const includesHost = host => !!host && (!workHost || workHost === host);
+$('work-hosts').innerHTML = [{id:'',name:'Toàn hệ thống'},...hosts].map(host => {
+  const id = host.id ? 'tab-'+host.id : 'system-scope';
+  return `<button role="tab" type="button" id="${esc(id)}" data-work-host="${esc(host.id)}">${icon(host.id ? 'server' : 'grid')}${esc(host.name)}</button>`;
+}).join('');
+Object.assign(paths,{
+  check:'M5 12l4 4L19 6', failed:'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20 M8.5 8.5l7 7m0-7-7 7',
+  pause:'M9 5v14 M15 5v14',review:'m12 3 10 18H2L12 3z M12 9v5m0 3v.1',
+  lock:'M5 10h14v11H5z M8 10V7a4 4 0 0 1 8 0v3 M12 14v3',
+  offline:'m3 3 18 18M2 9c1.2-1.1 2.5-2 4-2.7m4.2-1.2A17 17 0 0 1 22 9M5 13a10 10 0 0 1 6-2.6m4 .4a10 10 0 0 1 4 2.2M9 17a5 5 0 0 1 6 0m-3 3h.01',
+  online:'M2 9a16 16 0 0 1 20 0 M5 13a11 11 0 0 1 14 0 M8.5 17a6 6 0 0 1 7 0 M12 20h.01',
+  mail:'M3 5h18v14H3z M3 6l9 7 9-7',opened:'M3 10l9-7 9 7v11H3z M3 10l9 6 9-6',
+  archive:'M3 4h18v5H3z M5 9v12h14V9 M10 13h4',info:'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20 M12 11v6m0-10v.1',
+  trash:'M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7'
+});
+const statusIcons = {running:'play',queued:'hourglass',held:'pause',hold_review:'review',success:'check',failed:'failed',
+  finished:'archive',online:'online',offline:'offline',denied:'lock',loading:'refresh',cached:'clock',unread:'mail',read:'opened',info:'info'};
+function statusBadge(type,label,extra='') {
+  const kind = Object.hasOwn(statusIcons,type) ? type : 'info';
+  return `<span class="status-chip ${extra}" data-status="${kind}">${icon(statusIcons[kind])}<span>${esc(label)}</span></span>`;
+}
+function resultKind(code) {
+  if (code == null || code === '') return 'finished';
+  return Number(code) === 0 ? 'success' : 'failed';
+}
+function connectionKind(station) {
+  return station.ok ? 'online' : station.manageInNative ? 'denied' : station.reason === 'Chưa kết nối' ? 'loading' : 'offline';
+}
+$('clear-history').insertAdjacentHTML('afterbegin',icon('trash'));
+$('history-menu').querySelector('summary').insertAdjacentHTML('afterbegin',icon('trash'));
 const ui={ask(message,{input=false,info=false,host=null,title='Xác nhận thao tác'}={}){return new Promise(resolve=>{const dialog=$('action-dialog');$('dialog-title').textContent=title;$('dialog-message').textContent=message;$('dialog-native').innerHTML=host?webLink(host,'Mở ứng dụng '+host.name):'';$('dialog-label').hidden=!input;$('dialog-input').value='';$('dialog-cancel').hidden=info;$('dialog-confirm').textContent=info?'Đã hiểu':'Xác nhận';dialog.returnValue='cancel';dialog.addEventListener('close',()=>resolve(dialog.returnValue==='confirm'?(input?$('dialog-input').value.trim():true):false),{once:true});dialog.showModal();(input?$('dialog-input'):info?$('dialog-confirm'):$('dialog-cancel')).focus()})},alert(message){return this.ask(message,{info:true,title:'Thông tin'})}};
 
 function elapsed(x){let z=Number(x);if(x===null||x===undefined||x===''||!Number.isFinite(z))return esc(x||'—');return [Math.floor(z/3600),Math.floor(z%3600/60),Math.floor(z%60)].map(v=>String(v).padStart(2,'0')).join(':')}function stat(l,v,k){return `<div class="stat">${icon(k)}<div>${l}<b>${v}</b></div></div>`}function totals(){let live=hosts.filter(h=>state[h.id].ok).map(h=>state[h.id].data),sum=f=>live.length&&live.every(d=>n(f(d))!==null)?live.reduce((a,d)=>a+f(d),0):null;return stat('Máy có số liệu',live.length+' / '+hosts.length,'server')+stat('Tổng số luồng CPU',fmt(sum(d=>d.threads)),'cpu')+stat('Đang chạy',fmt(sum(d=>d.queue_error?null:d.counts?.running)),'play')+stat('Đang chờ',fmt(sum(d=>d.queue_error?null:d.counts?.queued)),'hourglass')}
@@ -98,7 +125,7 @@ function machine(host) {
   const status = snapshot.ok ? 'Trực tuyến' : snapshot.manageInNative ? 'Monitor từ chối truy cập'
     : snapshot.reason === 'Chưa kết nối' ? 'Đang kết nối' : 'Chưa đọc được API';
   const cached = data && (!snapshot.ok || snapshot.partialReadings);
-  const signal = `<span class="pill${snapshot.ok ? '' : ' off'}">${status}</span>`;
+  const signal = statusBadge(connectionKind(snapshot),status,'pill');
   const routeNote = tailnetRoutes.get(host.id)?.note;
   const note = cached ? 'Số liệu đã lưu' : data ? '' : routeNote || (snapshot.accessStatus ? 'HTTP '+snapshot.accessStatus : 'Chưa có số liệu');
   const portrait = `<span class="host-symbol">${icon('server')}${host.image ? `<img class="tower" src="${esc(host.image)}" alt="">` : ''}</span>`;
@@ -322,10 +349,18 @@ function render(changedHost){
  if (directIPad) return;
  if (tab==='overview') {patchMarkup($('totals'),totals());renderMachines(changedHost);}
  const live=hosts.filter(h=>state[h.id].ok),latest=Math.max(0,...hosts.map(h=>state[h.id].receivedAt||0));
- setText($('connection-status'), !navigator.onLine ? 'Thiết bị mất mạng' : live.length+'/'+hosts.length+' máy có số liệu');
+ const globalState = !navigator.onLine ? 'offline' : live.length === hosts.length && live.length ? 'online' : live.length ? 'hold_review' : hosts.some(h=>connectionKind(state[h.id])==='loading') ? 'loading' : 'offline';
+ patchMarkup($('connection-status'),statusBadge(globalState,!navigator.onLine ? 'Thiết bị mất mạng' : live.length+'/'+hosts.length+' máy có số liệu'));
  $('connection-status').classList.toggle('has-offline',!navigator.onLine||hosts.some(h=>!state[h.id].ok));
  setText($('updated'),latest?'Cập nhật '+new Date(latest).toLocaleTimeString('vi-VN'):'Chưa có dữ liệu');$('updated').title=latest?new Date(latest).toLocaleString('vi-VN'):'';
- for(const h of hosts){const dot=document.querySelector('[data-dot="'+h.id+'"]');if(dot){dot.classList.toggle('online',state[h.id].ok);dot.title=state[h.id].ok?'Trực tuyến':state[h.id].reason}}
+ for (const h of hosts) {
+   const dot = document.querySelector('[data-dot="'+h.id+'"]');
+   if (!dot) continue;
+   const kind = connectionKind(state[h.id]);
+   dot.dataset.kind = kind;
+   dot.title = state[h.id].ok ? 'Trực tuyến' : state[h.id].reason;
+   patchMarkup(dot,icon(statusIcons[kind]));
+ }
 
  if(['tasks','queue','history'].includes(tab))renderJobs();if(tab==='settings')renderResources();if(tab==='mpi')renderMPI();
 }
@@ -382,7 +417,7 @@ function resumeUpdates() {
   if (!document.hidden && navigator.onLine) refresh();
   else render();
 }
-function select(section) {
+function select(section, keepFilter = false) {
   setMenu(false);
   if (directIPad && !['settings','notifications'].includes(section)) section = 'overview';
   const menu = menus.find(([id]) => id === section) || menus[0];
@@ -390,28 +425,38 @@ function select(section) {
 
   const launcher = directIPad && tab === 'overview';
   const work = workViews.includes(tab);
-  if (work && !workHost) workHost = hosts.find(h=>state[h.id].ok && state[h.id].detail) || hosts[0];
+  const scoped = work || tab === 'notifications' || tab === 'settings';
+  $('work-hosts').hidden = !scoped;
   $('ipad-launcher').hidden = !launcher;
-  $('scope-tabs').hidden = launcher || work;
+  $('scope-tabs').hidden = launcher || scoped;
+  $('history-menu').open = false;
+  const pairing = $('settings').querySelector('[data-pair-host]');
+  pairing.hidden = !!workHost && pairing.dataset.pairHost !== workHost.id;
   for (const id of ['overview','work','notifications','settings']) {
     $(id).hidden = launcher || id !== (work ? 'work' : tab);
   }
   $('machine-pages').hidden = true;
   $('work-result').hidden = true;
-  $('work-filters').open = false;
+  if (!keepFilter) $('work-filters').open = false;
   $('work-filters').hidden = !work || tab === 'mpi';
   $('jobfilter').hidden = tab !== 'tasks';
-  $('search').value = '';
+  if (!keepFilter) $('search').value = '';
   if (work) patchMarkup($(tab === 'mpi' ? 'jobtable' : 'mpi-table'),'');
   $('jobtable').hidden = tab === 'mpi';
   $('mpi-count').hidden = $('mpi-table').hidden = tab !== 'mpi';
-  if (work && workHost) {
+  if (scoped) {
+    const panel = work ? 'host-panel' : tab, id = workHost?.id || '';
     for (const button of $('work-hosts').children) {
-      const active = button.dataset.workHost === workHost.id;
+      const active = button.dataset.workHost === id;
       button.tabIndex = active ? 0 : -1;
-      button.setAttribute('aria-selected', String(active));
+      button.setAttribute('aria-selected',String(active));
+      button.setAttribute('aria-controls',panel);
+      if (active) $(panel).setAttribute('aria-labelledby',button.id);
     }
-    $('host-panel').setAttribute('aria-labelledby','tab-'+workHost.id);
+    if (tab === 'notifications') {
+      setText($('inbox-title'),workHost ? 'Hộp thư '+workHost.name : 'Hộp thư chung');
+      globalThis.DFTDeviceNotices?.render();
+    }
   }
   for (const button of $('nav').querySelectorAll('button')) {
     const current = button.dataset.tab === tab;
@@ -421,21 +466,21 @@ function select(section) {
   }
   updateNavIndicator();
   $('heading').innerHTML = launcher ? icon('server') + 'Máy chủ' : icon(menu[1]) + esc(menu[2]);
-  $('jobfilter').value = 'all';
+  if (!keepFilter) $('jobfilter').value = 'all';
   const url = new URL(location.href);
   url.searchParams.delete('may');
   if (tab === 'overview') url.searchParams.delete('muc');
   else url.searchParams.set('muc',tab);
-  if (work && workHost) url.searchParams.set('host',workHost.id);
+  if (scoped && workHost) url.searchParams.set('host',workHost.id);
   else url.searchParams.delete('host');
   history.replaceState({...history.state,dftView:{scope:'all',tab}},'',url);
   render();
 }
 function chooseWorkHost(id) {
   const chosen = hosts.find(h=>h.id === id);
-  if (!chosen || !workViews.includes(tab)) return;
-  workHost = chosen;
-  select(tab);
+  if ((id && !chosen) || $('work-hosts').hidden) return;
+  workHost = chosen || null;
+  select(tab,true);
 }
 $('work-hosts').addEventListener('click', event => {
   const button = event.target.closest('[data-work-host]');
@@ -456,23 +501,44 @@ function finishedJobs(host) {
     ? station.detail.jobs.filter(job=>job.state === 'finished') : [];
 }
 function updateWorkBar() {
-  const station = state[workHost.id];
-  const ready = station.ok && station.detail && !station.detail.queue_error;
-  const count = finishedJobs(workHost).length;
-  $('clear-history').disabled = operating || !count;
-  $('clear-history').title = count ? `Xóa ${count} tác vụ đã kết thúc trên ${workHost.name}` : 'Chưa có lịch sử có thể xóa trên '+workHost.name;
-  $('workhint').hidden = !!ready;
-  patchMarkup($('workhint'),ready ? '' : 'Chưa đọc được đầy đủ dữ liệu. '+webLink(workHost,'Mở '+workHost.name));
+  const chosen = visibleHosts();
+  $('clear-history').hidden = !workHost;
+  $('history-menu').hidden = !!workHost;
+  if (workHost) {
+    const count = finishedJobs(workHost).length;
+    $('clear-history').disabled = operating || !count;
+    $('clear-history').title = count ? `Xóa ${count} tác vụ đã kết thúc trên ${workHost.name}` : 'Chưa có lịch sử có thể xóa trên '+workHost.name;
+  } else {
+    patchMarkup($('history-targets'),chosen.map(host=>{
+      const count = finishedJobs(host).length;
+      return `<button type="button" data-clear-host="${esc(host.id)}" ${count && !operating ? '' : 'disabled'}>${icon('server')}${esc(host.name)} <b>${count}</b></button>`;
+    }).join(''));
+  }
+  const issues = chosen.filter(host=>{
+    const s = state[host.id];
+    return !s.ok || !s.detail || s.detail.queue_error;
+  });
+  $('workhint').hidden = !issues.length;
+  patchMarkup($('workhint'),issues.map(host=>{
+    const s = state[host.id], kind = s.ok ? 'hold_review' : connectionKind(s);
+    return '<div>'+statusBadge(kind,kind === 'denied' ? 'Chưa có quyền đọc' : 'Chưa đủ dữ liệu')+' '+webLink(host,'Mở '+host.name)+'</div>';
+  }).join(''));
 }
 function jobIdentity(job) {
   return {id:job.hold_key || job.id,command:job.command,directory:job.directory,state:job.state,pid:job.pid || '',code:job.code};
 }
-$('clear-history').addEventListener('click',async () => {
-  const host = workHost;
-  if (!host || operating) return;
+$('clear-history').onclick = () => clearJobHistory(workHost);
+$('history-targets').onclick = event => {
+  const button = event.target.closest('[data-clear-host]');
+  if (!button) return;
+  $('history-menu').open = false;
+  clearJobHistory(hosts.find(h=>h.id === button.dataset.clearHost));
+};
+async function clearJobHistory(host) {
+  if (!includesHost(host) || !workViews.includes(tab) || operating) return;
   const entries = finishedJobs(host).map(jobIdentity);
   if (!entries.length || !await ui.ask(`Xóa ${entries.length} bản ghi tác vụ đã kết thúc trên ${host.name}? Tệp tính toán vẫn được giữ trên máy.`,{title:'Xóa lịch sử tác vụ'})) return;
-  if (operating || workHost !== host || !workViews.includes(tab)) return;
+  if (operating || !includesHost(host) || !workViews.includes(tab)) return;
   operating = true;
   render();
   let confirmed = 0, failure;
@@ -488,23 +554,24 @@ $('clear-history').addEventListener('click',async () => {
     operating = false;
     render();
   }
-  if (!failure && workHost === host && workViews.includes(tab)) {
+  if (!failure && includesHost(host) && workViews.includes(tab)) {
     setText($('work-result'),`Đã xóa ${confirmed} bản ghi lịch sử trên ${host.name}.`);
     $('work-result').hidden = false;
   }
   if (failure) await ui.ask(`${host.name} đã xác nhận xóa ${confirmed}/${entries.length} bản ghi. Hãy kiểm tra danh sách trước khi thử lại. ${failure.message}`,{info:true,host,title:'Chưa xóa hết lịch sử'});
-});
+}
 function renderMPI() {
-  if (!workHost) return;
   updateWorkBar();
-  const host = workHost, station = state[host.id], rows = station.detail?.mpi || [];
+  const rows = visibleHosts().flatMap(host=>(state[host.id].detail?.mpi || []).map(m=>({host,m})));
+  setText($('work-title'),'Nhóm tiến trình');
   setText($('mpi-count'), rows.length+' tiến trình / nhóm MPI');
-  const body = rows.map(m => {
+  const body = rows.map(({host,m}) => {
+    const station = state[host.id];
     const job = station.detail.jobs.find(j=>String(j.id) === String(m.job_id));
     const cmd = esc(m.command || job?.command || '—'), dir = esc(m.directory || job?.directory || '');
     const action = job?.state === 'running'
       ? jobButton(host,job,'cancel','Dừng tác vụ #'+esc(job.id)) : '—';
-    return `<tr><td>#${esc(m.job_id ?? '—')}</td><td>${esc(m.pid ?? m.pids?.join?.(', ') ?? '—')}</td><td>${fmt(m.ranks)}</td><td>${cmd}<div class="path">${dir}</div></td><td>${elapsed(m.elapsed ?? job?.elapsed)}</td><td>${action}</td></tr>`;
+    return `<tr><td>${sourceName(host)}#${esc(m.job_id ?? '—')}</td><td>${esc(m.pid ?? m.pids?.join?.(', ') ?? '—')}</td><td>${fmt(m.ranks)}</td><td>${cmd}<div class="path">${dir}</div>${statusBadge(station.ok ? 'running' : 'cached',station.ok ? 'Đang chạy' : 'Đã lưu')}</td><td>${elapsed(m.elapsed ?? job?.elapsed)}</td><td>${action}</td></tr>`;
   }).join('');
   patchMarkup($('mpi-table'),'<table><thead><tr><th>Tác vụ</th><th>PID</th><th>MPI ranks</th><th>Lệnh / thư mục</th><th>Thời gian</th><th>Thao tác</th></tr></thead><tbody>'+ (body || '<tr><td colspan="6">Chưa có tiến trình MPI.</td></tr>')+'</tbody></table>');
 }
@@ -518,31 +585,36 @@ const jobActions = {
   running:[['cancel','Dừng']], queued:[['hold','Tạm giữ'],['up','↑'],['down','↓'],['swap','Hoán đổi'],['cancel','Xóa']],
   held:[['resume','Tiếp tục'],['cancel','Xóa']], finished:[['rerun','Chạy lại'],['cancel','Xóa']], hold_review:[['cancel','Xóa bản ghi']]
 };
+function sourceName(host) {
+  return workHost ? '' : `<span class="source-name">${icon('server')}${esc(host.name)}</span>`;
+}
 const jobLabels = {running:'Đang chạy',queued:'Đang chờ',held:'Tạm giữ',hold_review:'Cần kiểm tra',finished:'Kết thúc'};
 function renderJobs() {
-  if (!workHost || !['tasks','queue','history'].includes(tab)) return;
+  if (!['tasks','queue','history'].includes(tab)) return;
   updateWorkBar();
-  const host = workHost, filter = $('jobfilter').value, query = $('search').value.trim().toLowerCase();
-  const jobs = (state[host.id].detail?.jobs || []).filter(job => {
+  const filter = $('jobfilter').value, query = $('search').value.trim().toLowerCase();
+  const jobs = visibleHosts().flatMap(host=>(state[host.id].detail?.jobs || []).map(job=>({host,job}))).filter(({job}) => {
     if (tab === 'history' && job.state !== 'finished') return false;
     if (tab === 'queue' && !['held','queued','hold_review'].includes(job.state)) return false;
     if (tab === 'tasks' && filter !== 'all' && job.state !== filter) return false;
     return !query || [job.id,job.command,job.directory].some(value=>String(value ?? '').toLowerCase().includes(query));
   });
-  const body = jobs.map(job => {
+  const titles = {tasks:'Danh sách tác vụ',queue:'Tác vụ trong hàng đợi',history:'Tác vụ đã kết thúc'};
+  setText($('work-title'),titles[tab]+' · '+jobs.length);
+  const body = jobs.map(({host,job}) => {
     const label = job.state === 'finished' && job.code != null
-      ? (job.code === 0 ? 'Hoàn thành' : 'Lỗi '+esc(job.code)) : jobLabels[job.state] || esc(job.state);
+      ? (resultKind(job.code) === 'success' ? 'Hoàn thành' : 'Lỗi '+job.code) : jobLabels[job.state] || job.state;
     const actions = (jobActions[job.state] || []).map(([action,text])=>jobButton(host,job,action,text));
     if (job.directory) actions.push(jobButton(host,job,'copy','Sao chép đường dẫn'));
     const primary = actions.shift() || '';
     const more = actions.length ? `<details class="job-menu" data-job-menu="${esc(host.id+':'+job.id+':'+job.state)}"><summary aria-label="Thêm thao tác với tác vụ #${esc(job.id)}">Thêm</summary><div>${actions.join('')}</div></details>` : '';
-    return `<tr><td>#${esc(job.id)}</td><td>${esc(job.command)}<div class="path">${esc(job.directory)}</div></td><td><span class="job-state ${esc(job.state)}">${label}</span></td><td>${elapsed(job.elapsed)}</td><td><div class="row-actions">${primary}${more}</div></td></tr>`;
+    return `<tr><td>${sourceName(host)}#${esc(job.id)}</td><td>${esc(job.command)}<div class="path">${esc(job.directory)}</div></td><td>${statusBadge(job.state === 'finished' ? resultKind(job.code) : job.state,label)}</td><td>${elapsed(job.elapsed)}</td><td><div class="row-actions">${primary}${more}</div></td></tr>`;
   }).join('');
   patchMarkup($('jobtable'),'<table><thead><tr><th>ID</th><th>Tác vụ</th><th>Trạng thái</th><th>Thời gian</th><th>Thao tác</th></tr></thead><tbody>'+(body || '<tr><td colspan="5">Không có tác vụ phù hợp.</td></tr>')+'</tbody></table>');
 }
 async function jobAction(button) {
   const host = hosts.find(h=>h.id === button.dataset.host);
-  if (!host || !workViews.includes(tab) || workHost !== host) return;
+  if (!includesHost(host) || !workViews.includes(tab)) return;
   const station = state[host.id];
   const job = station.detail?.jobs.find(item=>String(item.id) === button.dataset.id);
   if (!job || !station.ok || station.detail.queue_error || operating) return;
@@ -571,7 +643,7 @@ async function jobAction(button) {
   }
   const verb = button.title || button.textContent;
   if (!await ui.ask(`${verb} · Tác vụ #${job.id} trên ${host.name}?`)) return;
-  if (workHost !== host || !workViews.includes(tab) || operating) return;
+  if (!includesHost(host) || !workViews.includes(tab) || operating) return;
   operating = true;
   render();
   try { await control(host,action,body); }
@@ -587,12 +659,14 @@ async function jobAction(button) {
 }
 function renderNotices() {
   const entries = [];
-  const sources = hosts.map(host => {
+  const chosen = visibleHosts();
+  const sources = chosen.map(host => {
     const station = state[host.id], feed = station.history;
     const count = Number(feed?.count) || 0;
     let label = count + ' chưa đọc';
     if (station.historyError) label = station.noticesInNative ? 'Chưa có quyền đọc' : feed ? 'Lần nhận gần nhất' : 'Chưa nhận được dữ liệu';
     else if (!feed) label = 'Đang lấy tin…';
+    const feedState = station.historyError ? (station.noticesInNative ? 'denied' : feed ? 'cached' : 'offline') : !feed ? 'loading' : count ? 'unread' : 'read';
     const action = (key,text,id) => `<button data-host="${esc(host.id)}" data-push="${key}" ${id===undefined?'':`data-history="${id}"`} ${station.historyError||operating?'disabled':''}>${text}</button>`;
     for (const item of feed?.history || []) {
       const when = item.time || item.created || '';
@@ -600,20 +674,42 @@ function renderNotices() {
       const caption = item.title || (item.code == null ? 'Tác vụ kết thúc' : Number(item.code) === 0 ? 'Hoàn thành' : 'Tác vụ gặp lỗi');
       const job = item.id ?? item.job_id;
       entries.push({time:Number.isFinite(time) ? time : -Infinity, markup:
-        `<article class="notice-card ${item.read?'':'unread'}"><div class="notice-line"><span class="notice-source">${esc(host.name)}</span><span>${esc(when)} · ${item.read?'Đã đọc':'Chưa đọc'}</span></div>
-        <b>${esc(caption)}${job==null||item.title?'':' · #'+esc(job)}</b><div>${esc(item.command || item.body || '')}</div><small>${esc(item.directory || '')}</small>
+        `<article class="notice-card ${item.read?'':'unread'}"><div class="notice-line"><span class="notice-source">${esc(host.name)}</span><time>${esc(when)}</time>${statusBadge(item.read?'read':'unread',item.read?'Đã đọc':'Chưa đọc')}</div>
+        <b>${statusBadge(resultKind(item.code),caption)}${job==null||item.title?'':' · #'+esc(job)}</b><div>${esc(item.command || item.body || '')}</div><small>${esc(item.directory || '')}</small>
         ${!item.read && Number.isSafeInteger(item.history_id)?action('read','Đánh dấu đã đọc',item.history_id):''}</article>`});
     }
-    return `<div class="notice-summary"><strong>${esc(host.name)}</strong><span>${label}</span><div class="notice-controls">
+    return `<div class="notice-summary"><strong>${esc(host.name)}</strong>${statusBadge(feedState,label)}<div class="notice-controls">
       ${count?action('read','Đọc tất cả'):''}${feed?.history?.length?action('clear','Xóa tất cả'):''}</div></div>`;
   });
   entries.sort((a,b) => b.time-a.time);
-  const empty = hosts.every(h=>state[h.id].history && !state[h.id].historyError)
+  const empty = chosen.every(h=>state[h.id].history && !state[h.id].historyError)
     ? 'Chưa có thông báo.' : 'Thông báo sẽ xuất hiện khi Console nhận được dữ liệu từ máy.';
   patchMarkup($('notices'),sources.join('') + (entries.map(e=>e.markup).join('') || '<p class="notice-state">'+empty+'</p>'));
 }
-function renderResources(){
-let live=hosts.filter(h=>state[h.id].ok).map(h=>state[h.id].data),sum=f=>live.length&&live.every(d=>n(f(d))!==null)?live.reduce((a,d)=>a+f(d),0):null,w=sum(d=>d.threads),cpu=w?sum(d=>n(d.cpu)===null?null:d.cpu*d.threads):null,used=sum(d=>d.ram?.used),ram=sum(d=>d.ram?.total);patchMarkup($('resources'),'<h2>Tài nguyên hệ thống</h2><p>CPU tổng hợp: '+fmt(cpu===null?null:cpu/w,'%')+' · RAM: '+fmt(used,' GiB')+' / '+fmt(ram,' GiB')+'</p>'+hosts.map(h=>{let d=state[h.id].data||{};return `<p style="margin:12px 0"><b>${esc(h.name)}</b> · CPU ${fmt(d.cpu,'%')} · RAM ${fmt(d.ram?.used,' GiB')}/${fmt(d.ram?.total,' GiB')} · Nhiệt độ ${fmt(d.cpu_temperature?.celsius,' °C')} · Ổ đĩa còn ${fmt(n(d.disk?.available_bytes)===null?null:d.disk.available_bytes/1073741824,' GiB')} · MPI ${fmt(d.mpi_ranks)} · Hoàn thành ${fmt(d.counts?.success)} · Lỗi ${fmt(d.counts?.failed)} · Mã giao diện ${esc(d.ui_version||'—')}<br>API chi tiết: ${state[h.id].detail?'OK':esc(state[h.id].detailError||state[h.id].reason||'—')} · Thông báo: ${state[h.id].history?'OK':esc(state[h.id].historyError||'—')}</p>`}).join(''))}
+function renderResources() {
+  const chosen = visibleHosts(), live = chosen.filter(h=>state[h.id].ok).map(h=>state[h.id].data);
+  const sum = fn=>live.length && live.every(d=>n(fn(d))!==null) ? live.reduce((total,d)=>total+fn(d),0) : null;
+  const threads = sum(d=>d.threads);
+  const weighted = sum(d=>n(d.cpu)!==null && n(d.threads)!==null ? d.cpu*d.threads : null);
+  const cpu = threads && weighted!==null ? weighted/threads : null;
+  const title = workHost ? 'Tài nguyên '+esc(workHost.name) : 'Tài nguyên hệ thống';
+  const cards = chosen.map(host=>{
+    const s = state[host.id], d = s.data || {};
+    const fields = [
+      ['CPU',fmt(d.cpu,'%')],['RAM',fmt(d.ram?.used)+' / '+fmt(d.ram?.total,' GiB')],
+      ['Nhiệt độ',fmt(d.cpu_temperature?.celsius,' °C')],['Ổ trống',fmt(n(d.disk?.available_bytes)===null ? null : d.disk.available_bytes/1073741824,' GiB')],
+      ['MPI ranks',fmt(d.mpi_ranks)],['Phiên bản',d.ui_version || '—']
+    ];
+    const apiKind = s.detail && s.ok ? 'online' : s.manageInNative ? 'denied' : 'offline';
+    const noticeKind = s.history && !s.historyError ? 'online' : s.noticesInNative ? 'denied' : 'offline';
+    return `<article class="resource-card" data-resource-host="${esc(host.id)}"><h3>${icon('server')}${esc(host.name)}</h3>
+      <dl>${fields.map(([name,value])=>`<div><dt>${esc(name)}</dt><dd>${esc(value)}</dd></div>`).join('')}</dl>
+      <div class="resource-health">${statusBadge('success',fmt(d.counts?.success)+' hoàn thành')}${statusBadge('failed',fmt(d.counts?.failed)+' lỗi')}</div>
+      <div class="resource-health">${statusBadge(apiKind,'API · '+(apiKind==='online' ? 'Sẵn sàng' : s.detailError || s.reason || 'Chưa có dữ liệu'))}
+        ${statusBadge(noticeKind,'Thông báo · '+(noticeKind==='online' ? 'Sẵn sàng' : s.historyError || 'Chưa có dữ liệu'))}</div></article>`;
+  });
+  patchMarkup($('resources'),`<h2>${title}</h2><p class="resource-totals">CPU ${fmt(cpu,'%')} · RAM ${fmt(sum(d=>d.ram?.used))} / ${fmt(sum(d=>d.ram?.total),' GiB')}</p><div class="resource-grid">${cards.join('')}</div>`);
+}
 document.addEventListener('click', async event => {
   const button = event.target.closest('button');
   if (!button) return;
@@ -630,7 +726,7 @@ document.addEventListener('click', async event => {
     }
   }
 });
-document.addEventListener('click',async e=>{let b=e.target.closest('button');if(!b)return;if(b.dataset.scope==='all'){select('overview');return}if(b.dataset.tab)select(b.dataset.tab);if(b.dataset.action)await jobAction(b);if(b.dataset.push){let h=hosts.find(h=>h.id===b.dataset.host),x=state[h.id].history;if(!x||state[h.id].historyError||operating)return;if(!b.dataset.history&&!await ui.ask(b.textContent+' trên '+h.name+'?'))return;let through=Math.max(0,...(x.history||[]).map(i=>Number(i.history_id)||0));if(!Number.isInteger(through)){await ui.alert('Không xác định được mốc thông báo. Hãy tải lại dữ liệu trước khi thử lại.');return}operating=true;try{safelyApplyHistory(h,await control(h,'push/'+b.dataset.push,b.dataset.history?{history:true,history_id:Number(b.dataset.history)}:{history:true,through_id:through}))}catch(e){if(refused(e))await ui.alert(h.name+' chưa cấp quyền thay đổi thông báo cho Console.');else await ui.alert(e.message)}finally{await pendingNotices.get(h.id);operating=false;await refreshNotices(h,false)}}});for(let id of ['jobfilter','search'])$(id).addEventListener(id==='search'?'input':'change',renderJobs);
+document.addEventListener('click',async e=>{let b=e.target.closest('button');if(!b)return;if(b.dataset.scope==='all'){select('overview');return}if(b.dataset.tab)select(b.dataset.tab);if(b.dataset.action)await jobAction(b);if(b.dataset.push){let h=hosts.find(h=>h.id===b.dataset.host),x=h && state[h.id].history;if(tab!=='notifications'||!includesHost(h)||!x||state[h.id].historyError||operating)return;if(!b.dataset.history&&!await ui.ask(b.textContent+' trên '+h.name+'?'))return;if(tab!=='notifications'||!includesHost(h)||operating)return;let through=Math.max(0,...(x.history||[]).map(i=>Number(i.history_id)||0));if(!Number.isInteger(through)){await ui.alert('Không xác định được mốc thông báo. Hãy tải lại dữ liệu trước khi thử lại.');return}operating=true;try{safelyApplyHistory(h,await control(h,'push/'+b.dataset.push,b.dataset.history?{history:true,history_id:Number(b.dataset.history)}:{history:true,through_id:through}))}catch(e){if(refused(e))await ui.alert(h.name+' chưa cấp quyền thay đổi thông báo cho Console.');else await ui.alert(e.message)}finally{await pendingNotices.get(h.id);operating=false;await refreshNotices(h,false)}}});for(let id of ['jobfilter','search'])$(id).addEventListener(id==='search'?'input':'change',renderJobs);
 function setArt(off){document.body.classList.toggle('art-off',off);$('art-toggle').textContent=off?'Hiện ảnh máy chủ':'Ẩn ảnh máy chủ';$('art-toggle').setAttribute('aria-label',off?'Hiện ảnh máy chủ':'Ẩn ảnh máy chủ');$('art-toggle').title=off?'Hiện ảnh máy chủ':'Ẩn ảnh máy chủ';$('art-toggle').setAttribute('aria-pressed',String(off));store.set('ui:art-off',off);DFTSync.change('artOff',off)}
 setArt(store.get('ui:art-off')??matchMedia('(max-width:1100px)').matches);$('art-toggle').onclick=()=>setArt(!document.body.classList.contains('art-off'));
 // One navigation state for desktop rail and mobile drawer.
@@ -717,7 +813,7 @@ $('rail-toggle').onclick = () => mobileNav.matches ? setMenu(false) : setRail(!d
 setRail(store.get('ui:rail-collapsed') ?? false);
 
 globalThis.DFTCanReload = () => !operating && !$('action-dialog').open && ![...document.querySelectorAll('input,textarea')].some(el=>el.value && document.activeElement === el);
-function startPreferences(){if(hosts.length)DFTSync.start({store,request,localOnly:directIPad,host:hosts.find(h=>h.id==='pc')||hosts[0],apply:p=>{
+function startPreferences(){if(hosts.length)DFTSync.start({store,request,status:(text,kind)=>patchMarkup($('sync-status'),statusBadge(kind,text)),localOnly:directIPad,host:hosts.find(h=>h.id==='pc')||hosts[0],apply:p=>{
   if(typeof p.artOff==='boolean' && p.artOff!==document.body.classList.contains('art-off'))setArt(p.artOff);
   if(typeof p.railCollapsed==='boolean' && p.railCollapsed!==document.body.classList.contains('rail-collapsed'))setRail(p.railCollapsed);
 }});}
@@ -730,7 +826,7 @@ function restoreView() {
     location.replace(host.url + '/');
     return false;
   }
-  workHost = hosts.find(h=>h.id === params.get('host')) || workHost;
+  workHost = hosts.find(h=>h.id === params.get('host')) || null;
   select(params.get('muc') || saved?.tab || 'overview');
   return true;
 }
@@ -784,9 +880,9 @@ function setupIPad() {
   home.querySelector('.nav-label').textContent = home.title = 'Máy chủ';
   home.setAttribute('aria-label','Máy chủ');
   $('updated').hidden = $('resources').hidden = true;
-  $('connection-status').textContent = 'Mở trực tiếp';
+  patchMarkup($('connection-status'),statusBadge('info','Mở trực tiếp'));
   $('connection-status').classList.add('direct-status');
-  $('sync-status').textContent = 'Cài đặt hiển thị được lưu trên iPad này.';
+  patchMarkup($('sync-status'),statusBadge('cached','Cài đặt hiển thị được lưu trên iPad này.'));
   $('machine-launch-links').innerHTML = hosts.map(host =>
     `<a class="machine-launch" href="${esc(host.url)}/" rel="noreferrer" aria-label="Mở ứng dụng ${esc(host.name)}">
       <span class="launch-mark host-symbol">${icon('server')}${host.image ? `<img class="tower" src="${esc(host.image)}" alt="">` : ''}</span><strong>${esc(host.name)}</strong>${icon('external')}</a>`

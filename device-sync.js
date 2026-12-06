@@ -5,7 +5,6 @@ globalThis.DFTSync = (() => {
   const allowed = value => Object.fromEntries(Object.entries(value || {}).filter(([k,v]) =>
     ['artOff','railCollapsed'].includes(k) && typeof v === 'boolean'));
   function persist() { config.store.set(key, {pending}); }
-  function status(text) { const node = document.getElementById('sync-status'); if(node && node.textContent !== text) node.textContent = text; }
   async function sync() {
     if (!config || config.localOnly || running || !navigator.onLine) return;
     running = true;
@@ -19,10 +18,10 @@ globalThis.DFTSync = (() => {
       applying = true;
       try {config.apply(preferences)} finally {applying = false}
       nextReadAt = Date.now() + (Object.keys(pending).length ? 0 : 5000);
-      status(Object.keys(pending).length ? 'Đang đồng bộ thay đổi…' : 'Cài đặt đã đồng bộ');
+      config.status(Object.keys(pending).length ? 'Đang đồng bộ thay đổi…' : 'Cài đặt đã đồng bộ',Object.keys(pending).length ? 'loading' : 'success');
     } catch(error) {
       nextReadAt = Date.now() + 30000;
-      status(Object.keys(pending).length ? 'Cài đặt lưu trên thiết bị. Console sẽ tự đồng bộ khi máy PC sẵn sàng.' : 'Cài đặt hiển thị đang lưu trên thiết bị.');
+      config.status(Object.keys(pending).length ? 'Cài đặt lưu trên thiết bị. Console sẽ tự đồng bộ khi máy PC sẵn sàng.' : 'Cài đặt hiển thị đang lưu trên thiết bị.','cached');
     } finally {running = false}
   }
   function change(name, value) {
@@ -37,7 +36,7 @@ globalThis.DFTSync = (() => {
     if (config.localOnly) return;
     sync();
     addEventListener('online', sync);
-    addEventListener('offline', () => status('Thiết bị mất mạng · Cài đặt thay đổi được giữ lại để tự đồng bộ khi kết nối.'));
+    addEventListener('offline', () => config.status('Thiết bị mất mạng · Cài đặt thay đổi được giữ lại để tự đồng bộ khi kết nối.','offline'));
     document.addEventListener('visibilitychange', () => {if(!document.hidden) sync()});
   }
   function check() { if (!document.hidden && Date.now() >= nextReadAt) return sync(); }

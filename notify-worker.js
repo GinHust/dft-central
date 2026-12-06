@@ -4,7 +4,8 @@
 const workerURL = new URL(self.location.href);
 const hostId = workerURL.searchParams.get('host');
 const hostName = workerURL.searchParams.get('name') || hostId;
-const inbox = new URL('./?muc=notifications', workerURL);
+const inbox = new URL('./?muc=notifications',workerURL);
+if (hostId) inbox.searchParams.set('host',hostId);
 
 self.addEventListener('install', event => event.waitUntil(self.skipWaiting()));
 self.addEventListener('push', event => {
@@ -27,6 +28,6 @@ self.addEventListener('notificationclick', event => {
     const current = windows.find(win => new URL(win.url).pathname.startsWith(inbox.pathname));
     if (!current) return self.clients.openWindow(inbox.href);
     await current.focus();
-    current.postMessage({type:'dft-inbox'});
+    current.postMessage({type:'dft-inbox',host:hostId});
   })());
 });

@@ -5,14 +5,14 @@ const path = require('node:path');
 const http = require('node:http');
 const root = path.resolve(__dirname, '..');
 const staticFiles = ['index.html','styles.css','hosts.js','browser-access.js','app.js','telemetry.js','device-sync.js','device-notices.js','notify-worker.js','updates.js','sw.js','manifest.webmanifest','icon.svg','lotus.svg','icon-180.png','icon-192.png','icon-512.png','banner.webp','waves.webp','pc.webp','truong.webp'];
-let release = '26.12';
+let release = '26.13';
 const server = http.createServer((req,res) => {
   const file = new URL(req.url,'http://local').pathname.slice(1) || 'index.html';
   if (!staticFiles.includes(file)) {res.writeHead(404);res.end();return;}
   const type = {'.html':'text/html','.css':'text/css','.js':'application/javascript','.svg':'image/svg+xml','.webp':'image/webp','.png':'image/png'};
   res.setHeader('Content-Type', type[path.extname(file)] || 'application/json');
   const contents=fs.readFileSync(path.join(root,file));
-  res.end(['index.html','sw.js'].includes(file)?contents.toString().replaceAll('26.12',release):contents);
+  res.end(['index.html','sw.js'].includes(file)?contents.toString().replaceAll('26.13',release):contents);
 });
 const snapshot = {
   cpu: 72.4, threads: 192, physical_cores: 96, cpu_model: 'AMD EPYC (test fixture)',
@@ -283,6 +283,43 @@ const snapshot = {
     } finally {if(tabletEngine!==browser)await tabletEngine.close();}
     const desktopStart=requests.length;
     const a=await device(),b=await device();
+    for(const [view,target] of [['tasks','#jobtable .source-name'],['queue','#jobtable .source-name'],['history','#jobtable .source-name'],['mpi','#mpi-table .source-name'],['notifications','#notices .notice-source'],['settings','#resources .resource-card h3']]){
+      await a.page.evaluate(view=>select(view),view);
+      assert.equal(await a.page.getByRole('tab',{name:'Toàn hệ thống'}).getAttribute('aria-selected'),'true');
+      assert.deepEqual(new Set(await a.page.locator(target).allTextContents()),new Set(['PC','HP Z840']));
+      assert(await a.page.locator('[role="tabpanel"]:visible .status-chip svg').count()>0);
+      await a.page.getByRole('tab',{name:'PC',exact:true}).click();
+      assert.equal(new URL(a.page.url()).searchParams.get('host'),'pc');
+      if(view==='settings') assert.deepEqual(await a.page.locator('#resources .resource-card h3').allTextContents(),['PC']);
+      else if(view==='notifications') assert.deepEqual(await a.page.locator('.notice-card .notice-source').allTextContents(),['PC']);
+      else assert.equal(await a.page.locator('#host-panel [data-host="truong"]').count(),0);
+      await a.page.getByRole('tab',{name:'Toàn hệ thống'}).click();
+    }
+    await a.page.evaluate(()=>select('tasks'));
+    // Exercise failed and unclassified completions as well as held tasks, and require a distinct visual signal for each job state.
+    const extraStatuses=[{id:9001,state:'finished',code:7},{id:9002,state:'finished',code:null},{id:9003,state:'hold_review'}];
+    dataByHost.pc.jobs.push(...extraStatuses);
+    await a.page.evaluate(()=>refresh());
+    const signals=await a.page.locator('#jobtable [data-status]').evaluateAll(nodes=>Object.fromEntries(nodes.map(el=>[el.dataset.status,[getComputedStyle(el).color,el.querySelector('path')?.getAttribute('d')]])));
+    const types=['running','queued','held','hold_review','success','failed','finished'];
+    assert(types.every(type=>signals[type]?.[1]));
+    assert.equal(new Set(types.map(type=>signals[type][0])).size,types.length);
+    assert.equal(new Set(types.map(type=>signals[type][1])).size,types.length);
+    dataByHost.pc.jobs=dataByHost.pc.jobs.filter(job=>!extraStatuses.includes(job));
+    await a.page.evaluate(()=>refresh());
+    await a.page.locator('#work-filters summary').click();
+    await a.page.locator('#jobfilter').selectOption('queued');
+    await a.page.locator('#search').fill('queue one');
+    assert.equal(await a.page.locator('#jobtable tbody tr').count(),2);
+    await a.page.getByRole('tab',{name:'HP Z840',exact:true}).click();
+    assert.equal(await a.page.locator('#search').inputValue(),'queue one');
+    assert.equal(await a.page.locator('#jobtable tbody tr').count(),1);
+    await a.page.getByRole('tab',{name:'Toàn hệ thống'}).click();
+    await a.page.locator('#history-menu summary').click();
+    await a.page.locator('[data-clear-host="pc"]').click();
+    assert.match(await a.page.locator('#dialog-message').innerText(),/trên PC/);
+    await a.page.locator('#dialog-cancel').click();
+    await a.page.evaluate(()=>select('overview'));
     await a.page.emulateMedia({reducedMotion:'reduce'});
     const slogan=a.page.locator('.slogan-copy span').first();
     const beforeX=(await slogan.boundingBox()).x;
@@ -548,7 +585,15 @@ const snapshot = {
       await a.page.waitForFunction(()=>!operating&&!busy);await a.page.waitForTimeout(50);
     }
     await action('[data-id="1"][data-action="hold"]');assert.equal(dataByHost.truong.jobs.find(j=>j.id===1).state,'held');assert.equal(dataByHost.pc.jobs.find(j=>j.id===1).state,'queued');
-    await action('[data-id="1"][data-action="resume"]');
+    await b.page.evaluate(async()=>{select('tasks');chooseWorkHost('');await refresh();});
+    assert.equal(await b.page.locator('tr:has([data-host="truong"][data-id="1"]) [data-status="held"]').count(),1);
+    assert.equal(await b.page.locator('tr:has([data-host="pc"][data-id="1"]) [data-status="queued"]').count(),1);
+    await b.page.screenshot({path:path.join(root,'.preview','system-tasks-26-13.png')});
+    await b.page.evaluate(()=>select('overview'));
+
+    await a.page.getByRole('tab',{name:'Toàn hệ thống'}).click();
+    await action('[data-host="truong"][data-id="1"][data-action="resume"]');
+    await a.page.getByRole('tab',{name:'HP Z840'}).click();
     await a.page.evaluate(()=>select('queue'));
     await action('[data-id="2"][data-action="up"]');assert.equal(dataByHost.truong.jobs.filter(j=>j.state==='queued')[0].id,2);
     await action('[data-id="2"][data-action="down"]');
@@ -673,16 +718,16 @@ const snapshot = {
     // The installed worker contains one complete release, with no machine APIs.
     const cached=await b.page.evaluate(async()=>{
       await navigator.serviceWorker.ready;
-      const cache=await caches.open('dft-central-v26.12');return (await cache.keys()).map(r=>r.url);
+      const cache=await caches.open('dft-central-v26.13');return (await cache.keys()).map(r=>r.url);
     });
-    assert(cached.some(url=>url.endsWith('telemetry.js?v=26.12')));
+    assert(cached.some(url=>url.endsWith('telemetry.js?v=26.13')));
     assert(!cached.some(url=>url.includes('/api/')));
-    release='26.12.1';
+    release='26.13.1';
     await b.page.evaluate(async()=>{const registration=await navigator.serviceWorker.getRegistration();await registration.update()});
-    await b.page.waitForFunction(()=>document.querySelector('.version')?.textContent.includes('26.12.1'));
+    await b.page.waitForFunction(()=>document.querySelector('.version')?.textContent.includes('26.13.1'));
     await b.context.setOffline(true);await b.page.reload();
     assert.equal(await b.page.locator('.metric-dial').count(),8);
-    assert((await b.page.locator('.version').innerText()).includes('26.12.1'));
+    assert((await b.page.locator('.version').innerText()).includes('26.13.1'));
     await b.context.setOffline(false);
     console.log('PASS: host command routing, MPI, queue controls, notifications, native UI, offline isolation; 1366x768/1920x1080/2560x1440, internal scrolling, Arial/header; real-value gauges, unknown sensors, 6 widths/all tabs, token-free requests, 2-device settings, offline retry, honest auth failure, release auto-update and offline reload.');
   } finally {await browser.close();await new Promise(resolve=>server.close(resolve))}

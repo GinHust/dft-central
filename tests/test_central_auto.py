@@ -220,7 +220,7 @@ class AutoConnectionTests(unittest.TestCase):
             body = response.read()
             self.assertEqual(int(response.headers['Content-Length']), len(body))
             self.assertEqual(response.headers['Content-Security-Policy'], "frame-ancestors 'self' " + ORIGIN)
-            self.assertIn(b'font-family:Arial,"Segoe UI",sans-serif', body)
+            self.assertIn(b'html body *{font-family:Arial,"Segoe UI",sans-serif', body)
             self.assertIn(b'<button id="original-action">Run</button>', body)
             self.assertIn(b'<script>window.original=true</script>', body)
 

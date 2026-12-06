@@ -1,4 +1,4 @@
-DFT Console v26.12
+DFT Console v26.13
 
 Chọn tab **PC**, **HP Z840** hoặc tên máy trên thẻ Tổng quan để mở trực tiếp ứng dụng gốc trong cùng cửa sổ. Các lối tắt đã lưu [PC](https://ginhust.github.io/dft-central/?may=pc) và [HP Z840](https://ginhust.github.io/dft-central/?may=truong) cũng chuyển đến ứng dụng tương ứng.
 
@@ -10,7 +10,7 @@ Khi một API quản lý từ chối thiết bị, Console cung cấp liên kế
 
 Trung tâm điều khiển đa máy chủ:
 
-- Quản lý tác vụ, Hàng đợi TSP, Lịch sử tính toán và Tiến trình MPI có tab riêng cho từng máy. Khi chuyển mục, Console giữ máy đang chọn. Nút **Xóa lịch sử** yêu cầu xác nhận tên máy và số bản ghi đã kết thúc. Tệp kết quả vẫn nằm trên máy. Hộp thư chung tiếp tục tổng hợp thông báo từ các máy.
+- Quản lý tác vụ, Hàng đợi TSP, Lịch sử tính toán và Tiến trình MPI cùng với Thông báo và Cài đặt có ba phạm vi: Toàn hệ thống, PC và HP Z840. Ở phạm vi tổng hợp, tên máy xuất hiện cạnh mã tác vụ; mỗi lệnh và mỗi lần xóa lịch sử đều nhắm đến một máy cụ thể. Khi chuyển mục, Console giữ máy đang chọn. Nút **Xóa lịch sử** yêu cầu xác nhận tên máy và số bản ghi đã kết thúc. Tệp kết quả vẫn nằm trên máy. Hộp thư chung tiếp tục nhận tin mọi máy khi đang xem một máy riêng.
 - Trên Tổng quan, nhấn vào dòng **Đang chạy** để mở ứng dụng gốc của chính máy đó. Nhấn vào số **Đang chờ** để xem hàng đợi của máy trong Console.
 - Điều khiển tác vụ tái sử dụng `/api/central-control`: dừng/xóa, giữ, tiếp tục, chạy lại, đổi thứ tự và hoán đổi. MPI được đọc từ `/api/central-detail`; nút dừng MPI điều khiển tác vụ DFT tương ứng, không tự thêm API kill PID chưa có trên máy chủ. Hàng đợi gửi kèm thứ tự dự kiến để giữ nguyên cơ chế kiểm tra xung đột của backend.
 - Giao diện riêng của máy dùng địa chỉ HTTPS gốc và chức năng do máy chủ cung cấp. Nút Quay lại của trình duyệt đưa về Console. Console giữ màn hình nhập liệu khi cài bản cập nhật ứng dụng.
@@ -31,7 +31,7 @@ Triển khai giao diện:
 
 ### Kết nối tự động và thông báo trên thiết bị
 
-Trên mỗi máy Ubuntu, đăng nhập bằng tài khoản đang chạy monitor, tải [gói cập nhật monitor](https://ginhust.github.io/dft-central/dft-monitor-update.pyz) rồi chạy trong thư mục chứa tệp:
+Gói này cũng áp dụng Arial cho toàn bộ nội dung web gốc mà monitor phục vụ, kể cả các nhãn và bảng có CSS riêng. Trên mỗi máy Ubuntu, đăng nhập bằng tài khoản đang chạy monitor, tải [gói cập nhật monitor](https://ginhust.github.io/dft-central/dft-monitor-update.pyz) rồi chạy trong thư mục chứa tệp:
 
 ```sh
 python3 dft-monitor-update.pyz
@@ -39,7 +39,7 @@ python3 dft-monitor-update.pyz
 
 Gói tìm tiến trình Python của monitor V2 đang chạy. Trong lần cài đầu, nhập địa chỉ đăng nhập Tailscale mà bạn dùng trên iPad và desktop. Từ lần đó các thiết bị dùng cùng danh tính sẽ tự đọc số liệu và hộp thư qua Tailscale Serve. Trình cài sao lưu monitor trước khi thêm phần mở rộng. Monitor có chức năng theo dõi mã nguồn sẽ tự tải lại. Nếu dịch vụ không có chức năng này, khởi động lại dịch vụ monitor đang dùng. Khi có nhiều monitor, thêm `--file /đường/dẫn/monitor.py --user địa_chỉ_Tailscale` để chọn đúng bản.
 
-Mở **Thông báo → Bật thông báo trên thiết bị** trong DFT Console. Trên iPad hoặc iPhone từ phiên bản 16.4, thêm chính DFT Console vào Màn hình chính rồi mở biểu tượng đó để cấp quyền thông báo của hệ điều hành. Hộp thư hợp nhất vẫn dùng được trong tab trình duyệt khi các nguồn cho phép đọc. PC và HP Z840 giữ khóa gửi Web Push riêng. Mỗi máy gửi sự kiện tới đăng ký của nó thuộc cùng Console. Chạm thông báo sẽ mở hộp thư chung. Trạng thái **Đã bật gửi nền** chỉ xuất hiện sau khi monitor đã lưu đăng ký. [WebKit](https://webkit.org/blog/13878/web-push-for-web-apps-on-ios-and-ipados/)
+Mở **Thông báo → Bật thông báo trên thiết bị** trong DFT Console. Trên iPad hoặc iPhone từ phiên bản 16.4, thêm chính DFT Console vào Màn hình chính rồi mở biểu tượng đó để cấp quyền thông báo của hệ điều hành. Hộp thư hợp nhất vẫn dùng được trong tab trình duyệt khi các nguồn cho phép đọc. PC và HP Z840 giữ khóa gửi Web Push riêng. Mỗi máy gửi sự kiện tới đăng ký của nó thuộc cùng Console. Chạm thông báo sẽ mở hộp thư của máy gửi trong Console. Trạng thái **Đã bật gửi nền** chỉ xuất hiện sau khi monitor đã lưu đăng ký. [WebKit](https://webkit.org/blog/13878/web-push-for-web-apps-on-ios-and-ipados/)
 
 HP Z840 dùng hai cổng cho cùng monitor ở `127.0.0.1:8080`. Liên kết mở ứng dụng gốc dùng cổng 443. Khi một lượt đọc qua cổng đó bị từ chối hoặc mất kết nối, Console thử xác minh tài khoản qua `/api/central-session` tại cổng 8443 của cùng máy. Sau khi xác minh thành công, số liệu, thông báo và thao tác quản lý dùng kết nối riêng qua Tailscale Serve. Nếu cổng riêng chưa được thiết lập, chạy trên HP Z840:
 
