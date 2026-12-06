@@ -31,6 +31,10 @@ def allowed_users(root):
         return set()
 
 
+# This principal is only granted by the local operator or the machine's management key.
+LOCAL_OPERATOR = ':local-monitor-owner:'
+
+
 class BrowserAccess:
     """Durable browser sessions and short-lived, owner-issued enrollment links."""
     def __init__(self, root):
@@ -46,6 +50,7 @@ class BrowserAccess:
             with db:
                 db.execute('CREATE TABLE IF NOT EXISTS devices (digest TEXT PRIMARY KEY, code TEXT UNIQUE NOT NULL, expires INTEGER NOT NULL, login TEXT)')
                 db.execute('CREATE TABLE IF NOT EXISTS invitations (digest TEXT PRIMARY KEY, login TEXT NOT NULL, expires INTEGER NOT NULL, claimed_by TEXT)')
+                db.execute('CREATE TABLE IF NOT EXISTS delegations (ticket TEXT PRIMARY KEY, parent TEXT NOT NULL, child TEXT UNIQUE)')
                 yield db
         finally:
             db.close()
@@ -60,15 +65,24 @@ class BrowserAccess:
     def invitation_digest(origin, ticket):
         return hashlib.sha256((origin + '\ninvite\n' + ticket).encode()).hexdigest()
 
-    def invite(self, origin, login):
-        if login not in allowed_users(self.root):
+    def invite(self, origin, login, parent=None):
+        if login != LOCAL_OPERATOR and login not in allowed_users(self.root):
             raise ValueError('Tài khoản chưa được cấu hình trên monitor.')
         ticket = secrets.token_urlsafe(32)
         now = int(time.time())
         with self.connect() as db:
+            db.execute('BEGIN IMMEDIATE')
+            if parent:
+                owner = db.execute('SELECT login FROM devices WHERE digest=?', (parent,)).fetchone()
+                child = db.execute('SELECT 1 FROM delegations WHERE child=?', (parent,)).fetchone()
+                if not owner or owner[0] != login or child:
+                    raise PermissionError()
             db.execute('DELETE FROM invitations WHERE expires<=?', (now,))
-            db.execute('INSERT INTO invitations VALUES (?,?,?,NULL)',
-                       (self.invitation_digest(origin, ticket), login, now+600))
+            db.execute('DELETE FROM delegations WHERE child IS NULL AND ticket NOT IN (SELECT digest FROM invitations)')
+            digest = self.invitation_digest(origin, ticket)
+            db.execute('INSERT INTO invitations VALUES (?,?,?,NULL)', (digest, login, now+600))
+            if parent:
+                db.execute('INSERT INTO delegations VALUES (?,?,NULL)', (digest, parent))
         return ticket
 
     def redeem(self, origin, ticket, authorization):
@@ -82,9 +96,12 @@ class BrowserAccess:
         with self.connect() as db:
             db.execute('BEGIN IMMEDIATE')
             invite = db.execute('SELECT login,expires,claimed_by FROM invitations WHERE digest=?',(digest,)).fetchone()
-            if not invite or invite[1]<=time.time() or invite[0] not in allowed_users(self.root):
+            if not invite or invite[1]<=time.time() or (invite[0] != LOCAL_OPERATOR and invite[0] not in allowed_users(self.root)):
                 return unavailable
             login, _, claimed = invite
+            parent = db.execute('SELECT parent FROM delegations WHERE ticket=?',(digest,)).fetchone()
+            if parent and not db.execute('SELECT 1 FROM devices WHERE digest=? AND login=?',(parent[0],login)).fetchone():
+                return unavailable
             if claimed:
                 if claimed != device or not db.execute('SELECT 1 FROM devices WHERE digest=? AND login=?',(device,login)).fetchone():
                     return unavailable
@@ -96,6 +113,7 @@ class BrowserAccess:
                     if not db.execute('SELECT 1 FROM devices WHERE code=?',(code,)).fetchone():
                         break
                 db.execute('INSERT INTO devices VALUES (?,?,0,?)',(device,code,login))
+                db.execute('UPDATE delegations SET child=? WHERE ticket=?',(device,digest))
                 db.execute('UPDATE invitations SET claimed_by=? WHERE digest=?',(device,digest))
         return 200, {'approved':True}
 
@@ -104,7 +122,7 @@ class BrowserAccess:
             return None
         with self.connect() as db:
             row = db.execute('SELECT login,expires FROM devices WHERE digest=?',(digest,)).fetchone()
-        if row and (row[0] in allowed_users(self.root) or (row[0] is None and row[1] > time.time())):
+        if row and (row[0] == LOCAL_OPERATOR or row[0] in allowed_users(self.root) or (row[0] is None and row[1] > time.time())):
             return row
         return None
 
@@ -117,7 +135,16 @@ class BrowserAccess:
 
     def revoke(self, code):
         with self.connect() as db:
-            return db.execute('DELETE FROM devices WHERE code=?',(code,)).rowcount == 1
+            db.execute('BEGIN IMMEDIATE')
+            row = db.execute('SELECT digest FROM devices WHERE code=?',(code,)).fetchone()
+            if not row:
+                return False
+            device = (row[0],)
+            db.execute('DELETE FROM invitations WHERE digest IN (SELECT ticket FROM delegations WHERE parent=?)',device)
+            db.execute('DELETE FROM devices WHERE digest IN (SELECT child FROM delegations WHERE parent=?)',device)
+            db.execute('DELETE FROM delegations WHERE parent=? OR child=?',(row[0],row[0]))
+            db.execute('DELETE FROM devices WHERE digest=?',device)
+            return True
 
 
 def folder_label(directory):
@@ -321,7 +348,7 @@ def install(handler, source_file, origin, snapshot, ui_version):
                         active = set()
                         if browsers.database.is_file():
                             with browsers.connect() as db:
-                                active = {digest for digest,user in db.execute('SELECT digest,login FROM devices WHERE login IS NOT NULL') if user in users}
+                                active = {digest for digest,user in db.execute('SELECT digest,login FROM devices WHERE login IS NOT NULL') if user == LOCAL_OPERATOR or user in users}
                         with monitor['PUSH_LOCK']:
                             deleted = False
                             for token,digest in linked.items():
@@ -491,7 +518,7 @@ def install(handler, source_file, origin, snapshot, ui_version):
                 work_rows = None
                 try:
                     sample = snapshot()
-                    overview_result = (200, {**public_overview(sample), 'shared_work':shared})
+                    overview_result = (200, {**public_overview(sample), 'shared_work':shared, 'management_links':True})
                     if shared:
                         work_rows = shared_job_rows(sample)
                 except Exception:
@@ -530,6 +557,23 @@ def install(handler, source_file, origin, snapshot, ui_version):
                 if self.headers.get_content_type() != 'application/json' or not 0 < length <= 256:
                     return reply(self, 400, {'error':'Yêu cầu liên kết không hợp lệ.'})
                 body = json.loads(self.rfile.read(length))
+                if isinstance(body,dict) and body.get('action') == 'invite':
+                    login = identity(self)
+                    parent = None
+                    if old_auth(self):
+                        users = allowed_users(root)
+                        login = next(iter(users)) if len(users) == 1 else LOCAL_OPERATOR
+                    elif login:
+                        row = browser_row(self)
+                        if row and row[0]:
+                            parent = browsers.digest(origin,self.headers.get('Authorization',''))
+                    if not login:
+                        return reply(self, 401, {'error':'Chỉ phiên quản lý được cấp liên kết.'})
+                    try:
+                        ticket = browsers.invite(origin, login, parent)
+                    except PermissionError:
+                        return reply(self, 403, {'error':'Hãy tạo liên kết từ thiết bị quản lý ban đầu.'})
+                    return reply(self, 200, {'ticket':ticket,'expires_in':600})
                 if not isinstance(body,dict) or body.get('action')!='link':
                     return reply(self, 400, {'error':'Hãy dùng liên kết kết nối từ chủ máy.'})
                 return reply(self, *browsers.redeem(origin,body.get('ticket'),self.headers.get('Authorization','')))
@@ -628,10 +672,8 @@ if __name__ == '__main__':
         if url.scheme!='https' or not url.hostname or url.username or url.password or url.query or url.fragment or not re.fullmatch(r'[a-z0-9_-]+',args.host):
             parser.error('Kiểm tra URL HTTPS của Console và ID máy chủ.')
         users = sorted(allowed_users(access.root))
-        if not users:
-            parser.error('Monitor chưa có tài khoản được phép.')
-        login = users[0] if len(users)==1 else input('Email đã cấu hình trên monitor: ').strip().casefold()
-        if login not in users:
+        login = LOCAL_OPERATOR if not users else users[0] if len(users)==1 else input('Email đã cấu hình trên monitor: ').strip().casefold()
+        if login != LOCAL_OPERATOR and login not in users:
             parser.error('Tài khoản chưa được phép.')
         ticket = access.invite(url.scheme+'://'+url.netloc,login)
         print('Mở liên kết riêng dưới đây trên thiết bị của bạn trong vòng 10 phút:')

@@ -11,6 +11,7 @@ with tempfile.TemporaryDirectory() as folder:
             pathlib.Path(folder, name).write_bytes(archive.read(name))
     script = pathlib.Path(folder, 'upgrade_auto.py')
     sys.argv = [str(script), *(sys.argv[1:] or ['--discover'])]
+    sys.path.insert(0, folder)
     runpy.run_path(str(script), run_name='__main__')
 """
 with zipfile.ZipFile(ROOT / 'dft-monitor-update.pyz', 'w') as package:

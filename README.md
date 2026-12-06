@@ -1,4 +1,4 @@
-DFT Console v26.20
+DFT Console v26.21
 
 Chạm tên **PC** hoặc **HP Z840** trên thẻ Tổng quan để mở trực tiếp ứng dụng gốc trong cùng cửa sổ. Các lối tắt đã lưu [PC](https://ginhust.github.io/dft-central/?may=pc) và [HP Z840](https://ginhust.github.io/dft-central/?may=truong) cũng chuyển đến ứng dụng tương ứng.
 
@@ -42,7 +42,7 @@ Gói tìm monitor V2 của tài khoản đang chạy và sao lưu trước khi c
 Để đồng bộ hàng đợi và lịch sử TSP giữa desktop, iPhone và iPad ngoài mạng riêng, chủ máy có thể bật chế độ chỉ xem bằng lệnh sau trên **từng máy Ubuntu**. Khi bật, người truy cập được URL HTTPS của monitor có thể xem ID, thứ tự, thư mục dự án, trạng thái, mã kết quả và thời lượng của tác vụ. Lệnh chạy, đường dẫn tuyệt đối và thao tác thay đổi hàng đợi tiếp tục dùng phiên quản lý.
 
 ```sh
-cd "$(mktemp -d)" && curl -fsSLo dft-monitor-update.pyz 'https://ginhust.github.io/dft-central/dft-monitor-update.pyz?v=26.20' && python3 dft-monitor-update.pyz --discover --share-work
+cd "$(mktemp -d)" && curl -fsSLo dft-monitor-update.pyz 'https://ginhust.github.io/dft-central/dft-monitor-update.pyz?v=26.21' && python3 dft-monitor-update.pyz --discover --share-work
 ```
 
 Cài gói bình thường giữ nguyên lựa chọn chia sẻ của máy. Dùng `--discover --private-work` khi muốn thu hồi chế độ chỉ xem. Khi tab đang mở hoặc thiết bị quay lại ứng dụng, Console lấy danh sách mới từ cùng monitor phục vụ desktop. Hàng đợi phản ánh thứ tự TSP hiện tại. Lịch sử hiển thị các tác vụ đã kết thúc còn trong TSP và cập nhật khi bản ghi bị xóa trên máy.
@@ -61,6 +61,11 @@ tailscale serve status
 Trạng thái cần thấy là `:8443 (tailnet only)`. Thiết bị truy cập cần có quyền tới cổng này trong tailnet. [Tailscale Serve và danh tính người dùng](https://tailscale.com/docs/features/tailscale-serve#identity-headers)
 
 #### Quyền quản lý riêng qua HTTPS công khai
+
+**Điều khiển từ iPhone và iPad.** Trên thiết bị đang quản lý, mở **Cài đặt → Quyền điều khiển → Tạo liên kết cho thiết bị khác**. Chọn **Toàn hệ thống** để cấp quyền cho các máy đang quản lý hoặc chọn riêng một máy. Sao chép liên kết, rồi dán vào **Cài đặt → Quyền điều khiển → Kích hoạt** trong ứng dụng trên thiết bị nhận. Mỗi thiết bị nhận một liên kết riêng, hiệu lực 10 phút. Dùng trực tiếp trong ứng dụng đã thêm vào Màn hình chính để lưu phiên ở đó. Thiết bị dùng lại phiên sau khi tải lại và cập nhật Pages.
+
+Monitor v26.21 hỗ trợ tạo liên kết từ phiên quản lý. Chủ máy cũng có thể cập nhật và lấy liên kết trong cùng một lệnh bằng `python3 dft-monitor-update.pyz --discover --control-link truong` (máy PC dùng `pc`). Tùy chọn `--share-work` chỉ liên quan đến dữ liệu công khai. Nếu máy đã có lệnh `central_auto.py link`, liên kết được tạo từ Terminal cũng dùng được với nút **Kích hoạt**. Khi thu hồi một phiên quản lý, monitor cũng thu hồi các phiên và liên kết mà trình duyệt đó đã cấp. Thiết bị được một trình duyệt cấp quyền có thể chạy các lệnh tác vụ và không thể cấp quyền tiếp.
+
 
 Phần này dành cho người muốn quản lý tác vụ ngay trong Console. Tổng quan luôn đọc API công khai của monitor đã cập nhật. Console tự dùng lại phiên của trình duyệt đã kết nối khi cập nhật giao diện. Nếu đang trong tailnet, Console cũng tự dùng danh tính máy chủ đã xác minh. Trên một trình duyệt mới ngoài tailnet, cài gói monitor mới trên HP, rồi chạy lệnh sau bằng tài khoản sở hữu monitor:
 

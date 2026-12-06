@@ -328,8 +328,7 @@ async function poll(host) {
       if (listed) useOverview(host,station,listed);
     }
     const hasManagedAccess = hasSession || tailnetRoutes.get(host.id)?.active || (station.history && !station.historyError);
-    const sharedList = jobViews.includes(tab) && station.sharedJobs != null;
-    if ((!hasManagedAccess && (!wantsTasks || sharedList)) || Date.now() < station.nextManagedRead) return;
+    if ((!hasManagedAccess && !wantsTasks) || Date.now() < station.nextManagedRead) return;
     // Keep the gauges live while loading optional task details.
     render(host);
     station.nextManagedRead = Date.now()+30000;
@@ -528,6 +527,7 @@ function select(section, keepFilter = false) {
   setMenu(false);
   const menu = menus.find(([id]) => id === section) || menus[0];
   tab = menu[0];
+  if (tab !== 'settings') $('management-access').open=false;
 
   const work = workViews.includes(tab);
   const scoped = work || tab === 'notifications' || tab === 'settings';
@@ -640,13 +640,14 @@ function updateWorkBar() {
     else if (tab !== 'mpi' && s.publicView && !s.data?.shared_work) label='Monitor chưa chia sẻ danh sách tác vụ';
     else if (tab !== 'mpi' && s.data?.shared_work) label='Đang tải danh sách';
     else label='Xem chi tiết trong ứng dụng máy';
-    return '<div>'+hostNameLink(host)+' '+statusBadge(kind,label)+'</div>';
+    const access = s.ok && !s.detail ? `<button type="button" class="access-link" data-manage-host="${esc(host.id)}">Kích hoạt điều khiển</button>` : '';
+    return '<div>'+hostNameLink(host)+' '+statusBadge(kind,label)+' '+access+'</div>';
   });
   $('workhint').hidden = !notes.length;
   patchMarkup($('workhint'),notes.join(''));
 }
 function jobIdentity(job) {
-  return {id:job.hold_key || job.id,command:job.command,directory:job.directory,state:job.state,pid:job.pid || '',code:job.code};
+  return {id:String(job.hold_key || job.id),command:job.command ?? '',directory:job.directory ?? '',state:job.state,pid:String(job.pid ?? ''),code:job.code};
 }
 $('clear-history').onclick = () => clearJobHistory(workHost);
 $('history-targets').onclick = event => {
@@ -665,7 +666,7 @@ async function clearJobHistory(host) {
   let confirmed = 0, failure;
   try {
     for (const entry of entries) {
-      await control(host,'cancel',entry);
+      await executeJob(host,'cancel',entry);
       confirmed++;
     }
   } catch (error) { failure = error; }
@@ -744,6 +745,16 @@ function renderJobs() {
   $('jobtable').classList.toggle('read-only',!managed);
   patchMarkup($('jobtable'),'<table><thead><tr><th>ID</th><th>Tác vụ / thư mục</th><th>Trạng thái</th><th>Thời gian chạy</th>'+(managed?'<th>Thao tác</th>':'')+'</tr></thead><tbody>'+(body || `<tr><td colspan="${managed?5:4}">${empty}</td></tr>`)+'</tbody></table>');
 }
+async function executeJob(host,action,body) {
+  const result = await control(host,action,body);
+  const ok = result && !result.error && result.ok !== false && (result.ok === true ||
+    (action==='rerun' && result.id != null && String(result.source)===String(body.id)) ||
+    (action==='cancel' && ['stop','remove'].includes(result.action)) ||
+    (['hold','resume'].includes(action) && result.action===action) ||
+    (['reorder','swap'].includes(action) && Array.isArray(result.order)));
+  if (!ok) throw Error('Monitor chưa trả kết quả hợp lệ cho lệnh này.');
+  return result;
+}
 async function jobAction(button) {
   const host = hosts.find(h=>h.id === button.dataset.host);
   if (!includesHost(host) || !workViews.includes(tab)) return;
@@ -758,18 +769,18 @@ async function jobAction(button) {
   }
   let body = jobIdentity(job);
   if (['up','down','swap'].includes(action)) {
-    const expected = station.detail.jobs.filter(item=>item.state === 'queued').map(item=>item.id);
-    const index = expected.indexOf(job.id);
+    const expected = station.detail.jobs.filter(item=>item.state === 'queued').map(item=>String(item.id));
+    const index = expected.indexOf(String(job.id));
     if (index < 0) return;
     if (action === 'swap') {
       const other = await ui.ask('ID tác vụ muốn hoán đổi trên '+host.name,{input:true,title:'Hoán đổi hàng đợi'});
       const target = expected.find(id=>String(id) === other);
       if (target === undefined || String(target) === String(job.id)) return;
-      body = {id:job.id,other:target,expected};
+      body = {id:String(job.id),other:target,expected};
     } else {
       const position = index + 1 + (action === 'up' ? -1 : 1);
       if (position < 1 || position > expected.length) return;
-      body = {id:job.id,position,expected};
+      body = {id:String(job.id),position,expected};
       action = 'reorder';
     }
   }
@@ -778,9 +789,20 @@ async function jobAction(button) {
   if (!includesHost(host) || !workViews.includes(tab) || operating) return;
   operating = true;
   render();
-  try { await control(host,action,body); }
-  catch (error) {
-    if (refused(error)) await ui.ask('Máy xử lý thao tác này trong ứng dụng gốc.',{info:true,host,title:host.name});
+  $('work-result').hidden = true;
+  try {
+    const result = await executeJob(host,action,body);
+    if (includesHost(host) && workViews.includes(tab)) {
+      const next = action==='rerun' && result.id!=null ? ' · Tác vụ mới #'+result.id : '';
+      setText($('work-result'),host.name+' đã xác nhận “'+verb.trim()+'” cho tác vụ #'+job.id+next+'.');
+      $('work-result').hidden=false;
+    }
+  } catch (error) {
+    if (refused(error)) {
+      station.detail=null;
+      station.nextManagedRead=0;
+      await ui.ask(host.name+' chưa chấp nhận quyền điều khiển của phiên này. Vào Cài đặt → Quyền điều khiển để dùng liên kết của chủ máy.',{info:true,host,title:host.name});
+    }
     else await ui.alert('Chưa xác nhận thao tác. Hãy kiểm tra trạng thái tác vụ trước khi thử lại. '+error.message);
   } finally {
     await pendingPolls.get(host.id);
@@ -964,7 +986,7 @@ function setRail(collapsed){
 $('rail-toggle').onclick = () => mobileNav.matches ? setMenu(false) : setRail(!document.body.classList.contains('rail-collapsed'));
 setRail(store.get('ui:rail-collapsed') ?? false);
 
-globalThis.DFTCanReload = () => !DFTBrowser.preparing() && !operating && !$('action-dialog').open && ![...document.querySelectorAll('input,textarea')].some(el=>el.value && document.activeElement === el);
+globalThis.DFTCanReload = () => !DFTBrowser.preparing() && !operating && !(tab==='settings' && $('management-access').open && ($('access-input').value || $('access-url').value)) && !$('action-dialog').open && ![...document.querySelectorAll('input,textarea')].some(el=>el.value && document.activeElement === el);
 function startPreferences(){if(hosts.length)DFTSync.start({store,request,status:(text,kind)=>patchMarkup($('sync-status'),statusBadge(kind,text)),host:hosts.find(h=>h.id==='pc')||hosts[0],apply:p=>{
   if(typeof p.artOff==='boolean' && p.artOff!==document.body.classList.contains('art-off'))setArt(p.artOff);
   if(typeof p.railCollapsed==='boolean' && p.railCollapsed!==document.body.classList.contains('rail-collapsed'))setRail(p.railCollapsed);

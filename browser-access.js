@@ -4,8 +4,16 @@ globalThis.DFTBrowser = (() => {
   const pendingKey = host=>'browser-link:'+host.url;
   const active = new Set();
   const nextTry = new Map();
-  let timer, invitation, preparing = false, openedInvite = false;
+  let timer, invitation, offer, preparing = false, openedInvite = false;
   function capture() {
+    if (location.hash.startsWith('#manage=')) {
+      offer=location.href;
+      const url=new URL(location.href);
+      url.hash='';url.searchParams.set('muc','settings');
+      history.replaceState(history.state,'',url);
+      dispatchEvent(new Event('dft-management-offer'));
+      return;
+    }
     if (!location.hash.startsWith('#connect=')) return;
     openedInvite = true;
     invitation = location.hash.slice(9);
@@ -18,11 +26,13 @@ globalThis.DFTBrowser = (() => {
     const entry = store.get(sessionKey(host));
     return entry?.approved === true && /^dftb1[.][A-Za-z0-9_-]{43}$/.test(entry.credential) ? entry.credential : null;
   }
-  function report(text) {
-    if (!openedInvite || navigator.standalone || matchMedia('(display-mode: standalone)').matches) return;
+  const messages = new Map();
+  function report(text,host) {
+    if (!openedInvite) return;
     const status = document.getElementById('link-status');
-    status.textContent = text;
-    status.hidden = !text;
+    messages.set(host?.id || '',text);
+    status.textContent = [...messages.values()].filter(Boolean).join(' ');
+    status.hidden = !status.textContent;
   }
   function changed(host) {
     dispatchEvent(new CustomEvent('dft-browser-change',{detail:host.id}));
@@ -37,7 +47,7 @@ globalThis.DFTBrowser = (() => {
   async function stage(host,ticket) {
     const bytes = new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(ticket)));
     const linkId = Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('');
-    if (store.get(sessionKey(host))?.linkId === linkId) return;
+    if (store.get(sessionKey(host))?.approved && store.get(sessionKey(host))?.linkId === linkId) return true;
     const key = pendingKey(host);
     if (store.get(key)?.ticket === ticket) return;
     const secret = crypto.getRandomValues(new Uint8Array(32));
@@ -61,7 +71,7 @@ globalThis.DFTBrowser = (() => {
     const key = pending ? pendingKey(host) : sessionKey(host);
     if (pending && pending.until <= Date.now()) {
       forget(key);
-      report('Liên kết '+host.name+' đã hết hạn. Hãy mở một liên kết mới từ chủ máy.');
+      report('Liên kết '+host.name+' đã hết hạn. Hãy mở một liên kết mới từ chủ máy.',host);
       return;
     }
     try {
@@ -70,18 +80,18 @@ globalThis.DFTBrowser = (() => {
       if (result.approved) {
         save(sessionKey(host),{credential:entry.credential,approved:true,...(pending ? {linkId:pending.linkId} : {})});
         if (pending) forget(key);
-        report('');
+        report(host.name+' đã cấp quyền điều khiển trên thiết bị này.',host);
         changed(host);
       } else if (pending && [400,401,403,404,409,410].includes(result.status)) {
         forget(key);
         report(result.status===410 ? 'Liên kết '+host.name+' đã hết hạn hoặc đã dùng. Hãy mở liên kết mới.' :
-          'Máy '+host.name+' chưa chấp nhận liên kết. Kiểm tra bản cập nhật monitor trên máy.');
+          'Máy '+host.name+' chưa chấp nhận liên kết. Kiểm tra bản cập nhật monitor trên máy.',host);
       } else if (!pending && result.status===401) {
         // Only discard an old, never-activated request. Approved sessions are server-revocable.
         forget(key);
       }
     } catch {
-      if (pending) report('Chưa lưu được kết nối với '+host.name+'. Console sẽ tự thử lại.');
+      if (pending) report('Chưa lưu được kết nối với '+host.name+'. Console sẽ tự thử lại.',host);
     }
   }
   function poll() {
@@ -100,23 +110,47 @@ globalThis.DFTBrowser = (() => {
     }
     if (waiting) timer=setTimeout(poll,10000);
   }
-  async function applyInvite() {
-    if (invitation !== undefined) {
-      const match = /^([a-z0-9_-]+)[.]([A-Za-z0-9_-]{43})$/.exec(invitation);
-      invitation = undefined;
+  function parseTickets(fragment) {
+    const tickets = fragment.split('~');
+    const seen = new Set();
+    return tickets.map(value=>{
+      const match = /^([a-z0-9_-]+)[.]([A-Za-z0-9_-]{43})$/.exec(value);
       const host = match && hosts.find(h=>h.id===match[1]);
-      if (!host) report('Liên kết máy không hợp lệ.');
-      else {
-        preparing = true;
-        const prepare = ()=>stage(host,match[2]);
-        try {
-          if (navigator.locks) await navigator.locks.request('dft-link:'+host.url,prepare);
-          else await prepare();
-        } catch { report('Trình duyệt chưa cho phép lưu kết nối. Hãy mở lại liên kết trong cửa sổ thường.'); }
-        finally { preparing = false; }
+      if (!host || seen.has(host.id)) throw Error('Liên kết điều khiển không hợp lệ.');
+      seen.add(host.id);
+      return {host,ticket:match[2]};
+    });
+  }
+  async function accept(fragment) {
+    const entries = parseTickets(fragment);
+    const pending = [], ready = [];
+    openedInvite = true;
+    preparing = true;
+    try {
+      for (const {host,ticket} of entries) {
+        const prepare = ()=>stage(host,ticket);
+        const activeHere = navigator.locks ? await navigator.locks.request('dft-link:'+host.url,prepare) : await prepare();
+        (activeHere ? ready : pending).push(host.name);
+        report(activeHere ? host.name+' đã kích hoạt.' : 'Đang kiểm tra quyền trên '+host.name+'.',host);
+        nextTry.delete(host.id);
       }
-    }
-    poll();
+    } finally {preparing=false;poll();}
+    return {ready,pending};
+  }
+  async function applyInvite() {
+    const value=invitation;
+    invitation=undefined;
+    if (value === undefined) {poll();return;}
+    try {await accept(value);}
+    catch(error) {report(error.message);}
+  }
+  async function importLink(value) {
+    let url;
+    try {url=new URL(value.trim());} catch {throw Error('Hãy dán toàn bộ liên kết điều khiển của DFT Console.');}
+    const home = new URL('./',location.href);
+    if (url.origin!==home.origin || (url.pathname!==home.pathname && url.pathname!==home.pathname+'index.html') ||
+        url.username || url.password || !/^#(manage|connect)=/.test(url.hash)) throw Error('Liên kết không thuộc DFT Console này.');
+    return accept(url.hash.slice(url.hash.indexOf('=')+1));
   }
   function start() {
     void applyInvite();
@@ -130,5 +164,5 @@ globalThis.DFTBrowser = (() => {
       if (host || hosts.some(h=>pendingKey(h)===event.key)) poll();
     });
   }
-  return {start,credential,preparing:()=>preparing || invitation!==undefined};
+  return {start,credential,importLink,takeOffer(){const link=offer;offer=undefined;return link;},preparing:()=>preparing || invitation!==undefined};
 })();

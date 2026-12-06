@@ -184,6 +184,48 @@ class AutoConnectionTests(unittest.TestCase):
         self.assertEqual(shared_job_rows({'jobs':[]}),[])
         self.assertIsNone(shared_job_rows({'jobs':jobs,'queue_error':'bad'}))
 
+    def test_manager_can_grant_a_mobile_session_and_revoke_the_family(self):
+        from central_auto import BrowserAccess
+        api = '/api/central-browser'
+        def issue(key=None, origin=ORIGIN):
+            return self.request(api,user='',origin=origin,extra={'Authorization':key} if key else {},body={'action':'invite'})
+        def claim(ticket, key):
+            return self.request(api,user='',extra={'Authorization':key},body={'action':'link','ticket':ticket})
+        def read(key):
+            return self.request('/api/central-detail',user='',extra={'Authorization':key})[0]
+        self.assertEqual(issue()[0],401)
+        self.assertEqual(issue('Bearer legacy','https://not-console.example')[0],403)
+        parent='Bearer dftb1.' + 'P'*43
+        child='Bearer dftb1.' + 'C'*43
+        sibling='Bearer dftb1.' + 'S'*43
+        a=issue('Bearer legacy')
+        self.assertEqual(a[0],200)
+        self.assertEqual(a[1]['Cache-Control'],'no-store')
+        self.assertEqual(claim(a[2]['ticket'],parent)[0],200)
+        ticket=issue(parent)[2]['ticket']
+        pending=issue(parent)[2]['ticket']
+        self.assertEqual(claim(ticket,child)[0],200)
+        self.assertEqual(claim(ticket,child)[0],200)
+        self.assertEqual(claim(ticket,sibling)[0],410)
+        self.assertEqual(read(child),200)
+        self.assertEqual(issue(child)[0],403)
+        access=BrowserAccess(self.root)
+        with access.connect() as db:
+            code=db.execute('SELECT code FROM devices WHERE digest=?',(access.digest(ORIGIN,parent),)).fetchone()[0]
+        self.assertTrue(access.revoke(code))
+        self.assertEqual(read(parent),401)
+        self.assertEqual(read(child),401)
+        self.assertEqual(claim(pending,sibling)[0],410)
+
+    def test_local_owner_on_a_monitor_without_tailnet_logins(self):
+        (self.root / '.central-users.json').write_text('[]')
+        api='/api/central-browser'
+        response=self.request(api,user='',extra={'Authorization':'Bearer legacy'},body={'action':'invite'})
+        key={'Authorization':'Bearer dftb1.' + 'T'*43}
+        self.assertEqual(self.request(api,user='',extra=key,body={'action':'link','ticket':response[2]['ticket']})[0],200)
+        self.assertEqual(self.request('/api/central-detail',user='',extra=key)[0],200)
+        self.assertEqual(self.request('/api/central-detail',user=':local-monitor-owner:')[0],401)
+
     def test_user_origin_and_listener_are_required(self):
         self.assertEqual(self.request(user='mallory@example.com')[0], 401)
         self.assertEqual(self.request(user='')[0], 401)

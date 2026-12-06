@@ -4,15 +4,15 @@ const fs = require('node:fs');
 const path = require('node:path');
 const http = require('node:http');
 const root = path.resolve(__dirname, '..');
-const staticFiles = ['index.html','styles.css','hosts.js','browser-access.js','app.js','telemetry.js','device-sync.js','device-notices.js','notice-data.js','notify-worker.js','updates.js','sw.js','manifest.webmanifest','icon.svg','lotus.svg','icon-180.png','icon-192.png','icon-512.png','banner.webp','waves.webp','pc.webp','truong.webp'];
-let release = '26.20';
+const staticFiles = ['index.html','styles.css','hosts.js','browser-access.js','app.js','telemetry.js','device-sync.js','device-notices.js','management-access.js','notice-data.js','notify-worker.js','updates.js','sw.js','manifest.webmanifest','icon.svg','lotus.svg','icon-180.png','icon-192.png','icon-512.png','banner.webp','waves.webp','pc.webp','truong.webp'];
+let release = '26.21';
 const server = http.createServer((req,res) => {
   const file = new URL(req.url,'http://local').pathname.slice(1) || 'index.html';
   if (!staticFiles.includes(file)) {res.writeHead(404);res.end();return;}
   const type = {'.html':'text/html','.css':'text/css','.js':'application/javascript','.svg':'image/svg+xml','.webp':'image/webp','.png':'image/png'};
   res.setHeader('Content-Type', type[path.extname(file)] || 'application/json');
   const contents=fs.readFileSync(path.join(root,file));
-  res.end(['index.html','sw.js'].includes(file)?contents.toString().replaceAll('26.20',release):contents);
+  res.end(['index.html','sw.js'].includes(file)?contents.toString().replaceAll('26.21',release):contents);
 });
 const snapshot = {
   cpu: 72.4, threads: 192, physical_cores: 96, cpu_model: 'AMD EPYC (test fixture)',
@@ -58,7 +58,7 @@ const snapshot = {
           if(action==='hold')job.state='held';if(action==='resume'||action==='rerun')job.state='queued';
           if(action==='cancel')dataByHost[host].jobs=jobs.filter(j=>j!==job);
           if(action==='reorder'){const others=jobs.filter(j=>j!==job),queued=others.filter(j=>j.state==='queued');queued.splice(body.position-1,0,job);dataByHost[host].jobs=[...others.filter(j=>j.state!=='queued'),...queued]}
-          if(action==='swap'){const other=jobs.find(j=>j.id===body.other),a=jobs.indexOf(job),b=jobs.indexOf(other);[jobs[a],jobs[b]]=[jobs[b],jobs[a]]}
+          if(action==='swap'){const other=jobs.find(j=>String(j.id)===String(body.other)),a=jobs.indexOf(job),b=jobs.indexOf(other);[jobs[a],jobs[b]]=[jobs[b],jobs[a]]}
         }
         data=action.startsWith('push/')?notices[host]:{ok:true};
       } else data=dataByHost[host];
@@ -360,6 +360,102 @@ const snapshot = {
         } finally {await manager.context.close();}
         console.log('PASS: managed reorder and deletion reached fresh iPhone and iPad; resume, failed jobs, empty queues and sharing revocation.');
       } finally {dataByHost.truong.jobs=savedJobs;for(const ctx of guests)await ctx.close();}
+      const controlClients=[], tickets=new Map(), credentials=new Map(), writes=[];
+      const originals=structuredClone(dataByHost);
+      try {
+        const manager=await device();controlClients.push(manager);
+        const headers={'Access-Control-Allow-Origin':base,'Access-Control-Allow-Headers':'Content-Type,Authorization','Access-Control-Allow-Methods':'GET,POST,OPTIONS'};
+        await manager.context.route('**/api/central-browser',route=>{
+          if(route.request().method()==='OPTIONS')return route.fulfill({status:204,headers});
+          const host=new URL(route.request().url()).hostname;
+          const ticket=require('node:crypto').randomBytes(32).toString('base64url');
+          assert.equal(route.request().postDataJSON().action,'invite');tickets.set(ticket,host);
+          return route.fulfill({headers,json:{ticket,expires_in:600}});
+        });
+        await manager.page.evaluate(()=>{select('settings');document.getElementById('management-access').open=true});
+        for(const profile of ['iPhone 13','iPad (gen 7)']){
+          await manager.page.locator('#create-access').click();
+          await manager.page.locator('#dialog-confirm').click();
+          await manager.page.locator('#access-output:visible').waitFor();
+          const link=await manager.page.locator('#access-url').inputValue();
+          assert.match(link,/#manage=pc\.[\w-]{43}~truong\.[\w-]{43}$/);
+          const client=await device(false,{...devices[profile],serviceWorkers:'block'},async ctx=>{
+            await ctx.addInitScript(()=>Object.defineProperty(navigator,'standalone',{get:()=>true}));
+          },tabletEngine);
+          controlClients.push(client);
+          await client.context.route('https://*.tail9fca90.ts.net/**',async route=>{
+            const req=route.request(),u=new URL(req.url()),auth=req.headers().authorization;
+            if(req.method()==='OPTIONS')return route.fulfill({status:204,headers});
+            const body=req.postDataJSON();
+            if(u.pathname==='/api/central-browser' && body?.action==='link' && tickets.get(body.ticket)===u.hostname){
+              assert.match(auth,/^Bearer dftb1\.[\w-]{43}$/);
+              credentials.set(auth,u.hostname);tickets.delete(body.ticket);
+              return route.fulfill({headers,json:{approved:true}});
+            }
+            if(!auth || credentials.get(auth)!==u.hostname){
+              if(u.pathname==='/api/central-overview')return route.fulfill({headers,json:{schema:'dft-overview-v1',shared_work:true,counts:{queued:1},...(u.search?{work:[]}:{}),queue_error:false}});
+              return route.fulfill({status:401,headers,json:{}});
+            }
+            if(u.pathname==='/api/central-control' && body && !body.action.startsWith('push/')){
+              writes.push([profile,u.hostname,body.action]);assert.equal(typeof body.body.id,'string');
+              if(body.body.expected)assert(body.body.expected.every(id=>typeof id==='string'));
+            }
+            return route.fallback();
+          });
+          const page=client.page;
+          if (profile==='iPhone 13') {
+            await page.goto(link);
+            assert.equal(await page.locator('#access-input').inputValue(),link);
+            assert.equal(new URL(page.url()).hash,'');
+            assert(!await page.evaluate(()=>DFTBrowser.credential(hosts[0])));
+          } else {
+            await page.goto(base+'/?muc=queue&host=truong');
+            await page.locator('[data-manage-host=truong]').click();
+            await page.locator('#access-input').fill(link);
+          }
+          await page.locator('#access-form button[type=submit]').click();
+          await page.waitForFunction(()=>state.pc.detail && state.truong.detail);
+          await page.reload();
+          await page.waitForFunction(()=>state.pc.detail && state.truong.detail);
+        }
+        const [desktop,phone,ipad]=controlClients.map(client=>client.page);
+        async function command(page,section,id,action,other){
+          await page.evaluate(s=>{select(s);chooseWorkHost('truong')},section);
+          const table=section==='mpi'?'#mpi-table':'#jobtable';
+          await page.locator(table+' [data-id="'+id+'"][data-action="'+action+'"]').click();
+          if(other){await page.locator('#dialog-input').fill(other);await page.locator('#dialog-confirm').click();}
+          await page.locator('#dialog-confirm').click();
+          await page.locator('#work-result:visible').waitFor();
+          assert.match(await page.locator('#work-result').innerText(),/HP Z840 đã xác nhận/);
+          await page.waitForFunction(()=>!operating);
+        }
+        await command(phone,'queue',1,'hold');
+        await ipad.waitForFunction(()=>state.truong.detail.jobs.find(j=>j.id===1)?.state==='held');
+        await command(ipad,'queue',1,'resume');
+        await phone.waitForFunction(()=>state.truong.detail.jobs.find(j=>j.id===1)?.state==='queued');
+        await command(phone,'queue',2,'up');
+        await command(ipad,'queue',2,'down');
+        await command(phone,'queue',3,'swap','1');
+        await command(ipad,'history',101,'rerun');
+        await command(phone,'mpi',99,'cancel');
+        await command(ipad,'queue',3,'cancel');
+        await desktop.waitForFunction(()=>!state.truong.detail.jobs.some(j=>j.id===99 || j.id===3));
+        assert.deepEqual(dataByHost.pc,originals.pc);
+        assert.equal(writes.length,8);assert(writes.every(([,host])=>host.startsWith('truong.')));
+        dataByHost.truong.jobs.push({id:210,state:'finished',directory:'DFT/Si',command:'finished',pid:'',code:0});
+        await ipad.evaluate(()=>{select('history');chooseWorkHost('truong')});
+        await ipad.locator('#jobtable [data-id="210"]').first().waitFor();
+        await ipad.locator('#clear-history').click();await ipad.locator('#dialog-confirm').click();
+        await ipad.locator('#work-result:visible').waitFor();
+        assert.match(await ipad.locator('#work-result').innerText(),/Đã xóa 1 bản ghi/);
+        await phone.waitForFunction(()=>!state.truong.detail.jobs.some(j=>j.id===210));
+        assert.equal(dataByHost.pc.jobs.filter(j=>j.state==='finished').length,1);
+        assert.equal(tickets.size,0);
+        console.log('PASS: iPhone and iPad activated from the desktop UI, retained independent keys after reload, executed job and MPI commands, cleared only the selected host history, synchronized to peers.');
+      } finally {
+        for(const c of controlClients)await c.context.close();
+        Object.assign(dataByHost,originals);
+      }
       // iPhone Home Screen with empty storage. APNs is substituted with a gesture-checking PushManager.
       const iosPush=await device(false,{...devices['iPhone 13'],serviceWorkers:'block'},async context=>{
         await context.addInitScript(()=>{
@@ -576,6 +672,7 @@ const snapshot = {
       assert.match(await guestCard.innerText(),/Dự án\/Si\/PBE/);
       assert.equal(await guestCard.locator('time').getAttribute('datetime'),'2026-01-02T12:00:00.000Z');
       await guestCard.getByRole('button',{name:'Đánh dấu đã đọc'}).click();
+      await guestCard.locator('[data-status="read"]').waitFor();
       await inboxPage.reload();await inboxPage.locator('.notice-card .notice-source').waitFor();
       assert.match(await guestCard.innerText(),/Đã đọc/);
 
@@ -842,7 +939,7 @@ const snapshot = {
     let rejected=0;
     await a.context.route(controlRoute,route=>{
       const payload=route.request().postDataJSON();
-      if (payload?.action!=='cancel' || payload.body.id!==204) return route.fallback();
+      if (payload?.action!=='cancel' || String(payload.body.id)!=='204') return route.fallback();
       rejected++;
       return route.fulfill({status:409,headers:{'Access-Control-Allow-Origin':base},json:{error:'Trạng thái đã thay đổi'}});
     });
@@ -928,18 +1025,18 @@ const snapshot = {
     // The installed worker contains one complete release, with no machine APIs.
     const cached=await b.page.evaluate(async()=>{
       await navigator.serviceWorker.ready;
-      const cache=await caches.open('dft-central-v26.20');return (await cache.keys()).map(r=>r.url);
+      const cache=await caches.open('dft-central-v26.21');return (await cache.keys()).map(r=>r.url);
     });
-    assert(cached.some(url=>url.endsWith('telemetry.js?v=26.20')));
+    assert(cached.some(url=>url.endsWith('telemetry.js?v=26.21')));
     assert(!cached.some(url=>url.includes('/api/')));
     await b.page.evaluate(()=>store.set('browser-session:'+hosts[1].url,{approved:true,credential:'dftb1.'+'Q'.repeat(43)}));
-    release='26.20.1';
+    release='26.21.1';
     await b.page.evaluate(async()=>{const registration=await navigator.serviceWorker.getRegistration();await registration.update()});
-    await b.page.waitForFunction(()=>document.querySelector('.version')?.textContent.includes('26.20.1'));
+    await b.page.waitForFunction(()=>document.querySelector('.version')?.textContent.includes('26.21.1'));
     assert.equal(await b.page.evaluate(()=>DFTBrowser.credential(hosts[1])),'dftb1.'+'Q'.repeat(43));
     await b.context.setOffline(true);await b.page.reload();
     assert.equal(await b.page.locator('.metric-dial').count(),8);
-    assert((await b.page.locator('.version').innerText()).includes('26.20.1'));
+    assert((await b.page.locator('.version').innerText()).includes('26.21.1'));
     await b.context.setOffline(false);
     console.log('PASS: host command routing, MPI, queue controls, notifications, native UI, offline isolation; 1366x768/1920x1080/2560x1440, internal scrolling, Arial/header; real-value gauges, unknown sensors, 6 widths/all tabs, token-free requests, 2-device settings, offline retry, honest auth failure, release auto-update and offline reload.');
   } finally {await browser.close();await new Promise(resolve=>server.close(resolve))}

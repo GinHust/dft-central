@@ -88,6 +88,18 @@ def configure_work_sharing(path, choice):
         print('Đã tắt chia sẻ danh sách tác vụ cho khách.')
 
 
+def finish_setup(path, args):
+    configure_work_sharing(path, args.share_work)
+    if args.control_link:
+        from central_auto import BrowserAccess, LOCAL_OPERATOR, allowed_users
+        origin = 'https://ginhust.github.io'
+        users = allowed_users(path.parent)
+        login = next(iter(users)) if len(users)==1 else LOCAL_OPERATOR
+        ticket = BrowserAccess(path.parent).invite(origin, login)
+        print('Dán liên kết này trong DFT Console → Cài đặt → Quyền điều khiển trên thiết bị nhận (10 phút):')
+        print(origin + '/dft-central/#manage=' + args.control_link + '.' + ticket)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     location = parser.add_mutually_exclusive_group()
@@ -98,7 +110,10 @@ def main():
     share.add_argument('--share-work', dest='share_work', action='store_true', help='Share read-only job IDs, project folders, status, results and durations with visitors to the monitor URL')
     share.add_argument('--private-work', dest='share_work', action='store_false', help='Restrict job lists to management sessions')
     parser.set_defaults(share_work=None)
+    parser.add_argument('--control-link', metavar='HOST_ID', help='Issue one private Console management link after installation')
     args = parser.parse_args()
+    if args.control_link and not re.fullmatch(r'[a-z0-9_-]+', args.control_link):
+        parser.error('ID máy không hợp lệ.')
     if args.discover:
         found = find_running_monitor()
         if len(found) != 1:
@@ -119,7 +134,7 @@ def main():
             if not destination.is_file():
                 parser.error('Thiếu central_auto.py cạnh monitor đang chạy.')
             if destination.read_bytes() == extension.read_bytes() and revision in source and source == original:
-                configure_work_sharing(path, args.share_work)
+                finish_setup(path, args)
                 print('Monitor đã được cập nhật.')
                 return
             backup_module = destination.with_name('central_auto.py.pre-push')
@@ -134,7 +149,7 @@ def main():
                 temp.write_text(source + '\n' + revision + '\n', encoding='utf-8')
                 shutil.copymode(path, temp)
                 os.replace(temp, path)
-            configure_work_sharing(path, args.share_work)
+            finish_setup(path, args)
             print('Đã cập nhật API Tổng quan. Monitor có theo dõi mã nguồn sẽ tự tải lại.')
             return
         parser.error('Already upgraded; update central_auto.py only for future extension fixes.')
@@ -173,7 +188,7 @@ def main():
     temp.write_text(updated, encoding='utf-8')
     shutil.copymode(path, temp)
     os.replace(temp, path)
-    configure_work_sharing(path, args.share_work)
+    finish_setup(path, args)
     print('Updated:', path, '\nBackup:', backup)
     print('Tổng quan chia sẻ số đo và số tác vụ qua HTTPS. Thiết bị xem không cần đăng nhập.')
     print('For optional Tailscale identity: bind the existing monitor to 127.0.0.1 and expose it through Tailscale Serve.')
