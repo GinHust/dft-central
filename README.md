@@ -1,4 +1,4 @@
-DFT Console v26.19
+DFT Console v26.20
 
 Chạm tên **PC** hoặc **HP Z840** trên thẻ Tổng quan để mở trực tiếp ứng dụng gốc trong cùng cửa sổ. Các lối tắt đã lưu [PC](https://ginhust.github.io/dft-central/?may=pc) và [HP Z840](https://ginhust.github.io/dft-central/?may=truong) cũng chuyển đến ứng dụng tương ứng.
 
@@ -37,7 +37,15 @@ Gói này cũng áp dụng Arial cho toàn bộ nội dung web gốc mà monitor
 python3 dft-monitor-update.pyz
 ```
 
-Gói tìm monitor V2 của tài khoản đang chạy và sao lưu trước khi cập nhật. Chạy gói một lần trên mỗi máy phục vụ số liệu. API chỉ đọc `/api/central-overview` công bố số đo, hai số đếm và tên thư mục đầu tiên đang chạy hoặc đang chờ cho người có thể truy cập địa chỉ máy. Tên dưới thư mục cá nhân hiển thị theo đường dẫn tương đối. Với thư mục tuyệt đối ở nơi khác, monitor gửi tên cuối. Các lệnh điều khiển, đường dẫn tuyệt đối, danh sách tác vụ, thông báo và cài đặt cá nhân tiếp tục dùng API riêng. Nếu monitor không tự tải lại mã nguồn, khởi động lại dịch vụ monitor. Nếu có nhiều monitor, dùng `--file /đường/dẫn/monitor.py` để chọn. Danh sách tài khoản quản lý hiện có được giữ nguyên. Với bản cài mới có thể thêm `--user` để bật danh tính Tailscale cho quản lý. Những lần cập nhật giao diện sau đó không yêu cầu chạy lại gói này.
+Gói tìm monitor V2 của tài khoản đang chạy và sao lưu trước khi cập nhật. Chạy gói một lần trên mỗi máy phục vụ số liệu. API chỉ đọc `/api/central-overview` công bố số đo, hai số đếm và tên thư mục đầu tiên đang chạy hoặc đang chờ cho người có thể truy cập địa chỉ máy. Tên dưới thư mục cá nhân hiển thị theo đường dẫn tương đối. Với thư mục tuyệt đối ở nơi khác, monitor gửi tên cuối. Mặc định danh sách tác vụ dùng API quản lý. Chủ máy có thể bật danh sách chỉ xem như hướng dẫn bên dưới. Nếu monitor không tự tải lại mã nguồn, khởi động lại dịch vụ monitor. Nếu có nhiều monitor, dùng `--file /đường/dẫn/monitor.py` để chọn. Danh sách tài khoản quản lý hiện có được giữ nguyên. Với bản cài mới có thể thêm `--user` để bật danh tính Tailscale cho quản lý. Những lần cập nhật giao diện sau đó không yêu cầu chạy lại gói này.
+
+Để đồng bộ hàng đợi và lịch sử TSP giữa desktop, iPhone và iPad ngoài mạng riêng, chủ máy có thể bật chế độ chỉ xem bằng lệnh sau trên **từng máy Ubuntu**. Khi bật, người truy cập được URL HTTPS của monitor có thể xem ID, thứ tự, thư mục dự án, trạng thái, mã kết quả và thời lượng của tác vụ. Lệnh chạy, đường dẫn tuyệt đối và thao tác thay đổi hàng đợi tiếp tục dùng phiên quản lý.
+
+```sh
+cd "$(mktemp -d)" && curl -fsSLo dft-monitor-update.pyz 'https://ginhust.github.io/dft-central/dft-monitor-update.pyz?v=26.20' && python3 dft-monitor-update.pyz --discover --share-work
+```
+
+Cài gói bình thường giữ nguyên lựa chọn chia sẻ của máy. Dùng `--discover --private-work` khi muốn thu hồi chế độ chỉ xem. Khi tab đang mở hoặc thiết bị quay lại ứng dụng, Console lấy danh sách mới từ cùng monitor phục vụ desktop. Hàng đợi phản ánh thứ tự TSP hiện tại. Lịch sử hiển thị các tác vụ đã kết thúc còn trong TSP và cập nhật khi bản ghi bị xóa trên máy.
 
 Trên iPhone hoặc iPad từ phiên bản 16.4, mở DFT Console từ Màn hình chính, chạm **Thông báo → Bật thông báo trên thiết bị → Cho phép**. Console chuẩn bị khóa và dịch vụ nhận tin trước khi chạm. Mỗi máy chỉ hiện **Đã bật gửi nền** sau khi monitor lưu đăng ký. Có thể thử lại riêng các nguồn còn thiếu bằng nút trong hộp thư. Nếu trước đó đã từ chối, vào **Cài đặt → Thông báo → DFT Console** để cho phép. [WebKit](https://webkit.org/blog/13878/web-push-for-web-apps-on-ios-and-ipados/)
 

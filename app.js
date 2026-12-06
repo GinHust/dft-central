@@ -10,7 +10,8 @@ if (isIPad || /iPhone|iPod/.test(navigator.userAgent)) {
   for (const type of ['gesturestart','gesturechange']) document.addEventListener(type,stopZoom,{passive:false});
   document.addEventListener('touchmove',event=>{if(event.touches.length>1)stopZoom(event)},{passive:false});
 }
-const workViews = ['tasks','queue','history','mpi'];
+const jobViews = ['tasks','queue','history'];
+const workViews = [...jobViews,'mpi'];
 let workHost = null; // A null scope shows all monitors. Actions always name a specific host.
 const visibleHosts = () => workHost ? [workHost] : hosts;
 const includesHost = host => !!host && (!workHost || workHost === host);
@@ -120,7 +121,7 @@ function jobRow(host, stateKey, job, count) {
   const folder = count > 0 ? snapshot.data?.folders?.[stateKey] : null;
   const reported = typeof folder === 'string' && !!folder;
   const fresh = snapshot.ok && !snapshot.data?.queue_error && (snapshot.detail || reported);
-  const canOpen = !running && snapshot.ok && snapshot.detail && !snapshot.detail.queue_error && count > 0;
+  const canOpen = !running && snapshot.ok && (snapshot.detail || snapshot.data?.shared_work) && !snapshot.data?.queue_error && count > 0;
   const title = reported ? folder : job && (folderLabel(job.directory) || job.command || 'Tác vụ #' + job.id);
   const badge = `<span class="job-icon">${icon(running ? 'play' : 'hourglass')}</span>`;
   const heading = `<span class="job-label">${label}</span><b class="job-count">${fmt(count)}</b>`;
@@ -284,12 +285,19 @@ async function readOverview(host,station) {
   if (Date.now() < station.nextOverview) return null;
   const controller = new AbortController(), timeout = setTimeout(()=>controller.abort(),3500);
   try {
-    const response = await fetch(host.url+'/api/central-overview',{
+    const wantsList = jobViews.includes(tab) && includesHost(host);
+    const query = wantsList && station.data?.shared_work === true ? '?work=1' : '';
+    const response = await fetch(host.url+'/api/central-overview'+query,{
       credentials:'omit',redirect:'error',cache:'no-store',signal:controller.signal
     });
     if (response.ok) {
       const sample = await response.json();
       if (sample?.schema === 'dft-overview-v1') return sample;
+    }
+    if (query && [401,403,404].includes(response.status)) {
+      station.sharedJobs = null;
+      station.data = {...station.data,shared_work:false};
+      return readOverview(host,station);
     }
     station.nextOverview = Date.now() + (response.status >= 500 ? 5000 : 60000);
   } catch { station.nextOverview = Date.now()+5000; }
@@ -300,7 +308,9 @@ function useOverview(host,station,sample) {
   station.detail = station.activity = station.nextQueued = null;
   station.accessStatus = null;
   station.publicView = true;
-  rememberReadings(station,sample,false);
+  const {work,...summary} = sample;
+  station.sharedJobs = !sample.queue_error && sample.shared_work === true && Array.isArray(work) ? work : null;
+  rememberReadings(station,summary,false);
   saveReadings(host,station);
 }
 async function poll(host) {
@@ -311,8 +321,15 @@ async function poll(host) {
   if (overview) {
     useOverview(host,station,overview);
     const wantsTasks = workViews.includes(tab) && includesHost(host);
+    // A fresh device first discovers sharing on the lightweight overview.
+    // Render the list immediately, even if an optional management probe is slow.
+    if (wantsTasks && jobViews.includes(tab) && overview.shared_work && !Object.hasOwn(overview,'work')) {
+      const listed = await readOverview(host,station);
+      if (listed) useOverview(host,station,listed);
+    }
     const hasManagedAccess = hasSession || tailnetRoutes.get(host.id)?.active || (station.history && !station.historyError);
-    if ((!hasManagedAccess && !wantsTasks) || Date.now() < station.nextManagedRead) return;
+    const sharedList = jobViews.includes(tab) && station.sharedJobs != null;
+    if ((!hasManagedAccess && (!wantsTasks || sharedList)) || Date.now() < station.nextManagedRead) return;
     // Keep the gauges live while loading optional task details.
     render(host);
     station.nextManagedRead = Date.now()+30000;
@@ -329,6 +346,7 @@ async function poll(host) {
     counts.failed = detail.jobs.filter(job => job.state === 'finished' && job.code != null && job.code !== 0).length;
     const {jobs, mpi, raw, active_directories, ...summary} = detail;
     station.detail = detail;
+    station.sharedJobs = null;
     if (!detail.queue_error) {
       station.activity = jobs.find(job=>job.state==='running') || null;
       station.nextQueued = jobs.find(job=>job.state==='queued') || null;
@@ -375,6 +393,7 @@ async function poll(host) {
     if (station.manageInNative) {station.activity = null;station.nextQueued = null;}
   }
   station.publicView = false;
+  station.sharedJobs = null;
   saveReadings(host,station);
 }
 async function loadReceipts(host) {
@@ -559,6 +578,9 @@ function select(section, keepFilter = false) {
   else url.searchParams.delete('host');
   history.replaceState({...history.state,dftView:{scope:'all',tab}},'',url);
   render();
+  if (jobViews.includes(tab) && !operating && navigator.onLine && !document.hidden) {
+    for (const host of visibleHosts()) if (!state[host.id].detail) void refreshHost(host);
+  }
 }
 function chooseWorkHost(id) {
   const chosen = hosts.find(h=>h.id === id);
@@ -579,6 +601,11 @@ $('work-hosts').addEventListener('keydown', event => {
   chooseWorkHost(tabs[next].dataset.workHost);
   tabs[next].focus();
 });
+function visibleJobs(host) {
+  const station = state[host.id];
+  if (!station.ok || station.data?.queue_error || station.detail?.queue_error) return null;
+  return station.detail?.jobs ?? (station.publicView ? station.sharedJobs : null);
+}
 function finishedJobs(host) {
   const station = state[host.id];
   return station.ok && station.detail && !station.detail.queue_error
@@ -591,22 +618,32 @@ function updateWorkBar() {
   if (workHost) {
     const count = finishedJobs(workHost).length;
     $('clear-history').disabled = operating || !count;
-    $('clear-history').title = count ? `Xóa ${count} tác vụ đã kết thúc trên ${workHost.name}` : 'Chưa có lịch sử có thể xóa trên '+workHost.name;
+    const readOnly = state[workHost.id].publicView && state[workHost.id].sharedJobs != null;
+    $('clear-history').title = readOnly ? 'Mở ứng dụng '+workHost.name+' để quản lý lịch sử.' : count ? `Xóa ${count} tác vụ đã kết thúc trên ${workHost.name}` : 'Chưa có lịch sử có thể xóa trên '+workHost.name;
   } else {
     patchMarkup($('history-targets'),chosen.map(host=>{
       const count = finishedJobs(host).length;
       return `<button type="button" data-clear-host="${esc(host.id)}" ${count && !operating ? '' : 'disabled'}>${icon('server')}${esc(host.name)} <b>${count}</b></button>`;
     }).join(''));
   }
-  const issues = chosen.filter(host=>{
+  const notes = chosen.flatMap(host=>{
     const s = state[host.id];
-    return !s.ok || !s.detail || s.detail.queue_error;
+    const rows = tab === 'mpi' ? null : visibleJobs(host);
+    if (s.ok && s.detail && !s.detail.queue_error) return [];
+    let label, kind='info';
+    if (!s.ok) {
+      label = s.reason === 'Chưa kết nối' ? 'Đang kết nối' : 'Chưa liên lạc được với máy';
+      kind = connectionKind(s);
+    } else if (s.data?.queue_error) {
+      label='Monitor chưa đọc được hàng đợi TSP'; kind='hold_review';
+    } else if (rows) label='Đang đồng bộ · Chỉ xem';
+    else if (tab !== 'mpi' && s.publicView && !s.data?.shared_work) label='Monitor chưa chia sẻ danh sách tác vụ';
+    else if (tab !== 'mpi' && s.data?.shared_work) label='Đang tải danh sách';
+    else label='Xem chi tiết trong ứng dụng máy';
+    return '<div>'+hostNameLink(host)+' '+statusBadge(kind,label)+'</div>';
   });
-  $('workhint').hidden = !issues.length;
-  patchMarkup($('workhint'),issues.map(host=>{
-    const s = state[host.id], kind = s.ok ? 'hold_review' : connectionKind(s);
-    return '<div>'+statusBadge(kind,kind === 'denied' ? 'Chưa có quyền đọc' : 'Chưa đủ dữ liệu')+' '+hostNameLink(host)+'</div>';
-  }).join(''));
+  $('workhint').hidden = !notes.length;
+  patchMarkup($('workhint'),notes.join(''));
 }
 function jobIdentity(job) {
   return {id:job.hold_key || job.id,command:job.command,directory:job.directory,state:job.state,pid:job.pid || '',code:job.code};
@@ -679,22 +716,33 @@ function renderJobs() {
   if (!['tasks','queue','history'].includes(tab)) return;
   updateWorkBar();
   const filter = $('jobfilter').value, query = $('search').value.trim().toLowerCase();
-  const jobs = visibleHosts().flatMap(host=>(state[host.id].detail?.jobs || []).map(job=>({host,job}))).filter(({job}) => {
+  const chosen = visibleHosts();
+  const readable = chosen.filter(host=>visibleJobs(host) != null);
+  const managed = readable.some(host=>!!state[host.id].detail);
+  const jobs = readable.flatMap(host=>visibleJobs(host).map(job=>({host,job}))).filter(({job}) => {
     if (tab === 'history' && job.state !== 'finished') return false;
     if (tab === 'queue' && !['held','queued','hold_review'].includes(job.state)) return false;
     if (tab === 'tasks' && filter !== 'all' && job.state !== filter) return false;
     return !query || [job.id,job.command,job.directory].some(value=>String(value ?? '').toLowerCase().includes(query));
   });
   const titles = {tasks:'Danh sách tác vụ',queue:'Tác vụ trong hàng đợi',history:'Tác vụ đã kết thúc'};
-  setText($('work-title'),titles[tab]+' · '+jobs.length);
+  setText($('work-title'),titles[tab]+' · '+(readable.length ? jobs.length : '—'));
   const body = jobs.map(({host,job}) => {
     const label = job.state === 'finished' && job.code != null
       ? (resultKind(job.code) === 'success' ? 'Hoàn thành' : 'Lỗi '+job.code) : jobLabels[job.state] || job.state;
-    const actions = (jobActions[job.state] || []).map(([action,text])=>jobButton(host,job,action,text));
-    if (job.directory) actions.push(jobButton(host,job,'copy','Sao chép đường dẫn'));
-    return `<tr><td>${sourceName(host)}#${esc(job.id)}</td><td>${esc(job.command)}<div class="path">${esc(job.directory)}</div></td><td>${statusBadge(job.state === 'finished' ? resultKind(job.code) : job.state,label)}</td><td>${elapsed(job.elapsed)}</td><td><div class="row-actions">${actions.join('')}</div></td></tr>`;
+    const editable = !!state[host.id].detail;
+    const actions = editable ? (jobActions[job.state] || []).map(([action,text])=>jobButton(host,job,action,text)) : [];
+    if (editable && job.directory) actions.push(jobButton(host,job,'copy','Sao chép đường dẫn'));
+    const folder = job.directory || (editable ? '' : 'Máy chưa ghi thư mục');
+    const id = job.id == null ? '—' : '#'+esc(job.id);
+    const controls = managed ? `<td><div class="row-actions">${editable ? actions.join('') : 'Chỉ xem'}</div></td>` : '';
+    return `<tr><td>${sourceName(host)}${id}</td><td>${esc(job.command)}<div class="path">${esc(folder)}</div></td><td>${statusBadge(job.state === 'finished' ? resultKind(job.code) : job.state,label)}</td><td>${elapsed(job.elapsed)}</td>${controls}</tr>`;
   }).join('');
-  patchMarkup($('jobtable'),'<table><thead><tr><th>ID</th><th>Tác vụ</th><th>Trạng thái</th><th>Thời gian</th><th>Thao tác</th></tr></thead><tbody>'+(body || '<tr><td colspan="5">Không có tác vụ phù hợp.</td></tr>')+'</tbody></table>');
+  let empty = !readable.length ? 'Chưa nhận được danh sách từ máy.' : query || (tab==='tasks' && filter!=='all') ? 'Không có tác vụ phù hợp.' :
+    tab==='queue' ? 'Không có tác vụ đang chờ hoặc tạm giữ.' : tab==='history' ? 'Chưa có tác vụ đã kết thúc.' : 'Danh sách tác vụ trống.';
+  if (readable.length && readable.length < chosen.length && !body) empty += ' Một số máy chưa có dữ liệu.';
+  $('jobtable').classList.toggle('read-only',!managed);
+  patchMarkup($('jobtable'),'<table><thead><tr><th>ID</th><th>Tác vụ / thư mục</th><th>Trạng thái</th><th>Thời gian chạy</th>'+(managed?'<th>Thao tác</th>':'')+'</tr></thead><tbody>'+(body || `<tr><td colspan="${managed?5:4}">${empty}</td></tr>`)+'</tbody></table>');
 }
 async function jobAction(button) {
   const host = hosts.find(h=>h.id === button.dataset.host);

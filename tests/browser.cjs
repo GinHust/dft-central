@@ -5,14 +5,14 @@ const path = require('node:path');
 const http = require('node:http');
 const root = path.resolve(__dirname, '..');
 const staticFiles = ['index.html','styles.css','hosts.js','browser-access.js','app.js','telemetry.js','device-sync.js','device-notices.js','notice-data.js','notify-worker.js','updates.js','sw.js','manifest.webmanifest','icon.svg','lotus.svg','icon-180.png','icon-192.png','icon-512.png','banner.webp','waves.webp','pc.webp','truong.webp'];
-let release = '26.19';
+let release = '26.20';
 const server = http.createServer((req,res) => {
   const file = new URL(req.url,'http://local').pathname.slice(1) || 'index.html';
   if (!staticFiles.includes(file)) {res.writeHead(404);res.end();return;}
   const type = {'.html':'text/html','.css':'text/css','.js':'application/javascript','.svg':'image/svg+xml','.webp':'image/webp','.png':'image/png'};
   res.setHeader('Content-Type', type[path.extname(file)] || 'application/json');
   const contents=fs.readFileSync(path.join(root,file));
-  res.end(['index.html','sw.js'].includes(file)?contents.toString().replaceAll('26.19',release):contents);
+  res.end(['index.html','sw.js'].includes(file)?contents.toString().replaceAll('26.20',release):contents);
 });
 const snapshot = {
   cpu: 72.4, threads: 192, physical_cores: 96, cpu_model: 'AMD EPYC (test fixture)',
@@ -300,6 +300,66 @@ const snapshot = {
         assert(await phone.page.locator('.header-slogan').isVisible());
         assert(await phone.page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
       } finally {await phone.context.close();}
+      // Two fresh Safari installations observe the same monitor as a desktop manager.
+      const savedJobs=structuredClone(dataByHost.truong.jobs);
+      const guests=[];
+      let sharing=true, queueFault=false;
+      try {
+        for(const profile of ['iPhone 13','iPad (gen 7)']){
+          const context=await tabletEngine.newContext({...devices[profile],serviceWorkers:'block'});
+          guests.push(context);
+          await context.addInitScript(()=>Object.defineProperty(navigator,'standalone',{get:()=>true}));
+          await context.route('https://*.tail9fca90.ts.net*/**',r=>{
+            const req=r.request(),url=new URL(req.url()),hp=url.hostname.startsWith('truong.');
+            const headers={'Access-Control-Allow-Origin':base,'Access-Control-Allow-Headers':'Content-Type,Authorization'};
+            if(req.method()==='OPTIONS')return r.fulfill({status:204,headers});
+            if(url.pathname!=='/api/central-overview')return r.fulfill({status:401,headers,json:{}});
+            assert.equal(req.headers().authorization,undefined);
+            const allowed=hp && sharing;
+            const jobs=hp?dataByHost.truong.jobs:[];
+            const rows=jobs.map(({id,state,code,elapsed,directory})=>({id:String(id),state,code,elapsed,directory:directory?.replace(/^\/home\/[^/]+\//,'') || null}));
+            return r.fulfill({headers,json:{schema:'dft-overview-v1',shared_work:allowed,queue_error:hp&&queueFault,
+              counts:{running:1,queued:jobs.filter(j=>j.state==='queued').length},...(allowed && url.searchParams.has('work')?{work:queueFault?null:rows}:{})}});
+          });
+          const page=await context.newPage();page.setDefaultTimeout(12000);
+          await page.goto(base+'/?muc=queue&host=truong');
+          await page.waitForFunction(()=>document.querySelector('#jobtable tbody tr')?.innerText.includes('#1'));
+        }
+        const pages=guests.map(c=>c.pages()[0]);
+        const ids=page=>page.locator('#jobtable tbody tr td:first-child').allTextContents();
+        const manager=await device();
+        try {
+          await manager.page.evaluate(()=>{chooseWorkHost('truong');select('queue');chooseWorkHost('truong')});
+          await manager.page.locator('[data-id="2"][data-action="up"]').click();
+          await manager.page.locator('#dialog-confirm').click();
+          for(const page of pages){
+            await page.waitForFunction(()=>Array.from(document.querySelectorAll('#jobtable tbody td:first-child'), c=>c.textContent).join(',')==='#100,#2,#1,#3');
+            assert.deepEqual(await ids(page),['#100','#2','#1','#3']);
+            assert.equal(await page.locator('#jobtable [data-action]').count(),0);
+            assert.equal(await page.locator('#clear-history').isDisabled(),true);
+            await page.evaluate(()=>select('history'));
+            await page.waitForFunction(()=>document.querySelector('#jobtable tbody td')?.textContent==='#101');
+          }
+          await manager.page.evaluate(()=>select('history'));
+          await manager.page.locator('#clear-history').click();await manager.page.locator('#dialog-confirm').click();
+          for(const page of pages)await page.waitForFunction(()=>document.getElementById('jobtable').textContent.includes('Chưa có tác vụ đã kết thúc'));
+          dataByHost.truong.jobs.push({id:0,state:'finished',code:2,directory:'/home/user/Si mới/PBE',elapsed:62});
+          for(const page of pages){
+            await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));
+            await page.waitForFunction(()=>document.getElementById('jobtable').textContent.includes('Si mới/PBE'));
+            assert.match(await page.locator('#jobtable').innerText(),/Lỗi 2/);
+            assert(!((await page.locator('#jobtable').innerText()).includes('/home/user')));
+            assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+          }
+          queueFault=true;
+          await pages[0].waitForFunction(()=>document.getElementById('workhint').textContent.includes('chưa đọc được hàng đợi TSP'));
+          assert.match(await pages[0].locator('#jobtable').innerText(),/Chưa nhận được danh sách/);
+          queueFault=false;sharing=false;
+          await pages[1].waitForFunction(()=>document.getElementById('workhint').textContent.includes('chưa chia sẻ'));
+          assert.doesNotMatch(await pages[1].locator('#jobtable').innerText(),/Si mới/);
+        } finally {await manager.context.close();}
+        console.log('PASS: managed reorder and deletion reached fresh iPhone and iPad; resume, failed jobs, empty queues and sharing revocation.');
+      } finally {dataByHost.truong.jobs=savedJobs;for(const ctx of guests)await ctx.close();}
       // iPhone Home Screen with empty storage. APNs is substituted with a gesture-checking PushManager.
       const iosPush=await device(false,{...devices['iPhone 13'],serviceWorkers:'block'},async context=>{
         await context.addInitScript(()=>{
@@ -868,18 +928,18 @@ const snapshot = {
     // The installed worker contains one complete release, with no machine APIs.
     const cached=await b.page.evaluate(async()=>{
       await navigator.serviceWorker.ready;
-      const cache=await caches.open('dft-central-v26.19');return (await cache.keys()).map(r=>r.url);
+      const cache=await caches.open('dft-central-v26.20');return (await cache.keys()).map(r=>r.url);
     });
-    assert(cached.some(url=>url.endsWith('telemetry.js?v=26.19')));
+    assert(cached.some(url=>url.endsWith('telemetry.js?v=26.20')));
     assert(!cached.some(url=>url.includes('/api/')));
     await b.page.evaluate(()=>store.set('browser-session:'+hosts[1].url,{approved:true,credential:'dftb1.'+'Q'.repeat(43)}));
-    release='26.19.1';
+    release='26.20.1';
     await b.page.evaluate(async()=>{const registration=await navigator.serviceWorker.getRegistration();await registration.update()});
-    await b.page.waitForFunction(()=>document.querySelector('.version')?.textContent.includes('26.19.1'));
+    await b.page.waitForFunction(()=>document.querySelector('.version')?.textContent.includes('26.20.1'));
     assert.equal(await b.page.evaluate(()=>DFTBrowser.credential(hosts[1])),'dftb1.'+'Q'.repeat(43));
     await b.context.setOffline(true);await b.page.reload();
     assert.equal(await b.page.locator('.metric-dial').count(),8);
-    assert((await b.page.locator('.version').innerText()).includes('26.19.1'));
+    assert((await b.page.locator('.version').innerText()).includes('26.20.1'));
     await b.context.setOffline(false);
     console.log('PASS: host command routing, MPI, queue controls, notifications, native UI, offline isolation; 1366x768/1920x1080/2560x1440, internal scrolling, Arial/header; real-value gauges, unknown sensors, 6 widths/all tabs, token-free requests, 2-device settings, offline retry, honest auth failure, release auto-update and offline reload.');
   } finally {await browser.close();await new Promise(resolve=>server.close(resolve))}

@@ -75,12 +75,29 @@ def capture_completion(source):
     return result
 
 
+def configure_work_sharing(path, choice):
+    if choice is None:
+        return
+    setting = path.with_name('.central-share-work')
+    if choice:
+        setting.touch(mode=0o600, exist_ok=True)
+        print('Đã chia sẻ danh sách tác vụ chỉ đọc cho thiết bị truy cập được URL của máy.')
+    else:
+        if setting.exists():
+            setting.unlink()
+        print('Đã tắt chia sẻ danh sách tác vụ cho khách.')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     location = parser.add_mutually_exclusive_group()
     location.add_argument('--file', default='monitor.py')
     location.add_argument('--discover', action='store_true', help='Find the running V2 monitor for the current Ubuntu user')
     parser.add_argument('--user', action='append', help='Allowed Tailscale login; repeat for multiple users')
+    share = parser.add_mutually_exclusive_group()
+    share.add_argument('--share-work', dest='share_work', action='store_true', help='Share read-only job IDs, project folders, status, results and durations with visitors to the monitor URL')
+    share.add_argument('--private-work', dest='share_work', action='store_false', help='Restrict job lists to management sessions')
+    parser.set_defaults(share_work=None)
     args = parser.parse_args()
     if args.discover:
         found = find_running_monitor()
@@ -102,6 +119,7 @@ def main():
             if not destination.is_file():
                 parser.error('Thiếu central_auto.py cạnh monitor đang chạy.')
             if destination.read_bytes() == extension.read_bytes() and revision in source and source == original:
+                configure_work_sharing(path, args.share_work)
                 print('Monitor đã được cập nhật.')
                 return
             backup_module = destination.with_name('central_auto.py.pre-push')
@@ -116,6 +134,7 @@ def main():
                 temp.write_text(source + '\n' + revision + '\n', encoding='utf-8')
                 shutil.copymode(path, temp)
                 os.replace(temp, path)
+            configure_work_sharing(path, args.share_work)
             print('Đã cập nhật API Tổng quan. Monitor có theo dõi mã nguồn sẽ tự tải lại.')
             return
         parser.error('Already upgraded; update central_auto.py only for future extension fixes.')
@@ -154,6 +173,7 @@ def main():
     temp.write_text(updated, encoding='utf-8')
     shutil.copymode(path, temp)
     os.replace(temp, path)
+    configure_work_sharing(path, args.share_work)
     print('Updated:', path, '\nBackup:', backup)
     print('Tổng quan chia sẻ số đo và số tác vụ qua HTTPS. Thiết bị xem không cần đăng nhập.')
     print('For optional Tailscale identity: bind the existing monitor to 127.0.0.1 and expose it through Tailscale Serve.')

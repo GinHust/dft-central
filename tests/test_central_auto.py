@@ -155,6 +155,35 @@ class AutoConnectionTests(unittest.TestCase):
         self.assertEqual(public_overview({'jobs':jobs})['folders'],{'running':None,'queued':'batch'})
         self.assertEqual(public_overview({'jobs':jobs,'queue_error':'private'})['folders'],{})
 
+    def test_opt_in_work_feed_preserves_order_and_revocation(self):
+        from central_auto import shared_job_rows
+        path = '/api/central-overview?work=1'
+        self.assertNotIn('work',self.request(path,user='')[2])
+        marker = self.root / '.central-share-work'
+        marker.touch()
+        self.assertTrue(self.request('/api/central-overview',user='')[2]['shared_work'])
+        self.assertNotIn('work',self.request('/api/central-overview',user='')[2])
+        status, headers, result = self.request(path,user='')
+        self.assertEqual((status, headers['Cache-Control']), (200,'no-store'))
+        self.assertEqual(result['work'][0]['state'],'running')
+        self.assertEqual(self.request(path,user='',body={'action':'cancel'})[0],405)
+        self.assertEqual(self.request(path,user='',origin='https://another.example')[0],403)
+        self.assertEqual(self.request('/api/central-control',user='')[0],401)
+        marker.unlink()
+        self.assertNotIn('work',self.request(path,user='')[2])
+        jobs = [{'id':'0','state':'finished','code':0,'elapsed':0,'directory':'/home/private/dự án/Si'},
+                {'id':'12','state':'queued','command':'private command','label':'private'},
+                {'id':'internal key','original_id':'4','state':'held','pid':18,'hold_key':'private'},
+                {'id':'5','state':'queued','directory':'/private/calc'}]
+        rows = shared_job_rows({'jobs':jobs})
+        self.assertEqual([r['id'] for r in rows],['0','12','4','5'])
+        self.assertEqual((rows[0]['directory'],rows[-1]['directory']),('dự án/Si','calc'))
+        self.assertEqual((rows[0]['code'],rows[0]['elapsed']), (0,'0'))
+        self.assertEqual(set(rows[0]),{'id','state','directory','code','elapsed'})
+        self.assertNotIn('private',json.dumps(rows))
+        self.assertEqual(shared_job_rows({'jobs':[]}),[])
+        self.assertIsNone(shared_job_rows({'jobs':jobs,'queue_error':'bad'}))
+
     def test_user_origin_and_listener_are_required(self):
         self.assertEqual(self.request(user='mallory@example.com')[0], 401)
         self.assertEqual(self.request(user='')[0], 401)

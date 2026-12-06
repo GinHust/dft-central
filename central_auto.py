@@ -222,6 +222,27 @@ def public_overview(sample):
     }
 
 
+def shared_job_rows(sample):
+    """Return queue order and calculation results from the very same TSP snapshot."""
+    if sample.get('queue_error') or not isinstance(sample.get('jobs'), list):
+        return None
+    rows = []
+    for job in sample['jobs']:
+        if not isinstance(job, dict):
+            continue
+        state = job.get('state')
+        if state not in ('queued', 'running', 'held', 'hold_review', 'finished'):
+            continue
+        # A held row can be keyed by an internal hold identifier. Show its original TSP ID.
+        job_id = job.get('original_id', job.get('id'))
+        elapsed = str(job.get('elapsed') or '') if job.get('elapsed') != 0 else '0'
+        rows.append({'id':str(job_id) if re.fullmatch(r'[0-9]+', str(job_id)) else None,
+                     'state':state, 'directory':folder_label(job.get('directory')),
+                     'code':job.get('code') if type(job.get('code')) is int else None,
+                     'elapsed':elapsed if re.fullmatch(r'[0-9]+(?:[.:][0-9]+)*[smhd]?', elapsed) else None})
+    return rows
+
+
 def overview_subscription(sub, origin):
     """A public subscriber can supply only a push-service endpoint and its browser keys."""
     if not isinstance(sub, dict):
@@ -260,9 +281,13 @@ def install(handler, source_file, origin, snapshot, ui_version):
     old_send_header = handler.send_header
     old_send = handler.send
     overview_route = '/api/central-overview'
+    work_route = overview_route + '?work=1'
+    sharing_file = root / '.central-share-work'
     overview_lock = threading.Lock()
     overview_until = 0.0
     overview_result = None
+    work_rows = None
+    sharing_active = False
     push_route = '/api/central-push'
     public_push_route = '/api/central-overview-push'
     browser_route = '/api/central-browser'
@@ -456,22 +481,29 @@ def install(handler, source_file, origin, snapshot, ui_version):
         return reply(self, status, {'registered': True} if status == 200 else {'error': result.get('error')})
 
     def overview(self):
-        nonlocal overview_result, overview_until
+        nonlocal overview_result, overview_until, work_rows, sharing_active
         if self.headers.get('Origin') not in (None, origin):
             return reply(self, 403, {'error': 'Origin denied'})
-        # Concurrent dashboards share a single monitor sample per second.
         with overview_lock:
-            if time.monotonic() >= overview_until:
+            shared = sharing_file.is_file()
+            if time.monotonic() >= overview_until or shared != sharing_active:
+                sharing_active = shared
+                work_rows = None
                 try:
-                    overview_result = (200, public_overview(snapshot()))
+                    sample = snapshot()
+                    overview_result = (200, {**public_overview(sample), 'shared_work':shared})
+                    if shared:
+                        work_rows = shared_job_rows(sample)
                 except Exception:
                     overview_result = (503, {'error': 'Monitor unavailable'})
                 overview_until = time.monotonic() + 1
-            result = overview_result
-        return reply(self, *result)
+            status, data = overview_result
+            if self.path == work_route and shared and status == 200:
+                data = {**data, 'work':work_rows}
+        return reply(self, status, data)
 
     def get(self):
-        if self.path == overview_route:
+        if self.path in (overview_route, work_route):
             return overview(self)
         if self.path == browser_route:
             try:
@@ -488,7 +520,7 @@ def install(handler, source_file, origin, snapshot, ui_version):
         return old_get(self)
 
     def post(self):
-        if self.path == overview_route:
+        if self.path in (overview_route, work_route):
             return reply(self, 405, {'error': 'Read only'})
         if self.path == browser_route:
             if self.headers.get('Origin') != origin:
@@ -512,12 +544,12 @@ def install(handler, source_file, origin, snapshot, ui_version):
         return old_post(self)
 
     def options(self):
-        if self.path in routes or self.path == overview_route:
+        if self.path in routes or self.path in (overview_route, work_route):
             if self.headers.get('Origin') != origin:
                 return reply(self, 403, {'error': 'Origin denied'})
             self.central_verified = True
             self.send_response(204)
-            self.send_header('Access-Control-Allow-Methods', 'GET, OPTIONS' if self.path == overview_route else 'GET, POST, OPTIONS')
+            self.send_header('Access-Control-Allow-Methods', 'GET, OPTIONS' if self.path in (overview_route, work_route) else 'GET, POST, OPTIONS')
             self.send_header('Access-Control-Allow-Headers', 'Content-Type, Authorization')
             self.end_headers()
             return
