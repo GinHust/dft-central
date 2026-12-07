@@ -4,6 +4,11 @@ globalThis.DFTDeviceNotices = (() => {
   const status = new Map();
   const button = document.getElementById('enable-notices');
   const hint = document.getElementById('device-notice-status');
+  const switches = document.createElement('div');
+  switches.className = 'notice-host-switches';
+  switches.setAttribute('aria-label','Thông báo từ từng máy');
+  document.querySelector('.device-notice-head').after(switches);
+  const hostEnabled = host => store.get('ui:notice-host:'+host.id) !== false;
   const privateRoute = '/api/central-push', publicRoute = '/api/central-overview-push';
   const supported = 'Notification' in window && 'serviceWorker' in navigator &&
     ('PushManager' in window || 'pushManager' in (globalThis.ServiceWorkerRegistration?.prototype || {}));
@@ -14,7 +19,7 @@ globalThis.DFTDeviceNotices = (() => {
   const active = () => supported && Notification.permission === 'granted' && optedIn;
   for (const host of hosts) status.set(host.id,{busy:false,registered:false,retry:0});
   function render() {
-    const records = [...status.values()];
+    const records = hosts.filter(hostEnabled).map(host=>status.get(host.id));
     const allowed = supported && Notification.permission === 'granted';
     const denied = supported && Notification.permission === 'denied';
     let markup;
@@ -28,13 +33,52 @@ globalThis.DFTDeviceNotices = (() => {
       const permission = allowed ? (optedIn ? 'Thiết bị đã cho phép thông báo' : 'Thiết bị đã cho phép. Chạm Bật để nhận tin từ các máy.')
         : permissionHint || 'Chạm Bật, sau đó chọn Cho phép khi thiết bị hỏi.';
       markup = statusBadge(allowed ? 'success' : 'info',permission);
-      if (optedIn || records.some(r=>r.problem)) markup += visibleHosts().map(host=>{
+      if (optedIn || records.some(r=>r.problem)) markup += visibleHosts().filter(hostEnabled).map(host=>{
         const r=status.get(host.id);
         return statusBadge(r.kind || 'loading',host.name+' · '+(r.label || 'Đang chuẩn bị'));
       }).join(' ');
     }
     patchMarkup(hint,markup);
+    switches.innerHTML = hosts.map(host => {
+      const enabled = hostEnabled(host);
+      const r = status.get(host.id);
+      return '<button type="button" class="notice-host-switch" data-notice-host="' + esc(host.id) +
+        '" aria-pressed="' + enabled + '" ' + (r.busy ? 'disabled' : '') + '><span>' +
+        icon('bell') + esc(host.name) + '</span><strong>' +
+        (enabled ? 'Bật' : 'Tắt') + '</strong></button>';
+    }).join('');
   }
+  switches.addEventListener('click', async event => {
+    const control = event.target.closest('[data-notice-host]');
+    const host = hosts.find(item => item.id === control?.dataset.noticeHost);
+    if (!host) return;
+    const r = status.get(host.id);
+    if (r.busy) return;
+    const enabled = !hostEnabled(host);
+    store.set('ui:notice-host:'+host.id,enabled);
+    r.retry = 0;
+    render();
+    if (enabled) {
+      if (active() && !needsInstall) await run(host,r,async()=>{
+        if (!r.manager) await prepare(host,r);
+        await enroll(host,r);
+      });
+      else sync();
+      return;
+    }
+    await run(host,r,async()=>{
+      const registration = await navigator.serviceWorker.getRegistration(
+        new URL('./notify/'+host.id+'/',location.href));
+      const subscription = await registration?.pushManager?.getSubscription();
+      if (subscription && !await subscription.unsubscribe()) throw Error('Chưa tắt được thông báo trên thiết bị');
+      r.sub=null;r.manager=null;r.registered=false;r.problem=false;
+      r.kind='info';r.label='Đã tắt trên thiết bị này';
+    });
+    if (r.problem) {
+      store.set('ui:notice-host:'+host.id,true);
+      render();
+    }
+  });
   function waitActive(registration) {
     if (registration.active?.state==='activated') return Promise.resolve();
     return new Promise((resolve,reject)=>{
@@ -94,6 +138,7 @@ globalThis.DFTDeviceNotices = (() => {
   }
   function rememberOptIn() { optedIn=true;store.set(enabledKey,true);permissionHint=''; }
   async function enroll(host,r) {
+    if (!hostEnabled(host)) return;
     if (r.rotate) {
       await r.sub.unsubscribe();
       r.rotate=false;r.sub=null;
@@ -128,6 +173,7 @@ globalThis.DFTDeviceNotices = (() => {
     if (!supported || needsInstall || document.hidden || !navigator.onLine || Notification.permission==='denied') return;
     if (!optedIn && tab!=='notifications') return;
     for (const host of hosts) {
+      if (!hostEnabled(host)) continue;
       const r=status.get(host.id);
       if (r.busy || r.gesture || Date.now()<r.retry || (r.manager && !active())) continue;
       if (r.registered) {r.manager=null;r.sub=null;r.registered=false;}
@@ -141,7 +187,7 @@ globalThis.DFTDeviceNotices = (() => {
   button.onclick=async()=>{
     if (asking || !supported) return;
     asking=true;render();
-    const ready=hosts.filter(h=>{const r=status.get(h.id);return r.manager && !r.busy && !r.registered;});
+    const ready=hosts.filter(h=>{const r=status.get(h.id);return hostEnabled(h) && r.manager && !r.busy && !r.registered;});
     try {
       if (ready.length) {
         // Let the first ready host present the system prompt once. Others follow after permission is granted.
@@ -152,7 +198,7 @@ globalThis.DFTDeviceNotices = (() => {
       }
       if (Notification.permission==='granted') rememberOptIn();
       else permissionHint='Thông báo chưa được cho phép. Chạm Bật để thử lại.';
-      for (const h of hosts) if (!ready.includes(h) && !status.get(h.id).registered) status.get(h.id).retry=0;
+      for (const h of hosts) if (hostEnabled(h) && !ready.includes(h) && !status.get(h.id).registered) status.get(h.id).retry=0;
     } catch {permissionHint='Thiết bị chưa hoàn tất cấp quyền. Chạm Bật để thử lại.';}
     finally {asking=false;sync();render();}
   };
@@ -167,7 +213,7 @@ globalThis.DFTDeviceNotices = (() => {
   // A monitor awaiting its push upgrade can still notify on new, readable history
   // while the Console is active. Do not replay the initial history.
   async function received(host, history) {
-    if (!active() || document.hidden) return;
+    if (!active() || !hostEnabled(host) || document.hidden) return;
     const key = 'notice-cursor:'+host.id;
     const work = async () => {
       const last = store.get(key);
@@ -182,7 +228,7 @@ globalThis.DFTDeviceNotices = (() => {
         for (const item of fresh) {
           const info=DFTNotice.describe(item);
           await registration.showNotification(host.name+' · '+info.title,{
-          body: info.body,lang:'vi',icon:'./icon-192.png?v=26.21',
+          body: info.body,lang:'vi',icon:'./icon-192.png?v=26.22',
           data:{host:host.id},tag:'dft-'+host.id+'-'+item.history_id
           });
         }
