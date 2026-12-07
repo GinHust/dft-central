@@ -576,11 +576,33 @@ def patch_native_page(page):
         ("if(['running','queued','finished','held','hold_review'].includes(j.state)){makeCancel(o,j);",
          "if(j.source!=='process'&&['running','queued','finished','held','hold_review'].includes(j.state)){makeCancel(o,j);"),
         ("else o.append(el('span','—','muted'));body.append(tr)",
+         "else if(j.source==='process'&&j.state==='finished'&&j.history_key){"
+         "const b=el('button','Xóa','cancel-job');b.type='button';b.title='Xóa bản ghi ngoài TSP';"
+         "b.addEventListener('click',()=>clearProcessHistory([j]));o.append(b)}"
          "else o.append(el('span',j.source==='process'?'Chỉ xem':'—','muted'));body.append(tr)"),
         ("sc.append(el('span',({running:",
          "sc.append(el('span',j.source==='process'&&j.state==='finished'?'Đã kết thúc':({running:"),
         ("put(s,d.queue_error?'—':d.jobs.filter(j=>state(j)===s).length)",
          "put(s,d.queue_error&&s!=='running'?'—':d.jobs.filter(j=>state(j)===s).length)"),
+        ("async function deleteBulk(all=false){",
+         "const processClear=el('button',undefined,'process-history-clear');"
+         "processClear.type='button';processClear.title='Xóa lịch sử tác vụ ngoài TSP';"
+         "processClear.setAttribute('aria-label',processClear.title);"
+         "processClear.innerHTML='<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\"><path d=\"M3 6h18M6 6l1 15h10l1-15M9 3h6M9 10v8m6-8v8\"/></svg>';"
+         "$('bulk-delete-all').after(processClear);"
+         "async function clearProcessHistory(rows){"
+         "if(moving||editing||!rows.length)return;"
+         "if(!await confirmAction('Xóa '+rows.length+' bản ghi tác vụ ngoài TSP? Tệp tính toán vẫn được giữ trên máy.'))return;"
+         "moving=true;orderRevision++;clearTimeout(timer);processClear.disabled=true;"
+         "const keys=rows.map(j=>j.history_key);"
+         "try{const r=await fetch('/api/central-process-history',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({keys})});"
+         "const reply=await r.json();if(!r.ok||reply.action!=='remove'||reply.deleted!==keys.length)throw Error(reply.error||'Chưa xác nhận xóa lịch sử');"
+         "data.jobs=data.jobs.filter(j=>!keys.includes(j.history_key));controlMessage('Đã xóa '+reply.deleted+' bản ghi ngoài TSP.')}"
+         "catch(e){controlMessage(e.message,true)}finally{moving=false;renderJobs();if(!busy)update();else{clearTimeout(timer);timer=setTimeout(update,1000)}}}"
+         "processClear.addEventListener('click',()=>clearProcessHistory(data?.jobs.filter(j=>j.source==='process'&&j.state==='finished'&&j.history_key)||[]));"
+         "async function deleteBulk(all=false){"),
+        ("visibleBulk=rows.filter(canBulk);put('queuecount'",
+         "visibleBulk=rows.filter(canBulk);processClear.disabled=moving||editing||!data.jobs.some(j=>j.source==='process'&&j.state==='finished'&&j.history_key);put('queuecount'"),
     )
     for before,after in changes:
         if page.count(before)!=1:
@@ -605,11 +627,15 @@ class MpiProcessHistory:
             self.folder.mkdir(mode=0o700,exist_ok=True)
             with closing(sqlite3.connect(self.database,timeout=3)) as db, db:
                 db.execute('CREATE TABLE IF NOT EXISTS runs (key TEXT PRIMARY KEY, payload TEXT NOT NULL, last_seen INTEGER NOT NULL, finished INTEGER)')
+                db.execute('CREATE TABLE IF NOT EXISTS deleted (key TEXT PRIMARY KEY, removed INTEGER NOT NULL)')
                 db.execute('DELETE FROM runs WHERE finished IS NOT NULL AND finished<?',(now-14*86400,))
+                db.execute('DELETE FROM deleted WHERE removed<?',(now-14*86400,))
                 active=[]
                 for job in selected:
                     key=str(job['id'])+':'+str(job.get('start_ticks',job.get('started_at',0)))+':'+str(job.get('directory',''))
                     active.append(key)
+                    if db.execute('SELECT 1 FROM deleted WHERE key=?',(key,)).fetchone():
+                        continue
                     db.execute('INSERT INTO runs VALUES (?,?,?,NULL) ON CONFLICT(key) DO UPDATE SET payload=excluded.payload,last_seen=excluded.last_seen,finished=NULL',
                                (key,json.dumps(job,ensure_ascii=False),now))
                 if active:
@@ -617,9 +643,27 @@ class MpiProcessHistory:
                     db.execute('UPDATE runs SET finished=? WHERE finished IS NULL AND key NOT IN ('+marks+')',(now,*active))
                 else:
                     db.execute('UPDATE runs SET finished=? WHERE finished IS NULL',(now,))
-                rows=db.execute('SELECT payload,finished FROM runs WHERE finished IS NOT NULL ORDER BY finished DESC LIMIT 500').fetchall()
-        return [{**json.loads(payload),'state':'finished','elapsed':None,'code':None,'finished_at':datetime.fromtimestamp(finished,timezone.utc).isoformat(timespec='seconds')}
-                for payload,finished in rows]
+                rows=db.execute('SELECT key,payload,finished FROM runs WHERE finished IS NOT NULL ORDER BY finished DESC LIMIT 500').fetchall()
+        return [{**json.loads(payload),'history_key':hashlib.sha256(key.encode()).hexdigest()[:32],
+                 'state':'finished','elapsed':None,'code':None,
+                 'finished_at':datetime.fromtimestamp(finished,timezone.utc).isoformat(timespec='seconds')}
+                for key,payload,finished in rows]
+
+    def clear(self,keys):
+        """Remove only exact finished rows and prevent a stale scan from restoring them."""
+        if not self.database.is_file():
+            return 0
+        removed=0
+        with self.lock:
+            with closing(sqlite3.connect(self.database,timeout=3)) as db, db:
+                db.execute('BEGIN IMMEDIATE')
+                now=int(time.time())
+                wanted=set(keys)
+                for (key,) in db.execute('SELECT key FROM runs WHERE finished IS NOT NULL').fetchall():
+                    if hashlib.sha256(key.encode()).hexdigest()[:32] in wanted:
+                        db.execute('INSERT OR REPLACE INTO deleted VALUES (?,?)',(key,now))
+                        removed+=db.execute('DELETE FROM runs WHERE key=? AND finished IS NOT NULL',(key,)).rowcount
+        return removed
 
 
 def overview_subscription(sub, origin):
@@ -739,7 +783,9 @@ def install(handler, source_file, origin, snapshot, ui_version):
     public_push_route = '/api/central-overview-push'
     browser_route = '/api/central-browser'
     devices_route = '/api/central-devices'
-    routes = ('/api/central-session', '/api/central-preferences', push_route, public_push_route, browser_route, devices_route)
+    process_history_route = '/api/central-process-history'
+    routes = ('/api/central-session', '/api/central-preferences', push_route, public_push_route,
+              browser_route, devices_route, process_history_route)
     browsers = BrowserAccess(root)
     monitor = vars(sys.modules[handler.__module__])
     machine_id = (urlsplit(monitor.get('PUSH_ORIGIN') or '').hostname or '').split('.')[0]
@@ -1062,6 +1108,28 @@ def install(handler, source_file, origin, snapshot, ui_version):
     def post(self):
         if self.path in (overview_route, work_route):
             return reply(self, 405, {'error': 'Read only'})
+        if self.path == process_history_route:
+            caller=self.headers.get('Origin','')
+            parsed=urlsplit(caller)
+            same_origin=(parsed.scheme in ('http','https') and parsed.netloc.casefold()==self.headers.get('Host','').casefold()
+                         and not parsed.path and not parsed.query and not parsed.fragment)
+            if not ((caller==origin and auth(self)) or same_origin):
+                return reply(self, 403, {'error':'Chưa được cấp quyền xóa lịch sử.'})
+            try:
+                length=int(self.headers.get('Content-Length','0'))
+                if self.headers.get_content_type()!='application/json' or not 0<length<=65536:
+                    raise ValueError()
+                body=json.loads(self.rfile.read(length))
+                keys=body.get('keys') if isinstance(body,dict) else None
+                if not isinstance(keys,list) or not 1<=len(keys)<=500 or not all(
+                        isinstance(key,str) and re.fullmatch(r'[0-9a-f]{32}',key) for key in keys):
+                    raise ValueError()
+                deleted=history_store.clear(keys)
+                return reply(self, 200, {'action':'remove','deleted':deleted})
+            except (ValueError,TypeError):
+                return reply(self, 400, {'error':'Danh sách bản ghi không hợp lệ.'})
+            except (OSError,sqlite3.Error):
+                return reply(self, 503, {'error':'Chưa xóa được lịch sử trên monitor.'})
         if self.path == browser_route:
             if self.headers.get('Origin') != origin:
                 return reply(self, 403, {'error':'Origin denied'})

@@ -62,7 +62,9 @@ class NoticePresentationTests(unittest.TestCase):
               "if(['running','queued','finished','held','hold_review'].includes(j.state)){makeCancel(o,j);"
               "else o.append(el('span','—','muted'));body.append(tr)"
               "sc.append(el('span',({running:"
-              "put(s,d.queue_error?'—':d.jobs.filter(j=>state(j)===s).length)")
+              "put(s,d.queue_error?'—':d.jobs.filter(j=>state(j)===s).length)"
+              "async function deleteBulk(all=false){"
+              "visibleBulk=rows.filter(canBulk);put('queuecount'")
         updated=patch_native_page(page)
         self.assertIsNotNone(updated)
         self.assertIn("j.source!=='process'",updated)
@@ -84,10 +86,14 @@ class NoticePresentationTests(unittest.TestCase):
             self.assertEqual(store.observe([job],now=1000),[])
             self.assertEqual(store.observe([],now=1002)[0]['state'],'finished')
             self.assertIsNone(store.observe([],now=1003)[0]['code'])
+            old=store.observe([],now=1003)[0]
+            self.assertEqual(store.clear([old['history_key']]),1)
+            self.assertEqual(store.observe([job],now=1004),[])
+            self.assertEqual(store.observe([],now=1004),[])
             grouped={**job,'instances':[{'id':'P124','start_ticks':1240,'started_at':200},
                                         {'id':'P125','start_ticks':1250,'started_at':200}]}
             store.observe([grouped],now=1004)
-            self.assertEqual(len(store.observe([],now=1005)),3)
+            self.assertEqual(len(store.observe([],now=1005)),2)
             self.assertEqual(MpiProcessHistory(root).observe([],now=1005+14*86400+1),[])
 
     def test_direct_python_jobs_are_named_and_grouped(self):
@@ -444,6 +450,28 @@ class AutoConnectionTests(unittest.TestCase):
             overview=self.request('/api/central-overview')[2]
             self.assertEqual(overview['counts']['running'],2)
             self.assertEqual(overview['folders']['running'],None)
+
+    def test_process_history_delete_requires_exact_finished_row_and_origin(self):
+        store=MpiProcessHistory(self.root)
+        job={'id':'P8123','source':'process','state':'running','command':'python3 mpi.py',
+             'directory':'/home/pc/work','elapsed':5,'start_ticks':123,'mpi_related':True}
+        store.observe([job])
+        finished=store.observe([])[0]
+        keys={'keys':[finished['history_key']]}
+        path='/api/central-process-history'
+        self.assertEqual(self.request(path,origin='https://other.example',body=keys)[0],403)
+        self.assertEqual(self.request(path,user='',body=keys)[0],403)
+        status,_,result=self.request(path,body=keys)
+        self.assertEqual((status,result['deleted']),(200,1))
+        self.assertEqual(store.observe([job]),[])
+        self.assertEqual(store.observe([]),[])
+        self.assertEqual(self.request(path,body={'keys':['bad']})[0],400)
+        other={**job,'id':'P8124','start_ticks':124}
+        store.observe([other])
+        second=store.observe([])[0]
+        native_origin=f'http://127.0.0.1:{self.server.server_port}'
+        status,_,result=self.request(path,user='',origin=native_origin,body={'keys':[second['history_key']]})
+        self.assertEqual((status,result['deleted']),(200,1))
 
     def test_shared_settings_merge_and_user_isolation(self):
         self.assertEqual(self.request(patch={'artOff': True})[0], 200)

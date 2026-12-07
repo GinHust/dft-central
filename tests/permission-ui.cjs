@@ -21,7 +21,7 @@ const server=http.createServer((req,res)=>{
       for(const id of ['pc','truong']) localStorage.setItem('browser-session:https://'+id+'.tail9fca90.ts.net',
         JSON.stringify({credential:'dftb1.'+'A'.repeat(43),approved:true,admin:true}));
     });
-    const invites=[];
+    const invites=[],clearedProcesses=[],cancelledTsp=[];
     await context.route('https://*.tail9fca90.ts.net/**',route=>{
       const req=route.request(),url=new URL(req.url()),host=url.hostname.split('.')[0],method=req.method();
       const headers={'Access-Control-Allow-Origin':base,'Access-Control-Allow-Headers':'Content-Type, Authorization','Access-Control-Allow-Methods':'GET, POST, OPTIONS'};
@@ -29,6 +29,14 @@ const server=http.createServer((req,res)=>{
       const body=method==='POST'?req.postDataJSON():null;
       if(url.pathname==='/api/central-browser'&&body?.action==='invite'){
         invites.push({host,...body});return route.fulfill({headers,json:{ticket:body.code,expires_in:120}});
+      }
+      if(url.pathname==='/api/central-process-history'&&body?.keys){
+        clearedProcesses.push({host,keys:body.keys});
+        return route.fulfill({headers,json:{action:'remove',deleted:body.keys.length}});
+      }
+      if(url.pathname==='/api/central-control'&&body?.action==='cancel'){
+        cancelledTsp.push({host,id:body.body.id});
+        return route.fulfill({headers,json:{ok:true,action:'remove'}});
       }
       const data=url.pathname==='/api/central-gate'?{locked:true}:
         url.pathname==='/api/central-browser'?{approved:true,admin:true}:
@@ -109,6 +117,30 @@ const server=http.createServer((req,res)=>{
     });
     assert.match(processRow.text,/python3 strain.py/);
     assert(!processRow.actions.some(action=>['cancel','hold','rerun','reorder','swap'].includes(action)));
+    await page.evaluate(()=>{
+      state.pc.detail={jobs:[{id:'P999001',source:'process',history_key:'a'.repeat(32),state:'finished',
+        command:'python3 mpi.py',directory:'/home/pc/project',code:null,elapsed:null}],mpi:[]};
+      state.pc.ok=true;select('history');render();
+    });
+    await page.locator('#jobtable [data-action="clear-process"]').click();
+    await page.locator('#dialog-confirm').click();
+    await page.waitForFunction(()=>document.querySelector('#jobtable')?.textContent?.includes('Chưa có tác vụ đã kết thúc.'));
+    assert.equal(clearedProcesses.length,1);
+    assert.equal(clearedProcesses[0].host,'pc');
+    assert.equal(clearedProcesses[0].keys[0],'a'.repeat(32));
+    await page.evaluate(()=>{
+      state.pc.detail={jobs:[
+        {id:'P999002',source:'process',history_key:'b'.repeat(32),state:'finished',command:'python3 mpi2.py',directory:'/home/pc/project',code:null},
+        {id:'7',state:'finished',command:'pw.x',directory:'/home/pc/project',code:0}
+      ],mpi:[]};state.pc.ok=true;select('history');render();
+    });
+    await page.locator('#clear-history').click();
+    await page.locator('#dialog-confirm').click();
+    await page.waitForFunction(()=>document.querySelector('#jobtable')?.textContent?.includes('Chưa có tác vụ đã kết thúc.'));
+    assert.equal(clearedProcesses.length,2);
+    assert.equal(clearedProcesses[1].keys[0],'b'.repeat(32));
+    assert.equal(cancelledTsp.length,1);
+    assert.equal(cancelledTsp[0].id,'7');
     console.log('Permission UI: 6-digit code for both hosts and PC-only scope passed');
     await context.close();
   } finally {await browser.close();server.close();}

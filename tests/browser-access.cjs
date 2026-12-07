@@ -9,7 +9,7 @@ const hosts = ['pc','truong'].map(id=>({id,name:id,url:`https://${id}.tail9fca90
 const requests = [];
 const context = {
   URL, TextEncoder, crypto:webcrypto, btoa, hosts, initialMachine:false,
-  location:{href:'https://ginhust.github.io/dft-central/?release=26.39',hash:''},
+  location:{href:'https://ginhust.github.io/dft-central/?release=26.40',hash:''},
   history:{replaceState(){}}, navigator:{onLine:true,locks:{request:async(_name,work)=>work()}},
   document:{hidden:false,getElementById:()=>({textContent:'',hidden:true}),addEventListener(){}},
   store:{get:key=>values.get(key),set:(key,value)=>values.set(key,value)},

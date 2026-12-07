@@ -608,13 +608,16 @@ $('work-hosts').addEventListener('keydown', event => {
 });
 function visibleJobs(host) {
   const station = state[host.id];
-  if (!station.ok || station.data?.queue_error || station.detail?.queue_error) return null;
+  if (!station.ok) return null;
+  if (Array.isArray(station.detail?.jobs)) return station.detail.jobs;
+  if (station.data?.queue_error || station.detail?.queue_error) return null;
   return station.detail?.jobs ?? (station.publicView ? station.sharedJobs : null);
 }
 function finishedJobs(host) {
   const station = state[host.id];
-  return station.ok && station.detail && !station.detail.queue_error
-    ? station.detail.jobs.filter(job=>job.state === 'finished' && job.source!=='process') : [];
+  return station.ok && Array.isArray(station.detail?.jobs)
+    ? station.detail.jobs.filter(job=>job.state === 'finished' &&
+      (job.source==='process' ? !!job.history_key : !station.detail.queue_error)) : [];
 }
 function updateWorkBar() {
   const chosen = visibleHosts();
@@ -663,13 +666,20 @@ $('history-targets').onclick = event => {
 };
 async function clearJobHistory(host) {
   if (!includesHost(host) || !workViews.includes(tab) || operating) return;
-  const entries = finishedJobs(host).map(jobIdentity);
-  if (!entries.length || !await ui.ask(`Xóa ${entries.length} bản ghi tác vụ đã kết thúc trên ${host.name}? Tệp tính toán vẫn được giữ trên máy.`,{title:'Xóa lịch sử tác vụ'})) return;
+  const jobs=finishedJobs(host);
+  const entries=jobs.filter(job=>job.source!=='process').map(jobIdentity);
+  const processKeys=jobs.filter(job=>job.source==='process').map(job=>job.history_key);
+  if (!jobs.length || !await ui.ask(`Xóa ${jobs.length} bản ghi tác vụ đã kết thúc trên ${host.name}? Tệp tính toán vẫn được giữ trên máy.`,{title:'Xóa lịch sử tác vụ'})) return;
   if (operating || !includesHost(host) || !workViews.includes(tab)) return;
   operating = true;
   render();
   let confirmed = 0, failure;
   try {
+    if (processKeys.length) {
+      const result=await request(host,'/api/central-process-history',{keys:processKeys});
+      if (result.action!=='remove' || result.deleted!==processKeys.length) throw Error('Monitor chưa xác nhận xóa lịch sử ngoài TSP.');
+      confirmed+=result.deleted;
+    }
     for (const entry of entries) {
       await executeJob(host,'cancel',entry);
       confirmed++;
@@ -685,7 +695,7 @@ async function clearJobHistory(host) {
     setText($('work-result'),`Đã xóa ${confirmed} bản ghi lịch sử trên ${host.name}.`);
     $('work-result').hidden = false;
   }
-  if (failure) await ui.ask(`${host.name} đã xác nhận xóa ${confirmed}/${entries.length} bản ghi. Hãy kiểm tra danh sách trước khi thử lại. ${failure.message}`,{info:true,host,title:'Chưa xóa hết lịch sử'});
+  if (failure) await ui.ask(`${host.name} đã xác nhận xóa ${confirmed}/${jobs.length} bản ghi. Hãy kiểm tra danh sách trước khi thử lại. ${failure.message}`,{info:true,host,title:'Chưa xóa hết lịch sử'});
 }
 function renderMPI() {
   updateWorkBar();
@@ -702,13 +712,13 @@ function renderMPI() {
   }).join('');
   patchMarkup($('mpi-table'),'<table><thead><tr><th>Tác vụ</th><th>PID</th><th>MPI ranks</th><th>Lệnh / thư mục</th><th>Thời gian</th><th>Thao tác</th></tr></thead><tbody>'+ (body || '<tr><td colspan="6">Chưa có tiến trình MPI.</td></tr>')+'</tbody></table>');
 }
-const actionIcons = {hold:'pause',resume:'play',rerun:'refresh',copy:'copy',swap:'swap',up:'up',down:'down',cancel:'trash'};
+const actionIcons = {hold:'pause',resume:'play',rerun:'refresh',copy:'copy',swap:'swap',up:'up',down:'down',cancel:'trash','clear-process':'trash'};
 function jobButton(host, job, action, label) {
-  const station = state[host.id], disabled = !station.ok || operating || station.detail?.queue_error;
+  const station = state[host.id], disabled = !station.ok || operating || (station.detail?.queue_error && action!=='clear-process');
   const moveLabel = action === 'up' ? 'Di chuyển lên' : action === 'down' ? 'Di chuyển xuống' : '';
   const name = moveLabel ? ` aria-label="${moveLabel} tác vụ #${esc(job.id)}" title="${moveLabel}"` : '';
   const glyph = action === 'cancel' && job.state === 'running' ? 'stop' : actionIcons[action];
-  return `<button type="button"${name} data-action="${action}" data-host="${esc(host.id)}" data-id="${esc(job.id)}" ${disabled ? 'disabled' : ''}>${icon(glyph)}<span>${label}</span></button>`;
+  return `<button type="button"${name} data-action="${action}" data-host="${esc(host.id)}" data-id="${esc(job.id)}" ${job.history_key?`data-history-key="${esc(job.history_key)}"`:''} ${disabled ? 'disabled' : ''}>${icon(glyph)}<span>${label}</span></button>`;
 }
 const jobActions = {
   running:[['cancel','Dừng']], queued:[['hold','Tạm giữ'],['up','Lên'],['down','Xuống'],['swap','Hoán đổi'],['cancel','Xóa']],
@@ -738,6 +748,8 @@ function renderJobs() {
       ? (resultKind(job.code) === 'success' ? 'Hoàn thành' : 'Lỗi '+job.code) : jobLabels[job.state] || job.state;
     const editable = !!state[host.id].detail && job.source!=='process';
     const actions = editable ? (jobActions[job.state] || []).map(([action,text])=>jobButton(host,job,action,text)) : [];
+    if (state[host.id].detail && job.source==='process' && job.state==='finished' && job.history_key)
+      actions.push(jobButton(host,job,'clear-process','Xóa bản ghi'));
     if (state[host.id].detail && job.directory) actions.push(jobButton(host,job,'copy','Sao chép đường dẫn'));
     const folder = job.directory || (editable ? '' : 'Máy chưa ghi thư mục');
     const id = job.id == null ? '—' : '#'+esc(job.id);
@@ -764,15 +776,27 @@ async function jobAction(button) {
   const host = hosts.find(h=>h.id === button.dataset.host);
   if (!includesHost(host) || !workViews.includes(tab)) return;
   const station = state[host.id];
-  const job = station.detail?.jobs.find(item=>String(item.id) === button.dataset.id);
-  if (!job || !station.ok || station.detail.queue_error || operating) return;
+  const job = station.detail?.jobs.find(item=>String(item.id) === button.dataset.id &&
+    (!button.dataset.historyKey || item.history_key===button.dataset.historyKey));
+  if (!job || !station.ok || (station.detail.queue_error && button.dataset.action!=='clear-process') || operating) return;
   let action = button.dataset.action;
   if (action === 'copy') {
     try { await navigator.clipboard.writeText(job.directory); }
     catch { await ui.alert(job.directory); }
     return;
   }
-  if (job.source==='process') return;
+  if (job.source==='process') {
+    if (action!=='clear-process' || job.state!=='finished' || !job.history_key) return;
+    if (!await ui.ask(`Xóa bản ghi ${job.command} trên ${host.name}? Tệp tính toán vẫn được giữ trên máy.`)) return;
+    if (operating || !includesHost(host)) return;
+    operating=true;render();
+    try {
+      const result=await request(host,'/api/central-process-history',{keys:[job.history_key]});
+      if (result.action!=='remove' || result.deleted!==1) throw Error('Monitor chưa xác nhận xóa bản ghi.');
+    } catch(error) {await ui.alert(error.message);}
+    finally {await pendingPolls.get(host.id);await refreshHost(host);operating=false;render();}
+    return;
+  }
   let body = jobIdentity(job);
   if (['up','down','swap'].includes(action)) {
     const expected = station.detail.jobs.filter(item=>item.state === 'queued').map(item=>String(item.id));
