@@ -22,7 +22,7 @@
           await request(host,'/api/central-session');
           return {allowed:true,locked:true};
         } catch (error) {
-          return {allowed:error.status===404,locked:error.status!==404};
+          return {allowed:error.status===404,locked:error.status!==404,error};
         }
       }));
       const allowed = results.every(result=>result.allowed);
@@ -39,8 +39,13 @@
       panel.hidden = locked && !admin;
       document.body.classList.toggle('gated',!allowed);
       gate.hidden = allowed;
-      gate.querySelector('#gate-status').textContent = allowed ? '' :
-        'Thiết bị đang chờ admin cấp quyền cho PC và truong.';
+      gate.querySelector('#gate-status').textContent = allowed ? '' : results.map((result,index)=>{
+        const host=hosts[index];
+        const note=result.allowed ? (result.locked ? DFTBrowser.status(host) : 'Không yêu cầu cấp quyền.') :
+          result.error?.status===401 && DFTBrowser.credential(host) && !DFTBrowser.pending(host) ? 'Phiên đã bị từ chối hoặc thu hồi.' :
+          DFTBrowser.status(host);
+        return host.name+': '+note;
+      }).join('  ');
       if (allowed && !lastAllowed) refresh();
       if (!allowed && lastAllowed) document.querySelector('dialog[open]')?.close();
       lastAllowed=allowed;
@@ -48,14 +53,18 @@
   }
   gate.querySelector('#gate-form').addEventListener('submit',async event=>{
     event.preventDefault();
+    const button=gate.querySelector('button[type="submit"]');
+    button.disabled=true;
     try {
       const name=gateName.value.trim();
       store.set('ui:device-name',name);
-      await DFTBrowser.importLink(gate.querySelector('#gate-link').value,name);
+      const result=await DFTBrowser.importLink(gate.querySelector('#gate-link').value,name);
       gate.querySelector('#gate-link').value='';
-      gate.querySelector('#gate-status').textContent='Đã gửi yêu cầu. Chờ admin duyệt thiết bị.';
+      gate.querySelector('#gate-status').textContent=[result.ready.length && 'Đã cấp quyền: '+result.ready.join(', ')+'.',
+        result.pending.length && 'Đang kiểm tra hoặc chờ duyệt: '+result.pending.join(', ')+'.'].filter(Boolean).join(' ');
       void checkGate();
     } catch(error) {gate.querySelector('#gate-status').textContent=error.message;}
+    finally {button.disabled=false;}
   });
   addEventListener('dft-browser-change',()=>void checkGate());
   addEventListener('online',()=>void checkGate());

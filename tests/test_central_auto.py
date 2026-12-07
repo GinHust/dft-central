@@ -42,7 +42,7 @@ class NoticePresentationTests(unittest.TestCase):
             admin_key = 'Bearer dftb1.' + 'A' * 43
             child_key = 'Bearer dftb1.' + 'B' * 43
             ticket = access.invite(ORIGIN,'linhnh.pt@gmail.com')
-            self.assertEqual(access.redeem(ORIGIN,ticket,admin_key,'Admin')[0],200)
+            self.assertEqual(access.redeem(ORIGIN,ticket,admin_key,'Admin'),(200,{'approved':True,'admin':True}))
             parent = access.digest(ORIGIN,admin_key)
             ticket = access.invite(ORIGIN,'linhnh.pt@gmail.com',parent)
             self.assertEqual(access.redeem(ORIGIN,ticket,child_key,'iPad phòng thí nghiệm')[0],202)
@@ -438,7 +438,7 @@ class AutoConnectionTests(unittest.TestCase):
             self.assertNotEqual(self.request(path,user='',extra={'Authorization':'Bearer legacy'})[0],200,path)
         self.assertEqual(self.request('/api/central-devices',user='')[0],403)
         ticket = access.invite(ORIGIN,'linhnh.pt@gmail.com')
-        self.assertEqual(access.redeem(ORIGIN,ticket,admin_key,'Admin')[0],200)
+        self.assertEqual(access.redeem(ORIGIN,ticket,admin_key,'Admin'),(200,{'approved':True,'admin':True}))
         parent = access.digest(ORIGIN,admin_key)
         child_ticket = access.invite(ORIGIN,'linhnh.pt@gmail.com',parent)
         self.assertEqual(access.redeem(ORIGIN,child_ticket,child_key,'iPad')[0],202)

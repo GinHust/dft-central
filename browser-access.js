@@ -27,6 +27,8 @@ globalThis.DFTBrowser = (() => {
     return entry?.approved === true && /^dftb1[.][A-Za-z0-9_-]{43}$/.test(entry.credential) ? entry.credential : null;
   }
   const messages = new Map();
+  const states = new Map();
+  function setState(host,value) { states.set(host.id,value); }
   function report(text,host) {
     if (!openedInvite) return;
     const status = document.getElementById('link-status');
@@ -61,7 +63,10 @@ globalThis.DFTBrowser = (() => {
         method:isInvite?'POST':'GET',credentials:'omit',redirect:'error',cache:'no-store',signal:controller.signal,
         headers:{Authorization:'Bearer '+entry.credential,...(isInvite?{'Content-Type':'application/json'}:{})},
         body:isInvite ? JSON.stringify({action:'link',ticket:entry.ticket,name:entry.name}) : undefined
-      }).then(async response=>({status:response.status,approved:response.status===200 && (await response.json()).approved===true}));
+      }).then(async response=>{
+        const data=response.status===200 ? await response.json() : {};
+        return {status:response.status,approved:response.status===200 && data.approved===true,admin:data.admin===true};
+      });
     } finally {clearTimeout(timeout);}
   }
   async function resume(host) {
@@ -71,29 +76,38 @@ globalThis.DFTBrowser = (() => {
     const key = pending ? pendingKey(host) : sessionKey(host);
     if (pending && pending.until <= Date.now()) {
       forget(key);
+      setState(host,'Liên kết đã hết hạn; cần tạo liên kết mới.');
       report('Liên kết '+host.name+' đã hết hạn. Hãy mở một liên kết mới từ chủ máy.',host);
-      return;
+      return 'invalid';
     }
     try {
       const result = await exchange(host,entry,!!pending);
       if (store.get(key)?.credential !== entry.credential) return;
       if (result.approved) {
-        save(sessionKey(host),{credential:entry.credential,approved:true,...(pending ? {linkId:pending.linkId} : {})});
+        save(sessionKey(host),{credential:entry.credential,approved:true,admin:result.admin,...(pending ? {linkId:pending.linkId} : {})});
         if (pending) forget(key);
-        report(host.name+' đã cấp quyền điều khiển trên thiết bị này.',host);
+        report(host.name+(result.admin?' đã trở thành admin.':' đã được cấp quyền.'),host);
+        setState(host,result.admin?'Đã trở thành admin.':'Đã cấp quyền.');
         changed(host);
+        return 'approved';
       } else if (pending && result.status===202) {
+        setState(host,'Đã gửi yêu cầu; đang chờ admin duyệt.');
         report('Thiết bị đang chờ admin duyệt trên '+host.name+'.',host);
+        return 'pending';
       } else if (pending && [400,401,403,404,409,410].includes(result.status)) {
         forget(key);
+        setState(host,result.status===410?'Liên kết đã hết hạn hoặc đã dùng.':'Monitor từ chối liên kết (HTTP '+result.status+').');
         report(result.status===410 ? 'Liên kết '+host.name+' đã hết hạn hoặc đã dùng. Hãy mở liên kết mới.' :
           'Máy '+host.name+' chưa chấp nhận liên kết. Kiểm tra bản cập nhật monitor trên máy.',host);
+        return 'invalid';
       } else if (!pending && result.status===401) {
         // Only discard an old, never-activated request. Approved sessions are server-revocable.
         forget(key);
       }
     } catch {
+      setState(host,'Chưa liên lạc được monitor; sẽ thử lại.');
       if (pending) report('Chưa lưu được kết nối với '+host.name+'. Console sẽ tự thử lại.',host);
+      return 'retry';
     }
   }
   function poll() {
@@ -130,10 +144,10 @@ globalThis.DFTBrowser = (() => {
     preparing = true;
     try {
       for (const {host,ticket} of entries) {
-        const prepare = ()=>stage(host,ticket,name);
-        const activeHere = navigator.locks ? await navigator.locks.request('dft-link:'+host.url,prepare) : await prepare();
-        (activeHere ? ready : pending).push(host.name);
-        report(activeHere ? host.name+' đã kích hoạt.' : 'Đang kiểm tra quyền trên '+host.name+'.',host);
+        const prepare = async()=>{const alreadyLinked=await stage(host,ticket,name);return alreadyLinked ? 'approved' : resume(host);};
+        const result = navigator.locks ? await navigator.locks.request('dft-link:'+host.url,prepare) : await prepare();
+        if (result==='invalid') throw Error('Liên kết '+host.name+' không được chấp nhận. Hãy tạo liên kết mới.');
+        (result==='approved' ? ready : pending).push(host.name);
         nextTry.delete(host.id);
       }
     } finally {preparing=false;poll();}
@@ -166,5 +180,10 @@ globalThis.DFTBrowser = (() => {
       if (host || hosts.some(h=>pendingKey(h)===event.key)) poll();
     });
   }
-  return {start,credential,importLink,takeOffer(){const link=offer;offer=undefined;return link;},preparing:()=>preparing || invitation!==undefined};
+  function status(host) {
+    if (store.get(pendingKey(host))) return states.get(host.id) || 'Đang kiểm tra liên kết…';
+    if (credential(host)) return store.get(sessionKey(host))?.admin ? 'Đã trở thành admin.' : 'Đã cấp quyền.';
+    return states.get(host.id) || 'Chưa có liên kết trên thiết bị này.';
+  }
+  return {start,credential,status,pending:host=>!!store.get(pendingKey(host)),importLink,takeOffer(){const link=offer;offer=undefined;return link;},preparing:()=>preparing || invitation!==undefined};
 })();

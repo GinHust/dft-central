@@ -124,10 +124,10 @@ class BrowserAccess:
             if parent and not db.execute('SELECT 1 FROM devices WHERE digest=? AND login=?',(parent[0],login)).fetchone():
                 return unavailable
             if claimed:
-                status = db.execute('SELECT approved FROM devices WHERE digest=? AND login=?',(device,login)).fetchone()
+                status = db.execute('SELECT approved,admin FROM devices WHERE digest=? AND login=?',(device,login)).fetchone()
                 if claimed != device or not status:
                     return unavailable
-                return (200, {'approved':True}) if status[0] else (202, {'approved':False})
+                return (200, {'approved':True,'admin':bool(status[1])}) if status[0] else (202, {'approved':False})
             else:
                 if db.execute('SELECT 1 FROM devices WHERE digest=?',(device,)).fetchone():
                     return 409, {'error':'Phiên trình duyệt đã tồn tại.'}
@@ -141,7 +141,7 @@ class BrowserAccess:
                            (device,code,login,name.strip(),approved,is_admin))
                 db.execute('UPDATE delegations SET child=? WHERE ticket=?',(device,digest))
                 db.execute('UPDATE invitations SET claimed_by=? WHERE digest=?',(device,digest))
-        return (202, {'approved':False}) if parent and admin_email(self.root) else (200, {'approved':True})
+        return (202, {'approved':False}) if parent and admin_email(self.root) else (200, {'approved':True,'admin':bool(is_admin)})
 
     def lookup(self, digest):
         if not digest or not self.database.is_file():
@@ -640,7 +640,8 @@ def install(handler, source_file, origin, snapshot, ui_version):
             try:
                 row = browser_row(self)
                 if row:
-                    return reply(self, 200, {'approved': bool(row[0])})
+                    digest = browsers.digest(origin, self.headers.get('Authorization',''))
+                    return reply(self, 200, {'approved': bool(row[0]),'admin':browsers.is_admin(digest)})
                 if browsers.pending(browsers.digest(origin, self.headers.get('Authorization',''))):
                     return reply(self, 202, {'approved':False,'pending':True})
                 return reply(self, 401, {'error':'Phiên duyệt đã hết hạn hoặc bị thu hồi.'})
