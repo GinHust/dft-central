@@ -6,7 +6,7 @@
   --cyan: #57d9f5;
   --shell:radial-gradient(ellipse at 2% 100%,#a6dff5,transparent 57%),linear-gradient(110deg,#e4f6ff,#f6fcff 42%,#bfe9fa 78%,#a9e8f3);
   --canvas:var(--lotus) right 12px bottom 6px / clamp(210px,23vw,415px) auto no-repeat,radial-gradient(ellipse at 99% 0%,#d2f4fd,transparent 55%),linear-gradient(142deg,#f3fbff,#fafdff 54%,#e9f7ff);
-  --lotus:url('./lotus.svg?v=26.44');
+  --lotus:url('./lotus.svg?v=26.45');
   --ink:#102947;
   --secondary:#304d68;
   --muted:#405c74;
@@ -25,11 +25,12 @@
 }
 
 * { box-sizing: border-box; }
-html { -webkit-text-size-adjust:100%; text-size-adjust:100%; }
+html { -webkit-text-size-adjust:100%; text-size-adjust:100%; background:#d7f3fb; }
 html.apple-touch, .apple-touch body, .apple-touch .tablewrap, .apple-touch main, .apple-touch main > section, .apple-touch #notices { touch-action:pan-x pan-y; }
 .apple-touch :is(input,select,textarea) { font-size:max(16px,1rem); }
 html, body { margin: 0; min-width: 0; }
 body {
+  min-height:100dvh;
   color: var(--ink);
   background:var(--canvas);
   font-size: 16px;
@@ -135,8 +136,6 @@ main { min-width:0; padding:18px 22px; }
 .heading h1 { display: flex; align-items: center; gap: 10px; }
 .heading h1 .ico { color: var(--accent-blue); width: .85em; height: .85em; }
 .tools select { font-size: 16px; }
-#machine-pages { display: flex; align-items: center; gap: 7px; }
-#machine-pages button { height: 34px; width: 34px; padding: 0; font-size: 21px; }
 #overview { display: grid; align-content: start; gap: var(--gap); }
 .machines { display: grid; gap: var(--gap); }
 .machine, .panel { min-width: 0; background: #fff; border: 1px solid #c6dcec; border-radius: var(--radius); }
@@ -218,7 +217,7 @@ body:not(.art-off) .host-symbol:has(.tower) > .ico, body.art-off .tower { displa
 .job-icon .ico { width:18px; height:18px; }
 .job-heading { display:inline-flex; align-items:center; gap:7px; padding:0; border:0; border-radius:4px; color:#153c6b; font-size:16px; font-weight:700; background:transparent; line-height:1.25; }
 button.job-heading:hover:not(:disabled) { color:#754204; background:transparent; text-decoration:underline; text-underline-offset:3px; }
-.job-count { min-width:1.6em; padding:1px 5px; border-radius:6px; background:#cde7ff; color:#073f84; text-align:center; font-size:15px; line-height:1.35; font-variant-numeric:tabular-nums; }
+.job-count { min-width:1.6em; padding:1px 5px; border-radius:6px; background:#cde7ff; color:#073f84; text-align:center; font:700 1em/1.25 Arial,"Segoe UI",sans-serif; letter-spacing:normal; }
 .queued .job-heading,.queued .job-arrow { color:#714207; }
 .queued .job-count { color:#683905; background:#ffe2a2; }
 .job-arrow { color:#175c9f; font-size:18px; line-height:1; }
@@ -479,7 +478,7 @@ dialog::backdrop { background: #0a264e70; }
   #overview .job-icon { width:26px; height:26px; border-radius:7px; }
   #overview .job-icon .ico { width:16px; height:16px; }
   #overview .job-heading { font-size:14px; gap:5px; }
-  #overview .job-count { font-size:13px; }
+  #overview .job-count { font-size:inherit; }
   #overview .job-name { margin-top:1px; font-size:13px; line-height:1.2; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; }
   #overview .time { font-size:12px; }
   #overview .instrument-grid { grid-template-columns:repeat(4,minmax(0,1fr)); border-radius:9px; }
@@ -492,8 +491,17 @@ dialog::backdrop { background: #0a264e70; }
   #overview .metric-icon { width:15px; height:15px; }
   #overview .metric-reading { font-size:19px; }
   #overview .gauge-face { width:min(100%,72px); }
-  #overview .scale-labels { display:none; }
+  #overview .scale-labels { font-size:19px; }
+  #overview .scale-labels text:nth-child(even) { display:none; }
   #overview .metric-detail { font-size:12px; line-height:1.15; min-height:2.3em; overflow-wrap:anywhere; }
+}
+@media (max-width:370px) {
+  #overview .metric-dial { padding:3px 1px; }
+  #overview .metric-label { flex-direction:column; gap:0; font-size:11px; line-height:1.1; }
+  #overview .metric-icon { width:13px; height:13px; }
+  #overview .metric-reading { font-size:18px; }
+  #overview .gauge-face { width:min(100%,54px); }
+  #overview .metric-detail { font-size:10.5px; }
 }
 @media (prefers-reduced-motion:reduce) { *,*::before,*::after { scroll-behavior:auto!important; transition:none!important; } #header-refresh.is-refreshing .ico { animation:none; } }
 #dialog-native:not(:empty) { margin-block:12px; }

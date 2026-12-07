@@ -1,5 +1,9 @@
 # Cập nhật toàn bộ DFT Console
 
+## Đồng hồ dung lượng và nhiệt độ (v26.45)
+
+Gói monitor mới cập nhật web gốc PC và truong: nhãn **Dung lượng** cùng số đã dùng/tổng, phần trăm ổ đĩa đã dùng và thang nhiệt CPU **0–100 °C**. API bổ sung `used_bytes` từ số block hệ thống tệp đã sử dụng. Dùng các lệnh cài trên PC/truong ở phần ngay bên dưới với URL v26.45 rồi khởi động lại dịch vụ monitor. Các chức năng TSP và chốt chờ v26.44 được giữ nguyên.
+
 ## Chặn TSP chạy chồng lệnh terminal (v26.44)
 
 Cập nhật monitor trên **cả PC và truong**. Bản này giữ nguyên dữ liệu, API và nút điều khiển TSP. Monitor nhận diện lệnh Python/MPI chạy ngoài TSP, thêm chốt chờ vào TSP khi máy bận, đưa chốt lên trước các job đang chờ và giải phóng sau khi lệnh thủ công kết thúc. Hàng đợi được đặt về **một slot**.
@@ -8,7 +12,7 @@ PC:
 
 ```sh
 cd "$(mktemp -d)"
-curl -fsSLo dft-monitor-update.pyz 'https://ginhust.github.io/dft-central/dft-monitor-update.pyz?v=26.44'
+curl -fsSLo dft-monitor-update.pyz 'https://ginhust.github.io/dft-central/dft-monitor-update.pyz?v=26.45'
 python3 dft-monitor-update.pyz --file /home/pc/JobMonitor/monitor.py
 systemctl --user restart qe-monitor.service
 ```
@@ -17,7 +21,7 @@ truong:
 
 ```sh
 cd "$(mktemp -d)"
-curl -fsSLo dft-monitor-update.pyz 'https://ginhust.github.io/dft-central/dft-monitor-update.pyz?v=26.44'
+curl -fsSLo dft-monitor-update.pyz 'https://ginhust.github.io/dft-central/dft-monitor-update.pyz?v=26.45'
 python3 dft-monitor-update.pyz --file /home/truong/JobMonitor/monitor.py
 systemctl --user list-units --type=service --all | grep -Ei 'monitor|dft|qe'
 ```
@@ -32,7 +36,7 @@ PC:
 
 ```sh
 cd "$(mktemp -d)"
-curl -fsSLo dft-monitor-update.pyz 'https://ginhust.github.io/dft-central/dft-monitor-update.pyz?v=26.44'
+curl -fsSLo dft-monitor-update.pyz 'https://ginhust.github.io/dft-central/dft-monitor-update.pyz?v=26.45'
 python3 dft-monitor-update.pyz --file /home/pc/JobMonitor/monitor.py
 systemctl --user restart qe-monitor.service
 ```
@@ -41,7 +45,7 @@ truong:
 
 ```sh
 cd "$(mktemp -d)"
-curl -fsSLo dft-monitor-update.pyz 'https://ginhust.github.io/dft-central/dft-monitor-update.pyz?v=26.44'
+curl -fsSLo dft-monitor-update.pyz 'https://ginhust.github.io/dft-central/dft-monitor-update.pyz?v=26.45'
 python3 dft-monitor-update.pyz --file /home/truong/JobMonitor/monitor.py
 systemctl --user list-units --type=service --all | grep -Ei 'monitor|dft|qe'
 ```
@@ -56,7 +60,7 @@ Mở Terminal trên PC bằng tài khoản `pc`:
 
 ```sh
 cd "$(mktemp -d)"
-curl -fsSLo dft-monitor-update.pyz 'https://ginhust.github.io/dft-central/dft-monitor-update.pyz?v=26.44'
+curl -fsSLo dft-monitor-update.pyz 'https://ginhust.github.io/dft-central/dft-monitor-update.pyz?v=26.45'
 python3 dft-monitor-update.pyz --file /home/pc/JobMonitor/monitor.py
 curl -fsS http://127.0.0.1:8080/ | grep -q 'central-process-history' && echo 'PC: đã có nút xóa lịch sử ngoài TSP'
 ```
@@ -67,7 +71,7 @@ Mở Terminal trên truong bằng tài khoản `truong`:
 
 ```sh
 cd "$(mktemp -d)"
-curl -fsSLo dft-monitor-update.pyz 'https://ginhust.github.io/dft-central/dft-monitor-update.pyz?v=26.44'
+curl -fsSLo dft-monitor-update.pyz 'https://ginhust.github.io/dft-central/dft-monitor-update.pyz?v=26.45'
 python3 dft-monitor-update.pyz --file /home/truong/JobMonitor/monitor.py
 curl -fsS http://127.0.0.1:8080/ | grep -q 'central-process-history' && echo 'truong: đã có nút xóa lịch sử ngoài TSP'
 ```

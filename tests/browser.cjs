@@ -5,14 +5,14 @@ const path = require('node:path');
 const http = require('node:http');
 const root = path.resolve(__dirname, '..');
 const staticFiles = ['index.html','styles.css','hosts.js','browser-access.js','app.js','telemetry.js','device-sync.js','device-notices.js','management-access.js','notice-data.js','notify-worker.js','updates.js','sw.js','manifest.webmanifest','icon.svg','lotus.svg','icon-180.png','icon-192.png','icon-512.png','banner.webp','waves.webp','pc.webp','truong.webp'];
-let release = '26.32';
+let release = '26.34';
 const server = http.createServer((req,res) => {
   const file = new URL(req.url,'http://local').pathname.slice(1) || 'index.html';
   if (!staticFiles.includes(file)) {res.writeHead(404);res.end();return;}
   const type = {'.html':'text/html','.css':'text/css','.js':'application/javascript','.svg':'image/svg+xml','.webp':'image/webp','.png':'image/png'};
   res.setHeader('Content-Type', type[path.extname(file)] || 'application/json');
   const contents=fs.readFileSync(path.join(root,file));
-  res.end(['index.html','sw.js'].includes(file)?contents.toString().replaceAll('26.32',release):contents);
+  res.end(['index.html','sw.js'].includes(file)?contents.toString().replaceAll('26.34',release):contents);
 });
 const snapshot = {
   cpu: 72.4, threads: 192, physical_cores: 96, cpu_model: 'AMD EPYC (test fixture)',
@@ -161,8 +161,11 @@ const snapshot = {
           const req=r.request(),path=new URL(req.url()).pathname, auth=req.headers().authorization;
           const headers={'Access-Control-Allow-Origin':base,'Access-Control-Allow-Headers':'Content-Type, Authorization','Access-Control-Allow-Methods':'GET, POST, OPTIONS'};
           if(req.method()==='OPTIONS')return r.fulfill({status:204,headers});
+          if(path==='/api/central-gate') return r.fulfill({headers,json:{locked:true}});
+          if(path==='/api/central-browser' && req.method()==='GET')
+            return r.fulfill({status:credential===auth?200:401,headers,json:{approved:credential===auth,admin:false}});
           if(path==='/api/central-browser' && req.method()==='POST'){
-            assert.deepEqual(req.postDataJSON(),{action:'link',ticket});
+            assert.deepEqual(req.postDataJSON(),{action:'link',ticket,name:'iPad',batch:''});
             issued++;
             if(!credential) credential=auth;
             return r.fulfill({status:credential===auth ? 200 : 410,headers,json:{approved:credential===auth}});
@@ -194,7 +197,7 @@ const snapshot = {
         refusedDetail=false;
         await page.reload();await page.waitForFunction(()=>state.truong.ok && !!state.truong.detail);
         assert.equal(issued,1);
-        // A known, working legacy credential is selected by a read. Failed mutations are never repeated.
+        // Once the host is locked, an obsolete legacy token cannot bypass the browser gate.
         const legacy='fixture-legacy', mutation=[];
         await context.route('https://truong.tail9fca90.ts.net/api/**',async route=>{
           const req=route.request();
@@ -207,10 +210,10 @@ const snapshot = {
         await page.evaluate(async legacy=>{
           store.set('token:truong',legacy);
           const h=hosts.find(x=>x.id==='truong');
-          await fetchHost(h,h.url,'/api/central-detail');
+          await fetchHost(h,h.url,'/api/central-detail').catch(()=>{});
           await fetchHost(h,h.url,'/api/central-control',{action:'hold',body:{id:'fixture'}}).catch(()=>{});
         },legacy);
-        assert.deepEqual(mutation,['Bearer '+legacy]);
+        assert.deepEqual(mutation,[credential]);
       } finally {await paired.context.close();}
       for (const desktopUA of [false,true]) {
         const profile={...devices['iPad (gen 7)'],serviceWorkers:'block'};
@@ -742,7 +745,7 @@ const snapshot = {
       await a.page.evaluate(()=>refresh());
       assert.match(await hpCard.locator('.running .last-job').innerText(),/Ghi nhận gần nhất/);
       assert.match(await hpCard.locator('.running .job-name').innerText(),/simulation\/test/);
-      assert.match(await hpCard.locator('[data-metric="disk"] .metric-detail').innerText(),/512 GiB/);
+      assert.match(await hpCard.locator('[data-metric="disk"] .metric-detail').innerText(),/1,5 TiB/);
       assert.match(await hpCard.locator('.time').innerText(),/02:00:02/);
       assert.equal(await hpCard.locator('[data-metric="cpu"] .metric-reading').innerText(),'42%');
       assert(await a.page.evaluate(()=>watchNodes.every(node=>node.isConnected) && document.activeElement===document.querySelector('[data-machine=truong] .host-title')));
@@ -779,7 +782,7 @@ const snapshot = {
     assert.equal(telemetry.disk.percent,62.5);assert.equal(telemetry.temperature.value,68.5);
     assert.equal(telemetry.disk.availablePercent,37.5);
     assert.equal(await a.page.locator('#machines .metric-dial').first().locator('.scale-labels text').count(),5);
-    assert.deepEqual(await a.page.locator('#machines .machine').first().locator('[data-metric="temperature"] .scale-labels text').allTextContents(),['0','30','60','90','120']);
+    assert.deepEqual(await a.page.locator('#machines .machine').first().locator('[data-metric="temperature"] .scale-labels text').allTextContents(),['0','25','50','75','100']);
     const missingSpace=await a.page.evaluate(()=>DFTTelemetry.read({disk:{total_bytes:100,free_bytes:40}}).disk.availablePercent);
     assert.equal(missingSpace,null);
     await a.page.locator('#machines [data-metric="disk"]').first().click();
@@ -989,11 +992,9 @@ const snapshot = {
     dataByHost.hpc=structuredClone(snapshot);notices.hpc={count:0,history:[]};
     const future=await device(true);
     assert.equal(await future.page.locator('[data-work-host]').count(),4);
-    await future.page.locator('#next-machines').click();
     assert.equal(await future.page.locator('#machines').getByRole('link',{name:'Mở ứng dụng HPC mới'}).count(),1);
-    await future.page.locator('#prev-machines').click();
-    assert.equal(await future.page.locator('#machines .machine').count(),2);
-    await future.page.locator('#next-machines').click();await future.page.locator('[data-machine="hpc"] .host-title').click();assert.equal(future.page.url(),'https://hpc.tail9fca90.ts.net/');await future.context.close();
+    assert.equal(await future.page.locator('#machines .machine').count(),3);
+    await future.page.locator('[data-machine="hpc"] .host-title').click();assert.equal(future.page.url(),'https://hpc.tail9fca90.ts.net/');await future.context.close();
     unauthorized=true;
     await a.page.evaluate(()=>{select('settings');return refresh()});
     await a.page.evaluate(()=>select('tasks'));
@@ -1031,18 +1032,18 @@ const snapshot = {
     // The installed worker contains one complete release, with no machine APIs.
     const cached=await b.page.evaluate(async()=>{
       await navigator.serviceWorker.ready;
-      const cache=await caches.open('dft-central-v26.32');return (await cache.keys()).map(r=>r.url);
+      const cache=await caches.open('dft-central-v26.34');return (await cache.keys()).map(r=>r.url);
     });
-    assert(cached.some(url=>url.endsWith('telemetry.js?v=26.32')));
+    assert(cached.some(url=>url.endsWith('telemetry.js?v=26.34')));
     assert(!cached.some(url=>url.includes('/api/')));
     await b.page.evaluate(()=>store.set('browser-session:'+hosts[1].url,{approved:true,credential:'dftb1.'+'Q'.repeat(43)}));
-    release='26.32.1';
+    release='26.34.1';
     await b.page.evaluate(async()=>{const registration=await navigator.serviceWorker.getRegistration();await registration.update()});
-    await b.page.waitForFunction(()=>document.querySelector('.version')?.textContent.includes('26.32.1'));
+    await b.page.waitForFunction(()=>document.querySelector('.version')?.textContent.includes('26.34.1'));
     assert.equal(await b.page.evaluate(()=>DFTBrowser.credential(hosts[1])),'dftb1.'+'Q'.repeat(43));
     await b.context.setOffline(true);await b.page.reload();
     assert.equal(await b.page.locator('.metric-dial').count(),8);
-    assert((await b.page.locator('.version').innerText()).includes('26.32.1'));
+    assert((await b.page.locator('.version').innerText()).includes('26.34.1'));
     await b.context.setOffline(false);
     console.log('PASS: host command routing, MPI, queue controls, notifications, native UI, offline isolation; 1366x768/1920x1080/2560x1440, internal scrolling, Arial/header; real-value gauges, unknown sensors, 6 widths/all tabs, token-free requests, 2-device settings, offline retry, honest auth failure, release auto-update and offline reload.');
   } finally {await browser.close();await new Promise(resolve=>server.close(resolve))}

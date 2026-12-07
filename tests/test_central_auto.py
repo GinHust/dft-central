@@ -15,11 +15,23 @@ import ast
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
-from central_auto import BrowserAccess, MpiProcessHistory, console_notice, install, mpi_launcher_jobs, patch_native_page, public_overview, python_process_jobs, script_uses_mpi, terminal_process_jobs
+from central_auto import BrowserAccess, MpiProcessHistory, console_notice, install, measured_disk_usage, mpi_launcher_jobs, patch_native_page, public_overview, python_process_jobs, script_uses_mpi, terminal_process_jobs
 from upgrade_auto import shorten_push_scan
 
 
 class NoticePresentationTests(unittest.TestCase):
+    def test_disk_used_excludes_reserved_blocks_and_reaches_overview(self):
+        class Fs:
+            f_frsize = 1024
+            f_bsize = 1024
+            f_blocks = 100
+            f_bfree = 40
+            f_bavail = 38
+        disk = measured_disk_usage({'directory':'/calc','job_id':'4'}, lambda path: Fs())
+        self.assertEqual(disk['used_bytes'], 60 * 1024)
+        self.assertEqual(disk['available_bytes'], 38 * 1024)
+        self.assertEqual(public_overview({'jobs':[], 'disk':disk})['disk']['used_bytes'], 60 * 1024)
+
     def test_terminal_command_hides_python_and_mpi_descendants(self):
         with tempfile.TemporaryDirectory() as folder:
             proc=pathlib.Path(folder)
@@ -57,18 +69,22 @@ class NoticePresentationTests(unittest.TestCase):
             self.assertEqual((jobs[0]['id'],jobs[0]['parent_pid'],jobs[0]['directory']),
                              ('M999123',999001,'/home/pc/calc'))
 
-    def test_native_monitor_keeps_layout_and_makes_process_rows_read_only(self):
-        page=("const canBulk=j=>['queued','finished','held'].includes(j.state);"
-              "if(['running','queued','finished','held','hold_review'].includes(j.state)){makeCancel(o,j);"
-              "else o.append(el('span','—','muted'));body.append(tr)"
-              "sc.append(el('span',({running:"
-              "put(s,d.queue_error?'—':d.jobs.filter(j=>state(j)===s).length)"
-              "async function deleteBulk(all=false){"
-              "visibleBulk=rows.filter(canBulk);put('queuecount'")
+    def test_native_monitor_preserves_tsp_controls_and_separates_submits(self):
+        controls=("const canBulk=j=>['queued','finished','held'].includes(j.state);"
+                  "if(['running','queued','finished','held','hold_review'].includes(j.state)){makeCancel(o,j);")
+        page=('<html><head></head><body>'
+              '<details><summary>Dữ liệu gốc Task Spooler</summary><pre id="raw" tabindex="0"></pre></details></div></section>'
+              +controls+
+              'if(!editing&&!moving&&revision===orderRevision)render(payload)'
+              'async function update(){}</body></html>')
         updated=patch_native_page(page)
         self.assertIsNotNone(updated)
-        self.assertIn("j.source!=='process'",updated)
-        self.assertIn("'Chỉ xem'",updated)
+        self.assertIn(controls,updated)
+        self.assertIn('id="terminal-submits"',updated)
+        self.assertIn('/api/central-submits',updated)
+        self.assertIn("diskLabel.textContent='Dung lượng'",updated)
+        self.assertIn("renderGauge('temperature',sensor?.celsius,'°C',100)",updated)
+        self.assertIn("renderGauge('disk',valid?100*used/total:null)",updated)
         self.assertEqual(patch_native_page(updated),None)
 
     def test_mpi_source_detection_and_two_week_history(self):
@@ -447,6 +463,8 @@ class AutoConnectionTests(unittest.TestCase):
         with patch('central_auto.python_process_jobs',return_value=[process]):
             detail=self.request('/api/central-detail')[2]
             self.assertIn(process,detail['jobs'])
+            native=self.request('/api/central-submits',user='')[2]
+            self.assertEqual(native['jobs'],[process])
             overview=self.request('/api/central-overview')[2]
             self.assertEqual(overview['counts']['running'],2)
             self.assertEqual(overview['folders']['running'],None)

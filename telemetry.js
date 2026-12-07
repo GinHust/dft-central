@@ -19,15 +19,14 @@ globalThis.DFTTelemetry = (() => {
     const available = total === null ? null : bounded(disk.available_bytes, 0, total);
     const free = total === null ? null : bounded(disk.free_bytes, 0, total);
     const explicitUsed = total === null ? null : bounded(disk.used_bytes, 0, total);
-    const used = explicitUsed ?? (free === null ? null : total - free);
-    const occupied = used ?? (available === null ? null : total - available);
+    const used = explicitUsed ?? (free !== null ? total - free : available === null ? null : total - available);
     const temperature = bounded(sensor.celsius, -50, 200);
     const critical = bounded(sensor.critical ?? sensor.critical_celsius, 1, 200);
     return {
       cpu: percent(data.cpu), threads: bounded(data.threads, 1, 1000000),
       cores: bounded(data.physical_cores, 1, 1000000),
       ram: {percent: percent(ram.percent) ?? (ramUsed === null ? null : ramUsed / ramTotal * 100), used: ramUsed, total: ramTotal},
-      disk: {percent: occupied === null ? null : occupied / total * 100, total, available, availablePercent: available === null ? null : available / total * 100, used, reservedIncluded: used === null, path: typeof (disk.mountpoint ?? disk.path) === 'string' ? disk.mountpoint ?? disk.path : ''},
+      disk: {percent: used === null ? null : used / total * 100, total, available, availablePercent: available === null ? null : available / total * 100, used, reservedIncluded: explicitUsed === null && free === null, path: typeof (disk.mountpoint ?? disk.path) === 'string' ? disk.mountpoint ?? disk.path : ''},
       temperature: {value: temperature, critical, limit: critical ?? 100, source: typeof sensor.source === 'string' ? sensor.source : 'Cảm biến CPU'}
     };
   }
@@ -55,7 +54,7 @@ globalThis.DFTTelemetry = (() => {
     }
     return `<path class="scale-ticks" d="${ticks.join(' ')}"/><g class="scale-labels">${labels.join('')}</g>`;
   }
-  const scales = {100:scale(100),120:scale(120)};
+  const scales = {100:scale(100)};
   const arc = 'M'+point(0,55).join(' ')+' A55 55 0 1 1 '+point(1,55).join(' ');
   function dial(key, label, value, color, detail, unit = '%', maximum = 100) {
     const known = value !== null;
@@ -76,12 +75,12 @@ globalThis.DFTTelemetry = (() => {
   function render(data, stale = false) {
     const {cpu, threads, ram, disk, temperature} = read(data);
     const memory = ram.total === null ? '' : `${format(ram.used)} / ${format(ram.total)} GiB`;
-    const storage = disk.total === null ? '' : `${bytes(disk.available)} / ${bytes(disk.total)}`;
+    const storage = disk.used === null || disk.total === null ? '' : `${bytes(disk.used)} / ${bytes(disk.total)}`;
     return `<div class="instruments${stale ? ' is-stale' : ''}"><div class="instrument-grid">
       ${dial('cpu','CPU',cpu,'#1673ad',threads === null ? '' : format(threads)+' luồng')}
       ${dial('ram','RAM',ram.percent,'#238748',memory)}
-      ${dial('temperature','Nhiệt CPU',temperature.value,'#d7384c',temperature.value === null ? '' : '0–120 °C','°C',120)}
-      ${dial('disk','Ổ trống',disk.availablePercent,'#00877f',storage)}
+      ${dial('temperature','Nhiệt CPU',temperature.value,'#d7384c',temperature.value === null ? '' : '0–100 °C','°C',100)}
+      ${dial('disk','Dung lượng',disk.percent,'#00877f',storage)}
       </div></div>`;
   }
   return {read, render, bytes};

@@ -347,12 +347,29 @@ def public_overview(sample):
         'threads': number(sample.get('threads')),
         'ram': readings('ram', ('used', 'total', 'percent')),
         'cpu_temperature': readings('cpu_temperature', ('celsius',)),
-        'disk': readings('disk', ('available_bytes', 'total_bytes')),
+        'disk': readings('disk', ('available_bytes', 'free_bytes', 'used_bytes', 'total_bytes')),
         'queue_error': not available,
         'folders': overview_folders(jobs) if available else {},
         'counts': {state: sum(isinstance(job, dict) and job.get('state') == state for job in jobs)
                    for state in ('running', 'queued')} if available else {}
     }
+
+
+def measured_disk_usage(disk, statvfs=None):
+    """Attach actual used blocks; f_bavail excludes reserved blocks and overstates usage."""
+    if not isinstance(disk, dict) or not disk.get('directory'):
+        return disk
+    try:
+        fs = (statvfs or os.statvfs)(disk['directory'])
+        block = fs.f_frsize or fs.f_bsize
+        if fs.f_blocks > 0 and block > 0:
+            return {**disk, 'total_bytes': fs.f_blocks * block,
+                    'free_bytes': max(fs.f_bfree, 0) * block,
+                    'used_bytes': max(fs.f_blocks - fs.f_bfree, 0) * block,
+                    'available_bytes': max(fs.f_bavail, 0) * block}
+    except (OSError, ValueError, KeyError):
+        pass
+    return disk
 
 
 def shared_job_rows(sample):
@@ -657,7 +674,29 @@ def patch_native_page(page):
              '<span id="terminal-submit-count">0</span></summary>'
              '<div id="terminal-submit-list" class="terminal-submit-list"></div></details>')
     page=page.replace(footer,footer.replace('</div></section>',panel+'</div></section>'))
-    extra = r'''let terminalSubmitRows=[],terminalSubmitBusy=false,terminalSubmitSignature='';
+    extra = r'''const thermalScale=document.querySelectorAll('#temperature-labels text');
+thermalScale.forEach((label,index)=>{if(index<5)label.textContent=String(index*25)});
+const diskLabel=document.querySelector('.disk-meter .meter-label > span');
+if(diskLabel)diskLabel.textContent='Dung lượng';
+const diskMeter=document.querySelector('.disk-meter');
+const diskUsageDetail=document.createElement('small');
+diskUsageDetail.id='disk-usage-detail';
+if(diskMeter)diskMeter.append(diskUsageDetail);
+renderTemperature=function(sensor){renderGauge('temperature',sensor?.celsius,'°C',100)};
+renderDisk=function(disk){
+  const total=disk?.total_bytes, free=disk?.free_bytes, available=disk?.available_bytes;
+  const used=Number.isFinite(disk?.used_bytes)?disk.used_bytes:
+    Number.isFinite(total)&&Number.isFinite(free)?total-free:
+    Number.isFinite(total)&&Number.isFinite(available)?total-available:null;
+  const valid=Number.isFinite(used)&&Number.isFinite(total)&&total>0&&used>=0&&used<=total;
+  renderGauge('disk',valid?100*used/total:null);
+  diskUsageDetail.textContent=valid?(used/1073741824).toLocaleString('vi-VN',{maximumFractionDigits:1})+' / '+
+    (total/1073741824).toLocaleString('vi-VN',{maximumFractionDigits:1})+' GiB':'—';
+  const folder=disk?.directory?'#'+disk.job_id+' · '+disk.directory:'—';
+  put('diskfolder',folder);
+  $('disk').closest('.resource').title=folder==='—'?'Chưa xác định được thư mục tính toán':folder;
+};
+let terminalSubmitRows=[],terminalSubmitBusy=false,terminalSubmitSignature='';
 async function removeTerminalHistory(rows){
   if(!rows.length||!await confirmAction('Xóa '+rows.length+' bản ghi submit ngoài TSP? Tệp tính toán vẫn được giữ trên máy.'))return;
   const keys=rows.map(j=>j.history_key);
@@ -699,6 +738,7 @@ async function refreshTerminalSubmits(){
              '.terminal-submit-directory{color:#5b6e69;overflow-wrap:anywhere}'
              '.terminal-submit-clear,.terminal-submit-remove{font-size:12px;padding:3px 8px}'
              '.terminal-submit-clear{margin:3px 0 8px}'
+             '#disk-usage-detail{display:block;text-align:center;font:500 13px Arial,"Segoe UI",sans-serif;color:#3b5c66;padding:0 5px 5px}'
              '</style>')
     page=page.replace('</head>',style+'</head>',1)
     return page
@@ -884,6 +924,11 @@ def install(handler, source_file, origin, snapshot, ui_version):
     machine_id = (urlsplit(monitor.get('PUSH_ORIGIN') or '').hostname or '').split('.')[0]
     pc_host = machine_id.casefold()=='pc' or root.parent.name.casefold()=='pc'
     machine = {'pc':'PC', 'truong':'truong'}.get(machine_id.casefold(),machine_id.upper())
+    native_calculation_disk = monitor.get('calculation_disk')
+    if callable(native_calculation_disk):
+        def calculation_disk_with_used(jobs, active):
+            return measured_disk_usage(native_calculation_disk(jobs, active))
+        monitor['calculation_disk'] = calculation_disk_with_used
     native_page=patch_native_page(monitor.get('PAGE'))
     if native_page is not None:
         native_version=hashlib.sha256(native_page.encode('utf-8')).hexdigest()[:16]

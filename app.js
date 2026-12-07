@@ -424,14 +424,8 @@ async function pollNotices(host) {
 }
 
 function safelyApplyHistory(h,x){if(x&&Array.isArray(x.history)){const station=state[h.id];station.noticeRevision=(station.noticeRevision||0)+1;station.history=x;render()}}
-const machinesPerPage = () => matchMedia('(max-width:370px)').matches ? 1 : 2;
-let machinePage = 0;
 function renderMachines(changedHost) {
-  const permitted=hosts.filter(host=>host.consoleAllowed!==false);
-  const pageSize = machinesPerPage();
-  const pages = Math.ceil(permitted.length / pageSize);
-  if (machinePage>=pages) machinePage=0;
-  const shown = permitted.slice(machinePage*pageSize,machinePage*pageSize+pageSize);
+  const shown=hosts.filter(host=>host.consoleAllowed!==false);
   const list = $('machines');
   for (const [index,host] of shown.entries()) {
     const card = list.children[index];
@@ -448,14 +442,7 @@ function renderMachines(changedHost) {
     previousMarkup.set(list.children[index],markup);
   }
   while (list.children.length > shown.length) list.lastElementChild.remove();
-  $('machine-pages').hidden = tab !== 'overview' || pages < 2;
-  $('page-number').textContent = (machinePage + 1) + ' / ' + Math.max(1,pages);
-  $('prev-machines').disabled = machinePage === 0;
-  $('next-machines').disabled = machinePage + 1 >= pages;
 }
-$('prev-machines').onclick = () => { if (machinePage > 0) { machinePage--; renderMachines(); } };
-$('next-machines').onclick = () => { if ((machinePage + 1) * machinesPerPage() < hosts.filter(host=>host.consoleAllowed!==false).length) { machinePage++; renderMachines(); } };
-matchMedia('(max-width:370px)').addEventListener('change',()=>{machinePage=0;if(tab==='overview')renderMachines();});
 function render(changedHost){
  const permitted=hosts.filter(host=>host.consoleAllowed!==false);
  const noticeHosts=permitted.filter(host=>globalThis.DFTDeviceNotices?.enabled(host)!==false);
@@ -550,7 +537,6 @@ function select(section, keepFilter = false) {
   for (const id of ['overview','work','notifications','settings']) {
     $(id).hidden = id !== (work ? 'work' : tab);
   }
-  $('machine-pages').hidden = true;
   $('work-result').hidden = true;
   if (!keepFilter) $('work-filters').open = false;
   $('work-filters').hidden = !work || tab === 'mpi';
@@ -894,9 +880,10 @@ function renderResources() {
   const title = workHost ? 'Tài nguyên '+esc(workHost.name) : 'Tài nguyên hệ thống';
   const cards = chosen.map(host=>{
     const s = state[host.id], d = s.data || {};
+    const disk = DFTTelemetry.read(d).disk;
     const fields = [
       ['CPU',fmt(d.cpu,'%')],['RAM',fmt(d.ram?.used)+' / '+fmt(d.ram?.total,' GiB')],
-      ['Nhiệt độ',fmt(d.cpu_temperature?.celsius,' °C')],['Ổ trống',fmt(n(d.disk?.available_bytes)===null ? null : d.disk.available_bytes/1073741824,' GiB')],
+      ['Nhiệt độ',fmt(d.cpu_temperature?.celsius,' °C')],['Dung lượng',disk.used === null ? '—' : DFTTelemetry.bytes(disk.used)+' / '+DFTTelemetry.bytes(disk.total)],
       ['MPI ranks',fmt(d.mpi_ranks)],['Phiên bản',d.ui_version || '—']
     ];
     const apiKind = s.detail && s.ok ? 'online' : s.manageInNative ? 'denied' : 'offline';
