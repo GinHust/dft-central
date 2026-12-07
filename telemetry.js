@@ -64,7 +64,7 @@ globalThis.DFTTelemetry = (() => {
     const precise = known ? format(value) + unit : 'Chưa có số liệu';
     return `<div class="metric-dial${known ? '' : ' unknown'}" data-metric="${key}" style="--accent:${color}"
         role="group" aria-label="${label}, ${escape(precise)}">
-      <span class="metric-head"><span class="metric-label"><svg class="metric-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="${icons[key]}"/></svg>${label}</span>
+      <span class="metric-head"><span class="metric-label"><svg class="metric-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="${icons[key]}"/></svg><span class="metric-label-full">${label}</span><span class="metric-label-compact">${key === 'temperature' ? 'Nhiệt' : label}</span></span>
       <span class="metric-reading">${known ? Math.round(value) : '—'}${known ? `<small>${unit}</small>` : ''}</span></span>
       <svg class="gauge-face" aria-hidden="true" viewBox="0 0 128 93">
         <path class="meter-track" d="${arc}"/>

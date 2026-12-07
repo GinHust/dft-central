@@ -424,13 +424,14 @@ async function pollNotices(host) {
 }
 
 function safelyApplyHistory(h,x){if(x&&Array.isArray(x.history)){const station=state[h.id];station.noticeRevision=(station.noticeRevision||0)+1;station.history=x;render()}}
-const machinesPerPage = 2;
+const machinesPerPage = () => matchMedia('(max-width:370px)').matches ? 1 : 2;
 let machinePage = 0;
 function renderMachines(changedHost) {
   const permitted=hosts.filter(host=>host.consoleAllowed!==false);
-  const pages = Math.ceil(permitted.length / machinesPerPage);
+  const pageSize = machinesPerPage();
+  const pages = Math.ceil(permitted.length / pageSize);
   if (machinePage>=pages) machinePage=0;
-  const shown = permitted.slice(machinePage*machinesPerPage,machinePage*machinesPerPage+machinesPerPage);
+  const shown = permitted.slice(machinePage*pageSize,machinePage*pageSize+pageSize);
   const list = $('machines');
   for (const [index,host] of shown.entries()) {
     const card = list.children[index];
@@ -453,7 +454,8 @@ function renderMachines(changedHost) {
   $('next-machines').disabled = machinePage + 1 >= pages;
 }
 $('prev-machines').onclick = () => { if (machinePage > 0) { machinePage--; renderMachines(); } };
-$('next-machines').onclick = () => { if ((machinePage + 1) * machinesPerPage < hosts.filter(host=>host.consoleAllowed!==false).length) { machinePage++; renderMachines(); } };
+$('next-machines').onclick = () => { if ((machinePage + 1) * machinesPerPage() < hosts.filter(host=>host.consoleAllowed!==false).length) { machinePage++; renderMachines(); } };
+matchMedia('(max-width:370px)').addEventListener('change',()=>{machinePage=0;if(tab==='overview')renderMachines();});
 function render(changedHost){
  const permitted=hosts.filter(host=>host.consoleAllowed!==false);
  const noticeHosts=permitted.filter(host=>globalThis.DFTDeviceNotices?.enabled(host)!==false);

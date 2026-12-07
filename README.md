@@ -1,4 +1,4 @@
-DFT Console v26.42
+DFT Console v26.43
 
 [Cách cập nhật toàn bộ hệ thống trên PC và truong](UPDATE-SYSTEM.md).
 
