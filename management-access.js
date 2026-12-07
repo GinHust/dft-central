@@ -1,6 +1,42 @@
 (() => {
   const panel = $('management-access'), input = $('access-input'), output = $('access-url');
   const feedback = $('access-feedback'), create = $('create-access');
+  const accessHosts = document.createElement('div');
+  accessHosts.id = 'access-hosts';
+  panel.append(accessHosts);
+  const createAll = document.createElement('button');
+  createAll.type = 'button';
+  createAll.textContent = 'Cấp quyền toàn hệ thống';
+  create.after(createAll);
+  let checking = false;
+  async function checkAccess() {
+    if (checking || !panel.open || document.hidden) return;
+    checking = true;
+    const results = await Promise.all(hosts.map(async host => {
+      try {
+        await request(host,'/api/central-session');
+        return {host,kind:'online',label:'Có quyền điều khiển'};
+      } catch (error) {
+        return {host,kind:error.status===401 || error.status===403 ? 'denied' : 'offline',
+          label:error.status===401 || error.status===403 ? 'Chỉ xem' : 'Chưa kết nối'};
+      }
+    }));
+    accessHosts.innerHTML = '<h3>Quyền trên từng máy</h3>' + results.map(({host,kind,label}) =>
+      '<div class="access-host"><strong>'+esc(host.name)+'</strong>'+statusBadge(kind,label)+
+      '<button type="button" data-access-open="'+esc(host.id)+'">'+(kind==='online'?'Quản lý':'Xem')+'</button></div>').join('')+
+      '<button type="button" data-access-open="">Mở toàn hệ thống</button>';
+    checking = false;
+  }
+  accessHosts.addEventListener('click',event=>{
+    const button=event.target.closest('[data-access-open]');
+    if (!button) return;
+    workHost=hosts.find(host=>host.id===button.dataset.accessOpen) || null;
+    select('tasks');
+  });
+  panel.addEventListener('toggle',()=>{if(panel.open)void checkAccess();});
+  addEventListener('online',()=>void checkAccess());
+  document.addEventListener('visibilitychange',()=>void checkAccess());
+  setInterval(()=>void checkAccess(),5000);
   let expiryTimer;
   function forgetLink() {
     clearTimeout(expiryTimer);
@@ -43,14 +79,21 @@
     const host=hosts.find(h=>h.id===event.detail);
     if (host && DFTBrowser.credential(host)) feedback.textContent=host.name+' đã cấp quyền điều khiển.';
   });
-  create.addEventListener('click',async()=>{
-    const scope=visibleHosts();
-    const chosen=scope.filter(h=>state[h.id].detail && state[h.id].ok);
+  async function createLink(scope,all=false) {
+    const checks=await Promise.all(scope.map(async host=>{
+      try {await request(host,'/api/central-session');return host;}
+      catch {return null;}
+    }));
+    const chosen=checks.filter(Boolean);
     forgetLink();
-    if (!chosen.length) {feedback.textContent='Tạo liên kết trên thiết bị đang quản lý máy, hoặc dùng lệnh central_auto.py link trên máy chủ.';return;}
+    if (!chosen.length || (all && chosen.length!==scope.length)) {
+      feedback.textContent='Cần có quyền điều khiển trên '+scope.filter(h=>!chosen.includes(h)).map(h=>h.name).join(', ')+'. Kiểm tra từng máy bên dưới.';
+      void checkAccess();
+      return;
+    }
     const names=chosen.map(h=>h.name).join(', ');
     if (!await ui.ask('Cấp quyền điều khiển '+names+' cho thiết bị nhận liên kết? Mỗi liên kết chỉ dùng cho một thiết bị.',{title:'Cấp quyền điều khiển'})) return;
-    create.disabled=true;
+    create.disabled=createAll.disabled=true;
     feedback.textContent='Đang tạo liên kết…';
     try {
       const results=await Promise.all(chosen.map(async host=>{
@@ -65,7 +108,7 @@
       const messages=[];
       const skipped=scope.filter(h=>!chosen.includes(h)).map(h=>h.name);
       if (skipped.length) messages.push('Chưa có phiên quản lý cho '+skipped.join(', ')+'.');
-      if (accepted.length) {
+      if (accepted.length && (!all || accepted.length===scope.length)) {
         const url=new URL('./',location.href);
         url.hash='manage='+accepted.map(r=>r.fragment).join('~');
         output.value=url.href;
@@ -79,8 +122,10 @@
         else messages.push(host.name+' chưa xác nhận cấp liên kết. Kiểm tra kết nối và quyền quản lý.');
       }
       feedback.textContent=messages.join(' ');
-    } finally {create.disabled=false;}
-  });
+    } finally {create.disabled=createAll.disabled=false;}
+  }
+  create.addEventListener('click',()=>void createLink(visibleHosts()));
+  createAll.addEventListener('click',()=>void createLink(hosts,true));
   $('copy-access').addEventListener('click',async()=>{
     if (!output.value) return;
     try {await navigator.clipboard.writeText(output.value); feedback.textContent='Đã sao chép liên kết điều khiển.';}

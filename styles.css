@@ -6,7 +6,7 @@
   --cyan: #57d9f5;
   --shell:radial-gradient(ellipse at 2% 100%,#a6dff5,transparent 57%),linear-gradient(110deg,#e4f6ff,#f6fcff 42%,#bfe9fa 78%,#a9e8f3);
   --canvas:var(--lotus) right 12px bottom 6px / clamp(210px,23vw,415px) auto no-repeat,radial-gradient(ellipse at 99% 0%,#d2f4fd,transparent 55%),linear-gradient(142deg,#f3fbff,#fafdff 54%,#e9f7ff);
-  --lotus:url('./lotus.svg?v=26.27');
+  --lotus:url('./lotus.svg?v=26.28');
   --ink:#102947;
   --secondary:#304d68;
   --muted:#405c74;
@@ -503,4 +503,10 @@ dialog::backdrop { background: #0a264e70; }
 .access-line input {flex:1 1 14rem; min-width:0; max-width:100%; font-size:16px;}
 #access-feedback:empty {display:none;}
 #access-feedback {margin:.5rem 0 0; color:#254c64;}
+.access-host { display:flex; flex-wrap:wrap; align-items:center; gap:8px; padding:8px 0; border-bottom:1px solid var(--line); }
+.access-host strong { min-width:76px; }
+.access-host button { margin-left:auto; }
+#access-hosts { margin-top:12px; }
+#access-hosts h3 { margin:0 0 4px; font-size:16px; }
+#access-hosts > button { margin-top:10px; }
 .access-link {font-size:14px; padding:.3rem .55rem;}
