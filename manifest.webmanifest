@@ -8,19 +8,19 @@
   "background_color": "#eef6fd",
   "icons": [
     {
-      "src": "icon-192.png?v=26.41",
+      "src": "icon-192.png?v=26.42",
       "sizes": "192x192",
       "type": "image/png",
       "purpose": "any maskable"
     },
     {
-      "src": "icon-512.png?v=26.41",
+      "src": "icon-512.png?v=26.42",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any maskable"
     },
     {
-      "src": "icon.svg?v=26.41",
+      "src": "icon.svg?v=26.42",
       "sizes": "any",
       "type": "image/svg+xml"
     }

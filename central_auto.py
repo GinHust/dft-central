@@ -567,47 +567,62 @@ def terminal_process_jobs(jobs, proc=pathlib.Path('/proc')):
 
 
 def patch_native_page(page):
-    """Keep the monitor's HTML/CSS and disable TSP controls on process rows."""
+    """Add a separate read-only terminal list without touching TSP controls."""
     if not isinstance(page,str):
         return None
-    changes=(
-        ("const canBulk=j=>['queued','finished','held'].includes(j.state);",
-         "const canBulk=j=>j.source!=='process'&&['queued','finished','held'].includes(j.state);"),
-        ("if(['running','queued','finished','held','hold_review'].includes(j.state)){makeCancel(o,j);",
-         "if(j.source!=='process'&&['running','queued','finished','held','hold_review'].includes(j.state)){makeCancel(o,j);"),
-        ("else o.append(el('span','—','muted'));body.append(tr)",
-         "else if(j.source==='process'&&j.state==='finished'&&j.history_key){"
-         "const b=el('button','Xóa','cancel-job');b.type='button';b.title='Xóa bản ghi ngoài TSP';"
-         "b.addEventListener('click',()=>clearProcessHistory([j]));o.append(b)}"
-         "else o.append(el('span',j.source==='process'?'Chỉ xem':'—','muted'));body.append(tr)"),
-        ("sc.append(el('span',({running:",
-         "sc.append(el('span',j.source==='process'&&j.state==='finished'?'Đã kết thúc':({running:"),
-        ("put(s,d.queue_error?'—':d.jobs.filter(j=>state(j)===s).length)",
-         "put(s,d.queue_error&&s!=='running'?'—':d.jobs.filter(j=>state(j)===s).length)"),
-        ("async function deleteBulk(all=false){",
-         "const processClear=el('button',undefined,'process-history-clear');"
-         "processClear.type='button';processClear.title='Xóa lịch sử tác vụ ngoài TSP';"
-         "processClear.setAttribute('aria-label',processClear.title);"
-         "processClear.innerHTML='<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\"><path d=\"M3 6h18M6 6l1 15h10l1-15M9 3h6M9 10v8m6-8v8\"/></svg>';"
-         "$('bulk-delete-all').after(processClear);"
-         "async function clearProcessHistory(rows){"
-         "if(moving||editing||!rows.length)return;"
-         "if(!await confirmAction('Xóa '+rows.length+' bản ghi tác vụ ngoài TSP? Tệp tính toán vẫn được giữ trên máy.'))return;"
-         "moving=true;orderRevision++;clearTimeout(timer);processClear.disabled=true;"
-         "const keys=rows.map(j=>j.history_key);"
-         "try{const r=await fetch('/api/central-process-history',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({keys})});"
-         "const reply=await r.json();if(!r.ok||reply.action!=='remove'||reply.deleted!==keys.length)throw Error(reply.error||'Chưa xác nhận xóa lịch sử');"
-         "data.jobs=data.jobs.filter(j=>!keys.includes(j.history_key));controlMessage('Đã xóa '+reply.deleted+' bản ghi ngoài TSP.')}"
-         "catch(e){controlMessage(e.message,true)}finally{moving=false;renderJobs();if(!busy)update();else{clearTimeout(timer);timer=setTimeout(update,1000)}}}"
-         "processClear.addEventListener('click',()=>clearProcessHistory(data?.jobs.filter(j=>j.source==='process'&&j.state==='finished'&&j.history_key)||[]));"
-         "async function deleteBulk(all=false){"),
-        ("visibleBulk=rows.filter(canBulk);put('queuecount'",
-         "visibleBulk=rows.filter(canBulk);processClear.disabled=moving||editing||!data.jobs.some(j=>j.source==='process'&&j.state==='finished'&&j.history_key);put('queuecount'"),
-    )
-    for before,after in changes:
-        if page.count(before)!=1:
-            return None
-        page=page.replace(before,after)
+    footer = '<details><summary>Dữ liệu gốc Task Spooler</summary><pre id="raw" tabindex="0"></pre></details></div></section>'
+    update = 'if(!editing&&!moving&&revision===orderRevision)render(payload)'
+    script = 'async function update(){'
+    if any(page.count(anchor)!=1 for anchor in (footer,update,script)):
+        return None
+    panel = ('<details id="terminal-submits"><summary>Lệnh submit ngoài TSP · '
+             '<span id="terminal-submit-count">0</span></summary>'
+             '<div id="terminal-submit-list" class="terminal-submit-list"></div></details>')
+    page=page.replace(footer,footer.replace('</div></section>',panel+'</div></section>'))
+    extra = r'''let terminalSubmitRows=[],terminalSubmitBusy=false,terminalSubmitSignature='';
+async function removeTerminalHistory(rows){
+  if(!rows.length||!await confirmAction('Xóa '+rows.length+' bản ghi submit ngoài TSP? Tệp tính toán vẫn được giữ trên máy.'))return;
+  const keys=rows.map(j=>j.history_key);
+  try{const r=await fetch('/api/central-process-history',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({keys})});
+    const result=await r.json();if(!r.ok||result.action!=='remove'||result.deleted!==keys.length)throw Error(result.error||'Chưa xác nhận xóa lịch sử');
+    controlMessage('Đã xóa '+result.deleted+' bản ghi ngoài TSP.');terminalSubmitSignature='';await refreshTerminalSubmits();}
+  catch(e){controlMessage(e.message,true)}
+}
+async function refreshTerminalSubmits(){
+  if(terminalSubmitBusy)return;terminalSubmitBusy=true;
+  try{const r=await fetch('/api/central-submits',{cache:'no-store'});if(!r.ok)throw Error('HTTP '+r.status);
+    const payload=await r.json(),rows=Array.isArray(payload.jobs)?payload.jobs:[];
+    const signature=JSON.stringify(rows.map(j=>[j.id,j.state,j.command,j.directory,j.history_key]));if(signature===terminalSubmitSignature)return;
+    terminalSubmitSignature=signature;terminalSubmitRows=rows;
+    put('terminal-submit-count',rows.length);
+    const list=$('terminal-submit-list');list.replaceChildren();
+    const finished=rows.filter(j=>j.state==='finished'&&j.history_key);
+    if(finished.length){const clear=el('button','Xóa lịch sử ngoài TSP','terminal-submit-clear');
+      clear.type='button';clear.addEventListener('click',()=>removeTerminalHistory(finished));list.append(clear)}
+    if(!rows.length){list.append(el('p','Chưa có lệnh submit ngoài TSP.','muted'));return}
+    for(const j of rows){const row=el('div',undefined,'terminal-submit-row');
+      row.append(el('span',j.state==='running'?'Đang chạy':'Đã kết thúc','terminal-submit-state'));
+      row.append(el('span',j.command||'Không rõ lệnh','terminal-submit-command'));
+      if(j.directory)row.append(el('span',j.directory,'terminal-submit-directory'));
+      if(j.state==='finished'&&j.history_key){const remove=el('button','Xóa','terminal-submit-remove');
+        remove.type='button';remove.addEventListener('click',()=>removeTerminalHistory([j]));row.append(remove)}
+      list.append(row)}
+  }catch(e){if(!terminalSubmitRows.length)$('terminal-submit-list').replaceChildren(el('p','Chưa đọc được lệnh submit.','muted'))}
+  finally{terminalSubmitBusy=false}
+}
+'''
+    page=page.replace(script,extra+script)
+    page=page.replace(update,'if(!editing&&!moving&&revision===orderRevision){render(payload);void refreshTerminalSubmits()}')
+    style = ('<style id="terminal-submit-style">'
+             '#terminal-submit-list{max-height:170px;overflow:auto;padding:0 12px 8px}'
+             '.terminal-submit-row{display:flex;align-items:center;flex-wrap:wrap;gap:4px 10px;padding:5px 0;border-top:1px solid #e2e7df;font-size:13px}'
+             '.terminal-submit-state{color:#146b5a;font-weight:650;white-space:nowrap}'
+             '.terminal-submit-command{font-weight:500;overflow-wrap:anywhere}'
+             '.terminal-submit-directory{color:#5b6e69;overflow-wrap:anywhere}'
+             '.terminal-submit-clear,.terminal-submit-remove{font-size:12px;padding:3px 8px}'
+             '.terminal-submit-clear{margin:3px 0 8px}'
+             '</style>')
+    page=page.replace('</head>',style+'</head>',1)
     return page
 
 
@@ -796,7 +811,6 @@ def install(handler, source_file, origin, snapshot, ui_version):
         native_version=hashlib.sha256(native_page.encode('utf-8')).hexdigest()[:16]
         monitor['PAGE']=native_page.replace(str(ui_version),native_version)
         monitor['UI_VERSION']=native_version
-        monitor['snapshot']=monitored_sample
         ui_version=native_version
     if pathlib.Path('/proc/uptime').exists():
         def history_watch():
@@ -1071,6 +1085,12 @@ def install(handler, source_file, origin, snapshot, ui_version):
         return reply(self, status, data)
 
     def get(self):
+        if self.path == '/api/central-submits':
+            try:
+                jobs=monitored_sample().get('jobs',[])
+                return reply(self, 200, {'jobs':[job for job in jobs if job.get('source')=='process']})
+            except Exception:
+                return reply(self, 503, {'error':'Chưa đọc được lệnh submit.'})
         if self.path == '/api/central-gate':
             return reply(self, 200, {'locked':admin_locked(root)})
         if self.path == devices_route:

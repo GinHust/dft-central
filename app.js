@@ -714,7 +714,7 @@ function renderMPI() {
     const station = state[host.id];
     const job = station.detail.jobs.find(j=>String(j.id) === String(m.job_id));
     const cmd = esc(m.command || job?.command || '—'), dir = esc(m.directory || job?.directory || '');
-    const action = job?.state === 'running'
+    const action = job?.state === 'running' && job.source !== 'process'
       ? jobButton(host,job,'cancel','Dừng tác vụ #'+esc(job.id)) : '—';
     return `<tr><td>${sourceName(host)}#${esc(m.job_id ?? '—')}</td><td>${esc(m.pid ?? m.pids?.join?.(', ') ?? '—')}</td><td>${fmt(m.ranks)}</td><td>${cmd}<div class="path">${dir}</div>${statusBadge(station.ok ? 'running' : 'cached',station.ok ? 'Đang chạy' : 'Đã lưu')}</td><td>${elapsed(m.elapsed ?? job?.elapsed)}</td><td>${action}</td></tr>`;
   }).join('');

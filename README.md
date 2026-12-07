@@ -1,15 +1,15 @@
-DFT Console v26.41
+DFT Console v26.42
 
 [Cách cập nhật toàn bộ hệ thống trên PC và truong](UPDATE-SYSTEM.md).
 
-**Monitor gốc (bản mở rộng ngoài TSP):** Gói cập nhật monitor nay bổ sung tác vụ Python chạy trực tiếp và lệnh `mpirun`/`mpiexec`/`srun` vào chính `/api/status` của web monitor, bên cạnh danh sách TSP hiện có. Tên lệnh, thư mục, thời gian và tiến trình MPI được lấy từ `/proc` của cùng tài khoản chạy monitor. Tác vụ ngoài TSP đang chạy chỉ xem; bản ghi đã kết thúc có nút xóa riêng. Điều khiển TSP (dừng, giữ, chạy lại, sắp xếp) vẫn chỉ áp dụng cho tác vụ TSP. HTML/CSS và bố cục monitor gốc được giữ nguyên. Script Python chỉ vẽ plot có thể hiện khi đang chạy nhưng không được lưu vào lịch sử MPI. Script gọi MPI được nhận diện từ mã nguồn hoặc tiến trình `mpirun` con đang chạy.
+**Monitor gốc (bản mở rộng ngoài TSP):** Bản sửa v26.42 giữ `/api/status` và bảng TSP của web gốc dùng đúng `snapshot()` ban đầu. Các lệnh Python chạy trực tiếp và `mpirun`/`mpiexec`/`srun` được lấy từ `/proc` của cùng tài khoản rồi hiển thị riêng trong mục **Lệnh submit ngoài TSP**; chúng không chen vào bảng TSP, hàng đợi, phân trang hay các nút dừng, giữ, chạy lại và sắp xếp. Lịch sử MPI ngoài TSP vẫn có nút xóa riêng, tự xóa sau 14 ngày. API quản lý tập trung tiếp tục trả cả dữ liệu TSP lẫn lệnh terminal, với thao tác điều khiển chỉ dành cho TSP. Script Python chỉ vẽ plot có thể hiện khi đang chạy nhưng không được lưu vào lịch sử MPI. Script gọi MPI được nhận diện từ mã nguồn hoặc tiến trình `mpirun` con đang chạy.
 
 Một lệnh nhập ở terminal chỉ tạo một dòng đại diện. Nếu `python3 run.py` sinh thêm Python, shell hoặc `mpirun` ở bên trong, các tiến trình con được dùng để nhận diện lịch sử MPI nhưng không tạo thêm tác vụ hay hàng riêng trong bảng MPI. Lệnh `mpirun` được nhập trực tiếp ở terminal vẫn là một tác vụ riêng.
 
 Để cập nhật monitor gốc trên mỗi máy, tải lại gói và chạy bằng tài khoản sở hữu monitor. Dùng đường dẫn `/home/pc/JobMonitor/monitor.py` trên PC, `/home/truong/JobMonitor/monitor.py` trên truong; sau đó khởi động lại dịch vụ monitor của máy. Ví dụ trên PC:
 
 ```sh
-cd "$(mktemp -d)" && curl -fsSLo dft-monitor-update.pyz 'https://ginhust.github.io/dft-central/dft-monitor-update.pyz?v=26.40' && python3 dft-monitor-update.pyz --file /home/pc/JobMonitor/monitor.py
+cd "$(mktemp -d)" && curl -fsSLo dft-monitor-update.pyz 'https://ginhust.github.io/dft-central/dft-monitor-update.pyz?v=26.42' && python3 dft-monitor-update.pyz --file /home/pc/JobMonitor/monitor.py
 systemctl --user restart qe-monitor.service
 ```
 
@@ -18,7 +18,7 @@ systemctl --user restart qe-monitor.service
 Để kích hoạt lịch sử trên PC và truong, chạy trên **mỗi máy** bằng tài khoản đang chạy monitor (đổi đường dẫn `/home/pc/JobMonitor/monitor.py` thành `/home/truong/JobMonitor/monitor.py` trên truong):
 
 ```sh
-cd "$(mktemp -d)" && curl -fsSLo dft-monitor-update.pyz 'https://ginhust.github.io/dft-central/dft-monitor-update.pyz?v=26.40' && python3 dft-monitor-update.pyz --file /home/pc/JobMonitor/monitor.py
+cd "$(mktemp -d)" && curl -fsSLo dft-monitor-update.pyz 'https://ginhust.github.io/dft-central/dft-monitor-update.pyz?v=26.42' && python3 dft-monitor-update.pyz --file /home/pc/JobMonitor/monitor.py
 ```
 
 Khởi động lại dịch vụ monitor sau khi cập nhật. Trên PC: `systemctl --user restart qe-monitor.service`. Lịch sử nằm trên từng máy, nên iPhone, iPad và desktop đọc cùng bản ghi sau khi được cấp quyền. Monitor chỉ nhận diện lượt chạy đang tồn tại khi nó quét `/proc`; tác vụ quá ngắn kết thúc giữa hai lần quét một giây có thể không được ghi.
