@@ -410,10 +410,7 @@ class AutoConnectionTests(unittest.TestCase):
 
 
 class InstallerTests(unittest.TestCase):
-    def test_patch_backup_and_idempotent_update(self):
-        with tempfile.TemporaryDirectory() as temp:
-            monitor = pathlib.Path(temp) / 'monitor.py'
-            source = '''# DFT_CENTRAL_V2
+    monitor_source = '''# DFT_CENTRAL_V2
 from pathlib import Path
 SOURCE_FILE = Path(__file__)
 CENTRAL_ORIGIN = 'https://example.github.io'
@@ -430,6 +427,10 @@ class Handler:
     def send(self, *args, **kwargs): pass
 print('monitor loaded')
 '''
+    def test_patch_backup_and_idempotent_update(self):
+        with tempfile.TemporaryDirectory() as temp:
+            monitor = pathlib.Path(temp) / 'monitor.py'
+            source = self.monitor_source
             monitor.write_text(source)
             script = pathlib.Path(__file__).resolve().parents[1] / 'upgrade_auto.py'
             command = [sys.executable, '-B', str(script), '--file', str(monitor), '--user', 'alice@example.com']
@@ -459,6 +460,48 @@ print('monitor loaded')
             self.assertEqual(json.loads(clean.with_name('.central-users.json').read_text()),[])
             self.assertEqual(clean.with_name('central_auto.py').read_text(encoding='utf-8'),
                              script.with_name('central_auto.py').read_text(encoding='utf-8'))
+
+    def test_bundle_resumes_with_existing_module_and_preserves_access(self):
+        import zipfile
+        root = pathlib.Path(__file__).resolve().parents[1]
+        bundle = root / 'dft-monitor-update.pyz'
+        with zipfile.ZipFile(bundle) as archive:
+            module = archive.read('central_auto.py')
+        for existing, expected in [(module, 'central_auto'), (b'raise RuntimeError("old module")\n', 'dft_console_auto_2')]:
+            with self.subTest(expected=expected), tempfile.TemporaryDirectory() as temp:
+                folder = pathlib.Path(temp)
+                monitor = folder / 'monitor.py'
+                monitor.write_text(self.monitor_source)
+                backup = folder / 'monitor.py.auto-backup'
+                backup.write_bytes(monitor.read_bytes())
+                old_module = folder / 'central_auto.py'
+                old_module.write_bytes(existing)
+                reserved = folder / 'dft_console_auto.py'
+                reserved.write_bytes(b'# Reserved by another app\n')
+                users = folder / '.central-users.json'
+                users.write_bytes(b'[ "existing@example.org" ]\n')
+                command = [sys.executable, '-B', str(bundle), '--file', str(monitor), '--control-link', 'pc']
+                invoke = dict(capture_output=True, encoding='utf-8', env={**os.environ, 'PYTHONIOENCODING':'utf-8'})
+                def run_installer():
+                    result = subprocess.run(command, **invoke)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertIn('/#manage=pc.', result.stdout)
+                run_installer()
+                self.assertIn(f'from {expected} import install as ', monitor.read_text())
+                self.assertEqual((folder / (expected + '.py')).read_bytes(), module)
+                first = monitor.read_bytes()
+                run_installer()
+                self.assertEqual(monitor.read_bytes(), first)
+                if expected != 'central_auto':
+                    (folder / (expected + '.py')).write_bytes(b'# Previously installed extension\n')
+                    run_installer()
+                    self.assertEqual((folder / (expected + '.py')).read_bytes(), module)
+                started = subprocess.run([sys.executable, '-B', str(monitor)], **invoke)
+                self.assertEqual(started.returncode, 0, started.stderr)
+                self.assertEqual(old_module.read_bytes(), existing)
+                self.assertEqual(reserved.read_bytes(), b'# Reserved by another app\n')
+                self.assertEqual(backup.read_text(), self.monitor_source)
+                self.assertEqual(users.read_bytes(), b'[ "existing@example.org" ]\n')
 
 
 

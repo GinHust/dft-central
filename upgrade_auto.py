@@ -9,6 +9,27 @@ import pathlib
 import re
 import shutil
 import sys
+from itertools import chain, count
+
+
+INSTALL_IMPORT = re.compile(
+    r'^from (central_auto|dft_console_auto(?:_[0-9]+)?) import install as _install_central_auto$',
+    re.MULTILINE,
+)
+
+
+def place_extension(folder, data):
+    """Reuse a matching module or install beside an existing, unrelated file."""
+    numbered = (f'dft_console_auto_{number}' for number in count(2))
+    for name in chain(('central_auto', 'dft_console_auto'), numbered):
+        destination = folder / (name + '.py')
+        try:
+            with destination.open('xb') as output:
+                output.write(data)
+        except FileExistsError:
+            if destination.is_symlink() or not destination.is_file() or destination.read_bytes() != data:
+                continue
+        return name
 
 
 def find_running_monitor(proc=pathlib.Path('/proc')):
@@ -39,12 +60,12 @@ def find_running_monitor(proc=pathlib.Path('/proc')):
     return found
 
 
-def capture_completion(source):
+def capture_completion(source, module_name):
     """Reuse the existing TSP detail lookup before the monitor takes its push lock."""
     replacements = [
         ("and j['id'] not in known and not j['directory']:", "and j['id'] not in known:"),
         ("folder=info_field(job_info(j),'DFT_CWD_V1')",
-         "from central_auto import completion_stamp\n"
+         f"from {module_name} import completion_stamp\n"
          "                        info=job_info(j)\n"
          "                        j['finished_at']=completion_stamp(info)\n"
          "                        folder=info_field(info,'DFT_CWD_V1')"),
@@ -123,24 +144,25 @@ def main():
     else:
         path = pathlib.Path(args.file).expanduser().resolve()
     original = path.read_text(encoding='utf-8')
-    source = capture_completion(original)
     extension = pathlib.Path(__file__).with_name('central_auto.py').resolve()
     extension_source = extension.read_text(encoding='utf-8')
     ast.parse(extension_source)
     revision = '# DFT_CONSOLE_EXTENSION ' + hashlib.sha256(extension.read_bytes()).hexdigest()[:16]
-    if 'DFT_CENTRAL_AUTO_V1' in source:
-        if 'from central_auto import install as _install_central_auto' in source:
-            destination = path.with_name('central_auto.py')
+    if 'DFT_CENTRAL_AUTO_V1' in original:
+        imports = INSTALL_IMPORT.findall(original)
+        if len(imports) == 1:
+            destination = path.with_name(imports[0] + '.py')
+            source = capture_completion(original, imports[0])
             if not destination.is_file():
-                parser.error('Thiếu central_auto.py cạnh monitor đang chạy.')
+                parser.error(f'Thiếu {destination.name} cạnh monitor đang chạy.')
             if destination.read_bytes() == extension.read_bytes() and revision in source and source == original:
                 finish_setup(path, args)
                 print('Monitor đã được cập nhật.')
                 return
-            backup_module = destination.with_name('central_auto.py.pre-push')
+            backup_module = destination.with_suffix('.py.pre-push')
             if not backup_module.exists():
                 shutil.copy2(destination, backup_module)
-            temp_module = destination.with_name('central_auto.py.push-tmp')
+            temp_module = destination.with_suffix('.py.push-tmp')
             shutil.copy2(extension, temp_module)
             os.replace(temp_module, destination)
             if revision not in source or source != original:
@@ -153,9 +175,9 @@ def main():
             print('Đã cập nhật API Tổng quan. Monitor có theo dõi mã nguồn sẽ tự tải lại.')
             return
         parser.error('Already upgraded; update central_auto.py only for future extension fixes.')
-    if 'DFT_CENTRAL_V2' not in source:
+    if 'DFT_CENTRAL_V2' not in original:
         parser.error('Run the existing connect.py and upgrade.py V2 setup first.')
-    tree = ast.parse(source)
+    tree = ast.parse(original)
     classes = [node for node in tree.body if isinstance(node, ast.ClassDef) and node.name == 'Handler']
     if len(classes) != 1:
         parser.error('Unsupported monitor: expected one top-level Handler class. No changes made.')
@@ -165,31 +187,38 @@ def main():
     users = sorted({user.strip().casefold() for user in (args.user or []) if user.strip()})
     if any(len(user) > 256 for user in users):
         parser.error('Invalid Tailscale login.')
-    lines = source.splitlines(keepends=True)
-    lines.insert(classes[0].end_lineno, '\n# DFT_CENTRAL_AUTO_V1\n# DFT_CONSOLE_PUSH_V1\n' + revision + '\nfrom central_auto import install as _install_central_auto\n_install_central_auto(Handler, SOURCE_FILE, CENTRAL_ORIGIN, snapshot, UI_VERSION)\n\n')
-    updated = ''.join(lines)
-    ast.parse(updated)
     backup = path.with_name(path.name + '.auto-backup')
-    if backup.exists():
-        parser.error('Backup already exists. No changes made.')
-    destination = path.with_name('central_auto.py')
+    if backup.exists() and (not backup.is_file() or backup.read_bytes() != path.read_bytes()):
+        parser.error(f'Bản sao {backup} khác monitor hiện tại. Đã giữ nguyên cả hai.')
     users_file = path.with_name('.central-users.json')
     if users_file.exists():
-        parser.error('Allowlist already exists. Review it before upgrading.')
-    if destination.resolve() != extension:
-        if destination.exists():
-            parser.error('central_auto.py already exists at destination. Review it before upgrading.')
-        shutil.copyfile(extension, destination)
-    fd = os.open(users_file, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
-    with os.fdopen(fd, 'w') as output:
-        json.dump(users, output)
-    shutil.copy2(path, backup)
+        try:
+            current = json.loads(users_file.read_text(encoding='utf-8'))
+            if not isinstance(current, list) or not all(isinstance(u, str) for u in current):
+                raise ValueError()
+        except (ValueError, OSError):
+            parser.error(f'Không đọc được danh sách quyền hiện có tại {users_file}.')
+        if set(users) - {u.strip().casefold() for u in current}:
+            parser.error('Tài khoản được yêu cầu chưa có trong danh sách quyền hiện tại.')
+    module_name = place_extension(path.parent, extension.read_bytes())
+    lines = original.splitlines(keepends=True)
+    lines.insert(classes[0].end_lineno, '\n# DFT_CENTRAL_AUTO_V1\n# DFT_CONSOLE_PUSH_V1\n' + revision + f'\nfrom {module_name} import install as _install_central_auto\n_install_central_auto(Handler, SOURCE_FILE, CENTRAL_ORIGIN, snapshot, UI_VERSION)\n\n')
+    updated = capture_completion(''.join(lines), module_name)
+    ast.parse(updated)
+    if not users_file.exists():
+        fd = os.open(users_file, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+        with os.fdopen(fd, 'w') as output:
+            json.dump(users, output)
+    if not backup.exists():
+        shutil.copy2(path, backup)
     temp = path.with_name(path.name + '.auto-tmp')
     temp.write_text(updated, encoding='utf-8')
     shutil.copymode(path, temp)
     os.replace(temp, path)
     finish_setup(path, args)
     print('Updated:', path, '\nBackup:', backup)
+    if module_name != 'central_auto':
+        print('Đã giữ nguyên central_auto.py. Module Console đang dùng:', module_name + '.py')
     print('Tổng quan chia sẻ số đo và số tác vụ qua HTTPS. Thiết bị xem không cần đăng nhập.')
     print('For optional Tailscale identity: bind the existing monitor to 127.0.0.1 and expose it through Tailscale Serve.')
     print('Identity auth is refused on a public/LAN listener. No tokens are published.')

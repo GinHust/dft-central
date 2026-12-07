@@ -66,6 +66,14 @@ Trạng thái cần thấy là `:8443 (tailnet only)`. Thiết bị truy cập c
 
 Monitor v26.21 hỗ trợ tạo liên kết từ phiên quản lý. Chủ máy cũng có thể cập nhật và lấy liên kết trong cùng một lệnh bằng `python3 dft-monitor-update.pyz --discover --control-link truong` (máy PC dùng `pc`). Tùy chọn `--share-work` chỉ liên quan đến dữ liệu công khai. Nếu máy đã có lệnh `central_auto.py link`, liên kết được tạo từ Terminal cũng dùng được với nút **Kích hoạt**. Khi thu hồi một phiên quản lý, monitor cũng thu hồi các phiên và liên kết mà trình duyệt đó đã cấp. Thiết bị được một trình duyệt cấp quyền có thể chạy các lệnh tác vụ và không thể cấp quyền tiếp.
 
+Nếu PC đã báo `Upgraded … monitor.py.v25-backup` rồi dừng ở `central_auto.py already exists at destination`, chạy lại riêng bước sau trong Terminal của PC bằng tài khoản sở hữu monitor.
+
+```sh
+cd "$(mktemp -d)" && curl -fsSLo dft-monitor-update.pyz 'https://ginhust.github.io/dft-central/dft-monitor-update.pyz?fix=pc-module-1' && python3 dft-monitor-update.pyz --file /home/pc/JobMonitor/monitor.py --control-link pc
+```
+
+Bộ cài dùng lại tệp trùng nội dung. Nếu tệp khác nội dung, bộ cài đặt module bên cạnh và in tên mới. Khi dùng các lệnh `link`, `list` hoặc `revoke` bên dưới, dùng tên module được in. Các lần cập nhật bằng gói `.pyz` tự nhận diện module đã cài.
+
 
 Phần này dành cho người muốn quản lý tác vụ ngay trong Console. Tổng quan luôn đọc API công khai của monitor đã cập nhật. Console tự dùng lại phiên của trình duyệt đã kết nối khi cập nhật giao diện. Nếu đang trong tailnet, Console cũng tự dùng danh tính máy chủ đã xác minh. Trên một trình duyệt mới ngoài tailnet, cài gói monitor mới trên HP, rồi chạy lệnh sau bằng tài khoản sở hữu monitor:
 
