@@ -1,5 +1,15 @@
 DFT Console v26.39
 
+**Cập nhật 26.39:** Monitor lưu riêng các lượt chạy MPI ngoài TSP, gồm lệnh `mpirun`/`mpiexec`/`srun` trực tiếp và script Python gọi các lệnh này hoặc dùng `mpi4py`. Script chỉ vẽ plot không được lưu. Mỗi tiến trình được ghi riêng, bản ghi đã kết thúc tự xóa sau 14 ngày. Khi không biết mã thoát của tiến trình ngoài TSP, giao diện hiển thị "Đã kết thúc" thay vì khẳng định thành công. Các dòng lịch sử này chỉ xem; nút xóa lịch sử TSP không tác động đến chúng.
+
+Để kích hoạt lịch sử trên PC và truong, chạy trên **mỗi máy** bằng tài khoản đang chạy monitor (đổi đường dẫn `/home/pc/JobMonitor/monitor.py` thành `/home/truong/JobMonitor/monitor.py` trên truong):
+
+```sh
+cd "$(mktemp -d)" && curl -fsSLo dft-monitor-update.pyz 'https://ginhust.github.io/dft-central/dft-monitor-update.pyz?v=26.39' && python3 dft-monitor-update.pyz --file /home/pc/JobMonitor/monitor.py
+```
+
+Khởi động lại dịch vụ monitor sau khi cập nhật. Trên PC: `systemctl --user restart qe-monitor.service`. Lịch sử nằm trên từng máy, nên iPhone, iPad và desktop đọc cùng bản ghi sau khi được cấp quyền. Monitor chỉ nhận diện lượt chạy đang tồn tại khi nó quét `/proc`; tác vụ quá ngắn kết thúc giữa hai lần quét một giây có thể không được ghi.
+
 Chạm tên **PC** hoặc **truong** trên thẻ Tổng quan để mở trực tiếp ứng dụng gốc trong cùng cửa sổ. Các lối tắt đã lưu [PC](https://ginhust.github.io/dft-central/?may=pc) và [truong](https://ginhust.github.io/dft-central/?may=truong) cũng chuyển đến ứng dụng tương ứng.
 
 Trên iPad, iPhone và desktop, Tổng quan tự đọc CPU, RAM, nhiệt độ, dung lượng ổ đĩa và số tác vụ đang chạy hoặc đang chờ. Khi monitor có API Tổng quan, thiết bị mới và ứng dụng lưu trên Màn hình chính đọc trực tiếp qua HTTPS. Người xem không cần nhập token, mở liên kết xác minh hoặc dùng Tailscale nếu địa chỉ máy đã truy cập được qua Internet. Cập nhật Console giữ nguyên địa chỉ API.
