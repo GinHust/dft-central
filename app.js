@@ -113,7 +113,8 @@ function jobRow(host, stateKey, job, count) {
   const reported = typeof folder === 'string' && !!folder;
   const fresh = snapshot.ok && !snapshot.data?.queue_error && (snapshot.detail || reported);
   const canOpen = !running && snapshot.ok && (snapshot.detail || snapshot.data?.shared_work) && !snapshot.data?.queue_error && count > 0;
-  const title = reported ? folder : job && (folderLabel(job.directory) || job.command || 'Tác vụ #' + job.id);
+  const title = job?.source==='process' ? job.command+(folderLabel(job.directory)?' · '+folderLabel(job.directory):'') :
+    reported ? folder : job && (folderLabel(job.directory) || job.command || 'Tác vụ #' + job.id);
   const badge = `<span class="job-icon">${icon(running ? 'play' : 'hourglass')}</span>`;
   const heading = `<span class="job-label">${label}</span><b class="job-count">${fmt(count)}</b>`;
   const head = canOpen
@@ -735,12 +736,12 @@ function renderJobs() {
   const body = jobs.map(({host,job}) => {
     const label = job.state === 'finished' && job.code != null
       ? (resultKind(job.code) === 'success' ? 'Hoàn thành' : 'Lỗi '+job.code) : jobLabels[job.state] || job.state;
-    const editable = !!state[host.id].detail;
+    const editable = !!state[host.id].detail && job.source!=='process';
     const actions = editable ? (jobActions[job.state] || []).map(([action,text])=>jobButton(host,job,action,text)) : [];
-    if (editable && job.directory) actions.push(jobButton(host,job,'copy','Sao chép đường dẫn'));
+    if (state[host.id].detail && job.directory) actions.push(jobButton(host,job,'copy','Sao chép đường dẫn'));
     const folder = job.directory || (editable ? '' : 'Máy chưa ghi thư mục');
     const id = job.id == null ? '—' : '#'+esc(job.id);
-    const controls = managed ? `<td><div class="row-actions">${editable ? actions.join('') : 'Chỉ xem'}</div></td>` : '';
+    const controls = managed ? `<td><div class="row-actions">${actions.length ? actions.join('') : 'Chỉ xem'}</div></td>` : '';
     return `<tr><td>${sourceName(host)}${id}</td><td>${esc(job.command)}<div class="path">${esc(folder)}</div></td><td>${statusBadge(job.state === 'finished' ? resultKind(job.code) : job.state,label)}</td><td>${elapsed(job.elapsed)}</td>${controls}</tr>`;
   }).join('');
   let empty = !readable.length ? 'Chưa nhận được danh sách từ máy.' : query || (tab==='tasks' && filter!=='all') ? 'Không có tác vụ phù hợp.' :
@@ -771,6 +772,7 @@ async function jobAction(button) {
     catch { await ui.alert(job.directory); }
     return;
   }
+  if (job.source==='process') return;
   let body = jobIdentity(job);
   if (['up','down','swap'].includes(action)) {
     const expected = station.detail.jobs.filter(item=>item.state === 'queued').map(item=>String(item.id));

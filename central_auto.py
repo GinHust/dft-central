@@ -356,11 +356,79 @@ def shared_job_rows(sample):
         # A held row can be keyed by an internal hold identifier. Show its original TSP ID.
         job_id = job.get('original_id', job.get('id'))
         elapsed = str(job.get('elapsed') or '') if job.get('elapsed') != 0 else '0'
-        rows.append({'id':str(job_id) if re.fullmatch(r'[0-9]+', str(job_id)) else None,
-                     'state':state, 'directory':folder_label(job.get('directory')),
-                     'code':job.get('code') if type(job.get('code')) is int else None,
-                     'elapsed':elapsed if re.fullmatch(r'[0-9]+(?:[.:][0-9]+)*[smhd]?', elapsed) else None})
+        row={'id':str(job_id) if re.fullmatch(r'(?:[0-9]+|P[0-9]+)', str(job_id)) else None,
+             'state':state, 'directory':folder_label(job.get('directory')),
+             'code':job.get('code') if type(job.get('code')) is int else None,
+             'elapsed':elapsed if re.fullmatch(r'[0-9]+(?:[.:][0-9]+)*[smhd]?', elapsed) else None}
+        if job.get('source')=='process':
+            row.update(source='process',command=job.get('command'))
+        rows.append(row)
     return rows
+
+
+def python_process_jobs(proc=pathlib.Path('/proc'), monitor_file=None, uid=None):
+    """List current user's real Python scripts without inventing TSP control IDs."""
+    try:
+        if uid is None:
+            uid=os.getuid()
+        uptime=float((proc / 'uptime').read_text().split()[0])
+        tick_rate=os.sysconf('SC_CLK_TCK')
+        folders=(path for path in proc.iterdir() if path.name.isdecimal())
+    except (OSError, ValueError, AttributeError):
+        return []
+    groups={}
+    for folder in folders:
+        try:
+            if folder.stat().st_uid!=uid or int(folder.name)==os.getpid():
+                continue
+            with (folder / 'cmdline').open('rb') as stream:
+                args=[os.fsdecode(arg) for arg in stream.read(16384).split(b'\0') if arg]
+            if not args or not re.fullmatch(r'(?:python|pypy)(?:[0-9]+(?:\.[0-9]+)?)?',pathlib.Path(args[0]).name.casefold()):
+                continue
+            index=1
+            while index<len(args) and args[index] in ('-u','-B','-O','-OO','-I','-E','-s','-S'):
+                index+=1
+            if index>=len(args) or args[index] in ('-c','-'):
+                continue
+            cwd=pathlib.Path(os.readlink(folder / 'cwd')).resolve()
+            if args[index]=='-m' and index+1<len(args):
+                module=args[index+1]
+                if not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_.]*',module) or module.split('.')[0] in ('pip','pytest','http','venv','ensurepip','ipykernel'):
+                    continue
+                label='python3 -m '+module
+                identity='module:'+module
+            else:
+                script=pathlib.Path(args[index])
+                if script.suffix.lower() not in ('.py','.pyw','.pyz'):
+                    continue
+                script=(cwd / script).resolve() if not script.is_absolute() else script.resolve()
+                if monitor_file and script==pathlib.Path(monitor_file).resolve():
+                    continue
+                if script.name.startswith('.monitor-') or script.name in ('monitor.py','central_auto.py','upgrade_auto.py'):
+                    continue
+                if script.parts[:2] in (('/', 'usr'),('/', 'opt'),('/', 'etc'),('/', 'var')):
+                    continue
+                try:
+                    label='python3 '+str(script.relative_to(cwd))
+                except ValueError:
+                    label='python3 '+script.name
+                identity=str(script)
+            stat=(folder / 'stat').read_text()
+            fields=stat[stat.rfind(')')+2:].split()
+            if len(fields)<20 or fields[0] in ('Z','X'):
+                continue
+            elapsed=max(0,int(uptime-int(fields[19])/tick_rate))
+            key=(str(cwd),identity)
+            row=groups.get(key)
+            if row:
+                row['process_count']+=1
+                row['elapsed']=max(row['elapsed'],elapsed)
+            else:
+                groups[key]={'id':'P'+folder.name,'source':'process','state':'running',
+                             'command':label,'directory':str(cwd),'elapsed':elapsed,'process_count':1}
+        except (OSError, ValueError, IndexError, UnicodeError):
+            continue
+    return sorted(groups.values(),key=lambda row:(-row['elapsed'],row['command'],row['id']))
 
 
 def overview_subscription(sub, origin):
@@ -394,6 +462,27 @@ def overview_subscription(sub, origin):
 def install(handler, source_file, origin, snapshot, ui_version):
     root = pathlib.Path(source_file).resolve().parent
     lock = threading.Lock()
+    process_lock=threading.Lock()
+    process_cache={'until':0.0,'jobs':[]}
+    def monitored_sample():
+        sample=snapshot()
+        if not isinstance(sample,dict):
+            return sample
+        with process_lock:
+            if time.monotonic()>=process_cache['until']:
+                process_cache['jobs']=python_process_jobs(monitor_file=source_file)
+                process_cache['until']=time.monotonic()+1
+            detected=list(process_cache['jobs'])
+        existing=sample.get('jobs')
+        if not isinstance(existing,list):
+            return sample
+        running=[job for job in existing if isinstance(job,dict) and job.get('state')=='running']
+        def managed(job):
+            script=job['command'].split()[-1]
+            return any(str(other.get('directory') or '')==job['directory'] and
+                       script in str(other.get('command') or '') for other in running)
+        jobs=[*existing,*(job for job in detected if not managed(job))]
+        return {**sample,'jobs':jobs}
     old_auth = handler.central_auth
     old_get, old_post = handler.do_GET, handler.do_POST
     old_options, old_summary = handler.do_OPTIONS, handler._central
@@ -661,7 +750,7 @@ def install(handler, source_file, origin, snapshot, ui_version):
                 sharing_active = shared
                 work_rows = None
                 try:
-                    sample = snapshot()
+                    sample = monitored_sample()
                     overview_result = (200, {**public_overview(sample), 'shared_work':shared, 'management_links':True})
                     if shared:
                         work_rows = shared_job_rows(sample)
@@ -682,6 +771,15 @@ def install(handler, source_file, origin, snapshot, ui_version):
             return reply(self, 200, {'devices':browsers.devices()})
         if self.path in (overview_route, work_route):
             return overview(self)
+        if self.path == '/api/central-detail':
+            if self.headers.get('Origin') != origin:
+                return reply(self, 403, {'error':'Origin denied'})
+            if not auth(self):
+                return reply(self, 401, {'error':'Monitor access required'})
+            try:
+                return reply(self, 200, {**monitored_sample(),'ui_version':ui_version})
+            except Exception:
+                return reply(self, 503, {'error':'Monitor unavailable'})
         if self.path == browser_route:
             try:
                 row = browser_row(self)
@@ -788,7 +886,7 @@ def install(handler, source_file, origin, snapshot, ui_version):
         if preflight or not identity(self):
             return old_summary(self, preflight)
         try:
-            data = snapshot()
+            data = monitored_sample()
             jobs = data.get('jobs', [])
             result = {key: data.get(key) for key in (
                 'cpu', 'threads', 'cores', 'physical_cores', 'ram', 'cpu_temperature',

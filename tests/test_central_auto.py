@@ -15,11 +15,34 @@ import ast
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
-from central_auto import BrowserAccess, console_notice, install, public_overview
+from central_auto import BrowserAccess, console_notice, install, public_overview, python_process_jobs
 from upgrade_auto import shorten_push_scan
 
 
 class NoticePresentationTests(unittest.TestCase):
+    def test_direct_python_jobs_are_named_and_grouped(self):
+        with tempfile.TemporaryDirectory() as folder:
+            proc=pathlib.Path(folder)
+            (proc / 'uptime').write_text('1000.0 0.0')
+            work=proc / 'calculation'
+            work.mkdir()
+            uid=proc.stat().st_uid
+            for pid,script in [('999001','strain.py'),('999002','strain.py'),('999003','monitor.py')]:
+                process=proc / pid
+                process.mkdir()
+                (process / 'cmdline').write_bytes(('python3\0'+script+'\0').encode())
+                fields=['S']+['0']*19
+                fields[19]='100'
+                (process / 'stat').write_text(pid+' (python3) '+ ' '.join(fields))
+            with patch('central_auto.os.readlink',return_value=str(work)),\
+                 patch('central_auto.os.sysconf',return_value=100,create=True):
+                jobs=python_process_jobs(proc,uid=uid)
+            self.assertEqual(len(jobs),1)
+            self.assertEqual(jobs[0]['command'],'python3 strain.py')
+            self.assertEqual(jobs[0]['process_count'],2)
+            self.assertEqual(jobs[0]['source'],'process')
+            self.assertEqual(jobs[0]['elapsed'],999)
+
     def test_machine_name_and_short_separated_time(self):
         notice = console_notice({
             'job_id':7, 'code':0, 'directory':'/home/pc/DFT/PBE',
@@ -325,6 +348,16 @@ class AutoConnectionTests(unittest.TestCase):
         self.server.server_address = ('0.0.0.0', original[1])
         self.assertEqual(self.request()[0], 401)
         self.server.server_address = original
+
+    def test_python_process_appears_beside_tsp_without_queue_control(self):
+        process={'id':'P999001','source':'process','state':'running','command':'python3 strain.py',
+                 'directory':'/home/pc/project','elapsed':83,'process_count':1}
+        with patch('central_auto.python_process_jobs',return_value=[process]):
+            detail=self.request('/api/central-detail')[2]
+            self.assertIn(process,detail['jobs'])
+            overview=self.request('/api/central-overview')[2]
+            self.assertEqual(overview['counts']['running'],2)
+            self.assertEqual(overview['folders']['running'],None)
 
     def test_shared_settings_merge_and_user_isolation(self):
         self.assertEqual(self.request(patch={'artOff': True})[0], 200)

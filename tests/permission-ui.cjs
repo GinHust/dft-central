@@ -97,6 +97,18 @@ const server=http.createServer((req,res)=>{
     await page.evaluate(()=>{store.set('ui:notice-host:pc',true);render();});
     assert.equal(await page.locator('#badge').innerText(),'5');
     assert.equal(await page.locator('.notice-summary').count(),2);
+    const processRow=await page.evaluate(()=>{
+      clearInterval(timer);
+      chooseWorkHost('pc');
+      state.pc.detail={jobs:[{id:'P999001',source:'process',state:'running',command:'python3 strain.py',
+        directory:'/home/pc/project',elapsed:83}],mpi:[]};
+      state.pc.ok=true;
+      select('tasks');
+      return {text:document.querySelector('#jobtable')?.innerText,
+        actions:[...document.querySelectorAll('#jobtable [data-action]')].map(button=>button.dataset.action)};
+    });
+    assert.match(processRow.text,/python3 strain.py/);
+    assert(!processRow.actions.some(action=>['cancel','hold','rerun','reorder','swap'].includes(action)));
     console.log('Permission UI: 6-digit code for both hosts and PC-only scope passed');
     await context.close();
   } finally {await browser.close();server.close();}
