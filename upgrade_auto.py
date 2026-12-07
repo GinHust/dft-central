@@ -127,14 +127,26 @@ def configure_work_sharing(path, choice):
 
 
 def finish_setup(path, args):
+    if args.admin_email:
+        settings = path.with_name('.central-admin.json')
+        requested = {'email':args.admin_email.strip().casefold()}
+        if settings.exists() and json.loads(settings.read_text()) != requested:
+            raise ValueError('Admin trên máy này đã được cấu hình bằng email khác.')
+        if not settings.exists():
+            from central_auto import BrowserAccess
+            with BrowserAccess(path.parent).connect() as db:
+                db.execute('UPDATE devices SET approved=0, admin=0')
+            fd = os.open(settings, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+            with os.fdopen(fd, 'w') as output:
+                json.dump(requested, output)
     configure_work_sharing(path, args.share_work)
     if args.control_link:
-        from central_auto import BrowserAccess, LOCAL_OPERATOR, allowed_users
+        from central_auto import BrowserAccess, LOCAL_OPERATOR, admin_email, allowed_users
         origin = 'https://ginhust.github.io'
         users = allowed_users(path.parent)
-        login = next(iter(users)) if len(users)==1 else LOCAL_OPERATOR
+        login = admin_email(path.parent) or (next(iter(users)) if len(users)==1 else LOCAL_OPERATOR)
         ticket = BrowserAccess(path.parent).invite(origin, login)
-        print('Dán liên kết này trong DFT Console → Cài đặt → Quyền điều khiển trên thiết bị nhận (10 phút):')
+        print('Dán liên kết này vào màn hình cấp quyền của DFT Console trên thiết bị nhận (10 phút):')
         print(origin + '/dft-central/#manage=' + args.control_link + '.' + ticket)
 
 
@@ -149,7 +161,10 @@ def main():
     share.add_argument('--private-work', dest='share_work', action='store_false', help='Restrict job lists to management sessions')
     parser.set_defaults(share_work=None)
     parser.add_argument('--control-link', metavar='HOST_ID', help='Issue one private Console management link after installation')
+    parser.add_argument('--admin-email', help='Create one private admin account and issue its first link with --control-link')
     args = parser.parse_args()
+    if args.admin_email and (not args.control_link or not re.fullmatch(r'[^\s@]+@[^\s@]+\.[^\s@]+', args.admin_email)):
+        parser.error('--admin-email cần email hợp lệ và --control-link để tạo liên kết admin đầu tiên.')
     if args.control_link and not re.fullmatch(r'[a-z0-9_-]+', args.control_link):
         parser.error('ID máy không hợp lệ.')
     if args.discover:

@@ -1,13 +1,93 @@
 (() => {
+  const gate = document.createElement('div');
+  gate.id = 'console-gate';
+  gate.innerHTML = '<div class="gate-card"><h1>DFT Console</h1><p id="gate-status" role="status">Đang kiểm tra quyền thiết bị…</p>'+
+    '<form id="gate-form"><label>Tên thiết bị<input id="gate-name" maxlength="64" required></label>'+
+    '<label>Liên kết được admin cấp<input id="gate-link" type="url" required autocomplete="off"></label>'+
+    '<button type="submit">Kết nối</button></form></div>';
+  document.body.append(gate);
+  const gateName = gate.querySelector('#gate-name');
+  gateName.value = store.get('ui:device-name') ||
+    (/iPad/i.test(navigator.userAgent)?'iPad':/iPhone/i.test(navigator.userAgent)?'iPhone':'Desktop');
+  let checkingGate = false;
+  let lastAllowed = false;
+  async function checkGate() {
+    if (checkingGate || document.hidden) return;
+    checkingGate = true;
+    try {
+      const results = await Promise.all(hosts.map(async host=>{
+        try {
+          const status = await fetchHost(host,host.url,'/api/central-gate');
+          if (!status.locked) return {allowed:true,locked:false};
+          await request(host,'/api/central-session');
+          return {allowed:true,locked:true};
+        } catch (error) {
+          return {allowed:error.status===404,locked:error.status!==404};
+        }
+      }));
+      const allowed = results.every(result=>result.allowed);
+      const locked = results.some(result=>result.locked);
+      document.body.dataset.accessLocked=String(locked);
+      let admin = false;
+      if (allowed && locked) {
+        const roles = await Promise.all(hosts.map(async host=>{
+          try {await request(host,'/api/central-devices');return true;}
+          catch {return false;}
+        }));
+        admin = roles.some(Boolean);
+      }
+      panel.hidden = locked && !admin;
+      document.body.classList.toggle('gated',!allowed);
+      gate.hidden = allowed;
+      gate.querySelector('#gate-status').textContent = allowed ? '' :
+        'Thiết bị đang chờ admin cấp quyền cho PC và truong.';
+      if (allowed && !lastAllowed) refresh();
+      if (!allowed && lastAllowed) document.querySelector('dialog[open]')?.close();
+      lastAllowed=allowed;
+    } finally {checkingGate=false;}
+  }
+  gate.querySelector('#gate-form').addEventListener('submit',async event=>{
+    event.preventDefault();
+    try {
+      const name=gateName.value.trim();
+      store.set('ui:device-name',name);
+      await DFTBrowser.importLink(gate.querySelector('#gate-link').value,name);
+      gate.querySelector('#gate-link').value='';
+      gate.querySelector('#gate-status').textContent='Đã gửi yêu cầu. Chờ admin duyệt thiết bị.';
+      void checkGate();
+    } catch(error) {gate.querySelector('#gate-status').textContent=error.message;}
+  });
+  addEventListener('dft-browser-change',()=>void checkGate());
+  addEventListener('online',()=>void checkGate());
+  document.addEventListener('visibilitychange',()=>void checkGate());
+  setInterval(()=>void checkGate(),5000);
+  void checkGate();
   const panel = $('management-access'), input = $('access-input'), output = $('access-url');
   const feedback = $('access-feedback'), create = $('create-access');
+  const deviceName = document.createElement('input');
+  deviceName.id = 'access-device-name';
+  deviceName.maxLength = 64;
+  deviceName.required = true;
+  deviceName.value = store.get('ui:device-name') ||
+    (/iPad/i.test(navigator.userAgent) ? 'iPad' : /iPhone/i.test(navigator.userAgent) ? 'iPhone' : 'Desktop');
+  $('access-form').prepend(deviceName);
+  const deviceLabel = document.createElement('label');
+  deviceLabel.htmlFor = deviceName.id;
+  deviceLabel.textContent = 'Tên thiết bị này';
+  deviceName.before(deviceLabel);
+  store.set('ui:device-name',deviceName.value);
+  deviceName.addEventListener('change',()=>store.set('ui:device-name',deviceName.value.trim()));
   const accessHosts = document.createElement('div');
   accessHosts.id = 'access-hosts';
   panel.append(accessHosts);
+  const adminDevices = document.createElement('div');
+  adminDevices.id = 'admin-devices';
+  panel.append(adminDevices);
   const createAll = document.createElement('button');
   createAll.type = 'button';
   createAll.textContent = 'Cấp quyền toàn hệ thống';
   create.after(createAll);
+  create.hidden = createAll.hidden = true;
   let checking = false;
   async function checkAccess() {
     if (checking || !panel.open || document.hidden) return;
@@ -21,10 +101,25 @@
           label:error.status===401 || error.status===403 ? 'Chỉ xem' : 'Chưa kết nối'};
       }
     }));
+    const lists = await Promise.all(hosts.map(async host=>{
+      try {return {host,devices:(await request(host,'/api/central-devices')).devices};}
+      catch {return {host,devices:null};}
+    }));
+    const isAdmin = lists.some(item=>Array.isArray(item.devices));
+    panel.hidden = document.body.dataset.accessLocked==='true' && !isAdmin;
+    accessHosts.hidden = create.hidden = createAll.hidden = !isAdmin;
+    adminDevices.hidden = !isAdmin;
     accessHosts.innerHTML = '<h3>Quyền trên từng máy</h3>' + results.map(({host,kind,label}) =>
       '<div class="access-host"><strong>'+esc(host.name)+'</strong>'+statusBadge(kind,label)+
       '<button type="button" data-access-open="'+esc(host.id)+'">'+(kind==='online'?'Quản lý':'Xem')+'</button></div>').join('')+
       '<button type="button" data-access-open="">Mở toàn hệ thống</button>';
+    adminDevices.innerHTML = isAdmin ? '<h3>Thiết bị được cấp quyền</h3>' + lists.map(({host,devices})=>
+      '<section><h4>'+esc(host.name)+'</h4>'+(devices || []).filter(device=>!device.admin).map(device=>
+        '<div class="access-host"><strong>'+esc(device.name)+'</strong>'+
+        statusBadge(device.approved?'online':'hold_review',device.approved?'Đã duyệt':'Chờ duyệt')+
+        (!device.approved?'<button type="button" data-device-action="approve" data-host="'+esc(host.id)+'" data-code="'+esc(device.code)+'">Duyệt</button>':'')+
+        '<button type="button" data-device-action="revoke" data-host="'+esc(host.id)+'" data-code="'+esc(device.code)+'">Thu hồi</button></div>').join('')+
+      '</section>').join('') : '';
     checking = false;
   }
   accessHosts.addEventListener('click',event=>{
@@ -32,6 +127,18 @@
     if (!button) return;
     workHost=hosts.find(host=>host.id===button.dataset.accessOpen) || null;
     select('tasks');
+  });
+  adminDevices.addEventListener('click',async event=>{
+    const button=event.target.closest('[data-device-action]');
+    if (!button) return;
+    const host=hosts.find(item=>item.id===button.dataset.host);
+    if (!host) return;
+    const action=button.dataset.deviceAction;
+    if (action==='revoke' && !await ui.ask('Thu hồi quyền trên '+host.name+' của thiết bị này?',{title:'Thu hồi quyền'})) return;
+    button.disabled=true;
+    try {await request(host,'/api/central-devices',{action,code:button.dataset.code});await checkAccess();}
+    catch(error) {feedback.textContent=error.message;}
+    finally {button.disabled=false;}
   });
   panel.addEventListener('toggle',()=>{if(panel.open)void checkAccess();});
   addEventListener('online',()=>void checkAccess());
@@ -46,6 +153,8 @@
   function showOffer() {
     const link=DFTBrowser.takeOffer();
     if (!link) return;
+    gate.querySelector('#gate-link').value=link;
+    gate.querySelector('#gate-status').textContent='Nhập tên thiết bị và chọn Kết nối để gửi yêu cầu cho admin.';
     select('settings');
     panel.open=true;input.value=link;
     $('copy-offer').hidden=false;
@@ -70,7 +179,10 @@
   $('access-form').addEventListener('submit',async event=>{
     event.preventDefault();
     try {
-      const {ready,pending}=await DFTBrowser.importLink(input.value);
+      const name=deviceName.value.trim();
+      if (!name) {deviceName.focus();return;}
+      store.set('ui:device-name',name);
+      const {ready,pending}=await DFTBrowser.importLink(input.value,name);
       input.value='';$('copy-offer').hidden=true;
       feedback.textContent=[ready.length && 'Đã kích hoạt '+ready.join(', ')+'.',pending.length && 'Đang kiểm tra quyền trên '+pending.join(', ')+'.'].filter(Boolean).join(' ');
     } catch (error) {feedback.textContent=error.message;}

@@ -34,6 +34,27 @@ class NoticePresentationTests(unittest.TestCase):
         self.assertIn('time.sleep(1)', updated)
         self.assertEqual(shorten_push_scan(updated), updated)
 
+    def test_admin_approves_named_device_and_can_revoke_it(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = pathlib.Path(folder)
+            (root / '.central-admin.json').write_text('{"email":"linhnh.pt@gmail.com"}')
+            access = BrowserAccess(root)
+            admin_key = 'Bearer dftb1.' + 'A' * 43
+            child_key = 'Bearer dftb1.' + 'B' * 43
+            ticket = access.invite(ORIGIN,'linhnh.pt@gmail.com')
+            self.assertEqual(access.redeem(ORIGIN,ticket,admin_key,'Admin')[0],200)
+            parent = access.digest(ORIGIN,admin_key)
+            ticket = access.invite(ORIGIN,'linhnh.pt@gmail.com',parent)
+            self.assertEqual(access.redeem(ORIGIN,ticket,child_key,'iPad phòng thí nghiệm')[0],202)
+            child = access.digest(ORIGIN,child_key)
+            self.assertIsNone(access.lookup(child))
+            device = next(row for row in access.devices() if row['name']=='iPad phòng thí nghiệm')
+            self.assertFalse(device['approved'])
+            self.assertTrue(access.approve_device(device['code']))
+            self.assertIsNotNone(access.lookup(child))
+            self.assertTrue(access.revoke(device['code']))
+            self.assertIsNone(access.lookup(child))
+
 ORIGIN = 'https://example.github.io'
 
 
@@ -314,7 +335,7 @@ class AutoConnectionTests(unittest.TestCase):
         db = sqlite3.connect(access.database)
         with db:
             db.execute('CREATE TABLE devices (digest TEXT PRIMARY KEY, code TEXT UNIQUE NOT NULL, expires INTEGER NOT NULL, login TEXT)')
-            db.execute('INSERT INTO devices VALUES (?,?,?,?)',(digest,'ABCD2345',1,'alice@example.com'))
+            db.execute('INSERT INTO devices (digest,code,expires,login) VALUES (?,?,?,?)',(digest,'ABCD2345',1,'alice@example.com'))
         db.close()
         self.assertEqual(self.request('/api/central-detail',user='',extra={'Authorization':authorization})[0],200)
         access.invite(ORIGIN,'alice@example.com')
@@ -405,6 +426,35 @@ class AutoConnectionTests(unittest.TestCase):
         self.assertEqual(self.request(method='OPTIONS', origin='https://attacker.example')[0], 403)
         self.assertEqual(self.request('/api/central-detail', user='', extra={'Authorization': 'Bearer legacy'})[0], 200)
         self.assertEqual(self.request(user='', extra={'Authorization': 'Bearer legacy'})[0], 401)
+
+    def test_admin_gate_blocks_legacy_data_until_approved(self):
+        (self.root / '.central-admin.json').write_text('{"email":"linhnh.pt@gmail.com"}')
+        admin_key = 'Bearer dftb1.' + 'A' * 43
+        child_key = 'Bearer dftb1.' + 'B' * 43
+        access = BrowserAccess(self.root)
+        self.assertEqual(self.request('/api/central-gate',user='')[2],{'locked':True})
+        for path in ('/api/central-overview','/api/central-summary','/api/central-detail',
+                     '/api/central-control','/api/central-overview-push'):
+            self.assertNotEqual(self.request(path,user='',extra={'Authorization':'Bearer legacy'})[0],200,path)
+        self.assertEqual(self.request('/api/central-devices',user='')[0],403)
+        ticket = access.invite(ORIGIN,'linhnh.pt@gmail.com')
+        self.assertEqual(access.redeem(ORIGIN,ticket,admin_key,'Admin')[0],200)
+        parent = access.digest(ORIGIN,admin_key)
+        child_ticket = access.invite(ORIGIN,'linhnh.pt@gmail.com',parent)
+        self.assertEqual(access.redeem(ORIGIN,child_ticket,child_key,'iPad')[0],202)
+        self.assertEqual(self.request('/api/central-overview',user='',extra={'Authorization':child_key})[0],401)
+        self.assertEqual(self.request('/api/central-devices',user='',extra={'Authorization':child_key})[0],403)
+        device = next(row for row in access.devices() if row['name']=='iPad')
+        self.assertEqual(self.request('/api/central-devices',user='',extra={'Authorization':admin_key},
+                                      body={'action':'approve','code':device['code']})[0],200)
+        self.assertEqual(self.request('/api/central-overview',user='',extra={'Authorization':child_key})[0],200)
+        self.assertEqual(self.request('/api/central-detail',user='',extra={'Authorization':child_key})[0],200)
+        self.assertEqual(self.request('/api/central-devices',user='',extra={'Authorization':admin_key})[0],200)
+        self.assertEqual(self.request('/api/central-devices',user='',extra={'Authorization':child_key},
+                                      body={'action':'revoke','code':device['code']})[0],403)
+        self.assertEqual(self.request('/api/central-devices',user='',extra={'Authorization':admin_key},
+                                      body={'action':'revoke','code':device['code']})[0],200)
+        self.assertEqual(self.request('/api/central-overview',user='',extra={'Authorization':child_key})[0],401)
 
     def test_framing_only_changes_original_document(self):
         handler = self.server.RequestHandlerClass

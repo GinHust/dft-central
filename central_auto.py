@@ -35,6 +35,18 @@ def allowed_users(root):
 LOCAL_OPERATOR = ':local-monitor-owner:'
 
 
+def admin_email(root):
+    try:
+        value = json.loads((root / '.central-admin.json').read_text())['email']
+        return value.strip().casefold() if isinstance(value, str) else None
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def admin_locked(root):
+    return (root / '.central-admin.json').exists()
+
+
 class BrowserAccess:
     """Durable browser sessions and short-lived, owner-issued enrollment links."""
     def __init__(self, root):
@@ -49,6 +61,13 @@ class BrowserAccess:
         try:
             with db:
                 db.execute('CREATE TABLE IF NOT EXISTS devices (digest TEXT PRIMARY KEY, code TEXT UNIQUE NOT NULL, expires INTEGER NOT NULL, login TEXT)')
+                columns = {row[1] for row in db.execute('PRAGMA table_info(devices)')}
+                if 'name' not in columns:
+                    db.execute("ALTER TABLE devices ADD COLUMN name TEXT NOT NULL DEFAULT 'Thiết bị cũ'")
+                if 'approved' not in columns:
+                    db.execute('ALTER TABLE devices ADD COLUMN approved INTEGER NOT NULL DEFAULT 1')
+                if 'admin' not in columns:
+                    db.execute('ALTER TABLE devices ADD COLUMN admin INTEGER NOT NULL DEFAULT 0')
                 db.execute('CREATE TABLE IF NOT EXISTS invitations (digest TEXT PRIMARY KEY, login TEXT NOT NULL, expires INTEGER NOT NULL, claimed_by TEXT)')
                 db.execute('CREATE TABLE IF NOT EXISTS delegations (ticket TEXT PRIMARY KEY, parent TEXT NOT NULL, child TEXT UNIQUE)')
                 yield db
@@ -66,7 +85,7 @@ class BrowserAccess:
         return hashlib.sha256((origin + '\ninvite\n' + ticket).encode()).hexdigest()
 
     def invite(self, origin, login, parent=None):
-        if login != LOCAL_OPERATOR and login not in allowed_users(self.root):
+        if login != LOCAL_OPERATOR and login != admin_email(self.root) and login not in allowed_users(self.root):
             raise ValueError('Tài khoản chưa được cấu hình trên monitor.')
         ticket = secrets.token_urlsafe(32)
         now = int(time.time())
@@ -77,7 +96,7 @@ class BrowserAccess:
                 child = db.execute('SELECT 1 FROM delegations WHERE child=?', (parent,)).fetchone()
                 if not owner or owner[0] != login or child:
                     raise PermissionError()
-            db.execute('DELETE FROM invitations WHERE expires<=?', (now,))
+            db.execute('DELETE FROM invitations WHERE expires<=? AND claimed_by IS NULL', (now,))
             db.execute('DELETE FROM delegations WHERE child IS NULL AND ticket NOT IN (SELECT digest FROM invitations)')
             digest = self.invitation_digest(origin, ticket)
             db.execute('INSERT INTO invitations VALUES (?,?,?,NULL)', (digest, login, now+600))
@@ -85,9 +104,11 @@ class BrowserAccess:
                 db.execute('INSERT INTO delegations VALUES (?,?,NULL)', (digest, parent))
         return ticket
 
-    def redeem(self, origin, ticket, authorization):
+    def redeem(self, origin, ticket, authorization, name=''):
         device = self.digest(origin, authorization)
-        if not device or not isinstance(ticket,str) or not re.fullmatch(r'[A-Za-z0-9_-]{43}', ticket):
+        if not admin_email(self.root) and not name:
+            name = 'Thiết bị'
+        if not device or not isinstance(ticket,str) or not re.fullmatch(r'[A-Za-z0-9_-]{43}', ticket) or not isinstance(name,str) or not 1 <= len(name.strip()) <= 64:
             return 400, {'error':'Liên kết không hợp lệ.'}
         digest = self.invitation_digest(origin, ticket)
         unavailable = 410, {'error':'Liên kết đã hết hạn hoặc đã được sử dụng.'}
@@ -96,15 +117,17 @@ class BrowserAccess:
         with self.connect() as db:
             db.execute('BEGIN IMMEDIATE')
             invite = db.execute('SELECT login,expires,claimed_by FROM invitations WHERE digest=?',(digest,)).fetchone()
-            if not invite or invite[1]<=time.time() or (invite[0] != LOCAL_OPERATOR and invite[0] not in allowed_users(self.root)):
+            if not invite or (invite[1]<=time.time() and invite[2] != device) or (invite[0] != LOCAL_OPERATOR and invite[0] != admin_email(self.root) and invite[0] not in allowed_users(self.root)):
                 return unavailable
             login, _, claimed = invite
             parent = db.execute('SELECT parent FROM delegations WHERE ticket=?',(digest,)).fetchone()
             if parent and not db.execute('SELECT 1 FROM devices WHERE digest=? AND login=?',(parent[0],login)).fetchone():
                 return unavailable
             if claimed:
-                if claimed != device or not db.execute('SELECT 1 FROM devices WHERE digest=? AND login=?',(device,login)).fetchone():
+                status = db.execute('SELECT approved FROM devices WHERE digest=? AND login=?',(device,login)).fetchone()
+                if claimed != device or not status:
                     return unavailable
+                return (200, {'approved':True}) if status[0] else (202, {'approved':False})
             else:
                 if db.execute('SELECT 1 FROM devices WHERE digest=?',(device,)).fetchone():
                     return 409, {'error':'Phiên trình duyệt đã tồn tại.'}
@@ -112,19 +135,46 @@ class BrowserAccess:
                     code = ''.join(secrets.choice('ABCDEFGHJKLMNPQRSTUVWXYZ23456789') for _ in range(8))
                     if not db.execute('SELECT 1 FROM devices WHERE code=?',(code,)).fetchone():
                         break
-                db.execute('INSERT INTO devices VALUES (?,?,0,?)',(device,code,login))
+                approved = 0 if parent and admin_email(self.root) else 1
+                is_admin = int(bool(admin_email(self.root) and not parent and login == admin_email(self.root)))
+                db.execute('INSERT INTO devices (digest,code,expires,login,name,approved,admin) VALUES (?,?,0,?,?,?,?)',
+                           (device,code,login,name.strip(),approved,is_admin))
                 db.execute('UPDATE delegations SET child=? WHERE ticket=?',(device,digest))
                 db.execute('UPDATE invitations SET claimed_by=? WHERE digest=?',(device,digest))
-        return 200, {'approved':True}
+        return (202, {'approved':False}) if parent and admin_email(self.root) else (200, {'approved':True})
 
     def lookup(self, digest):
         if not digest or not self.database.is_file():
             return None
         with self.connect() as db:
-            row = db.execute('SELECT login,expires FROM devices WHERE digest=?',(digest,)).fetchone()
-        if row and (row[0] == LOCAL_OPERATOR or row[0] in allowed_users(self.root) or (row[0] is None and row[1] > time.time())):
+            row = db.execute('SELECT login,expires FROM devices WHERE digest=? AND approved=1',(digest,)).fetchone()
+        if admin_locked(self.root) and row and row[0] != admin_email(self.root):
+            return None
+        if row and (row[0] == LOCAL_OPERATOR or row[0] == admin_email(self.root) or row[0] in allowed_users(self.root) or (row[0] is None and row[1] > time.time())):
             return row
         return None
+
+    def pending(self, digest):
+        if not digest or not self.database.is_file():
+            return False
+        with self.connect() as db:
+            return db.execute('SELECT 1 FROM devices WHERE digest=? AND approved=0',(digest,)).fetchone() is not None
+
+    def is_admin(self, digest):
+        if not self.lookup(digest):
+            return False
+        with self.connect() as db:
+            return db.execute('SELECT 1 FROM devices WHERE digest=? AND admin=1',(digest,)).fetchone() is not None
+
+    def devices(self):
+        with self.connect() as db:
+            return [{'code':code,'name':name,'approved':bool(approved),'admin':bool(admin)}
+                    for code,name,approved,admin in db.execute(
+                        'SELECT code,name,approved,admin FROM devices ORDER BY approved,name')]
+
+    def approve_device(self, code):
+        with self.connect() as db:
+            return db.execute('UPDATE devices SET approved=1 WHERE code=? AND approved=0 AND digest IN (SELECT child FROM delegations)',(code,)).rowcount == 1
 
     def approve(self, code, login):
         if login not in allowed_users(self.root):
@@ -321,7 +371,8 @@ def install(handler, source_file, origin, snapshot, ui_version):
     push_route = '/api/central-push'
     public_push_route = '/api/central-overview-push'
     browser_route = '/api/central-browser'
-    routes = ('/api/central-session', '/api/central-preferences', push_route, public_push_route, browser_route)
+    devices_route = '/api/central-devices'
+    routes = ('/api/central-session', '/api/central-preferences', push_route, public_push_route, browser_route, devices_route)
     browsers = BrowserAccess(root)
     monitor = vars(sys.modules[handler.__module__])
     machine_id = (urlsplit(monitor.get('PUSH_ORIGIN') or '').hostname or '').split('.')[0]
@@ -360,23 +411,25 @@ def install(handler, source_file, origin, snapshot, ui_version):
             nonlocal last_push_state
             with monitor['PUSH_LOCK']:
                 devices = monitor['PUSH_STATE']['devices']
-                linked = {token:d['subscription']['_dft_browser'] for token,d in devices.items()
-                          if d.get('subscription',{}).get('_dft_browser')}
+                linked = {token:d['subscription'].get('_dft_browser') for token,d in devices.items()
+                          if d.get('subscription',{}).get('_dft_console') == origin}
             if linked:
                 try:
                     def modified(path):
                         return path.stat().st_mtime_ns if path.is_file() else None
-                    stamp = (linked, modified(browsers.database), modified(root / '.central-users.json'), int(time.monotonic()//30))
+                    stamp = (linked, modified(browsers.database), modified(root / '.central-users.json'),
+                             modified(root / '.central-admin.json'), int(time.monotonic()//30))
                     if stamp != last_push_state:
                         users = allowed_users(root)
                         active = set()
                         if browsers.database.is_file():
                             with browsers.connect() as db:
-                                active = {digest for digest,user in db.execute('SELECT digest,login FROM devices WHERE login IS NOT NULL') if user == LOCAL_OPERATOR or user in users}
+                                active = {digest for digest,user in db.execute('SELECT digest,login FROM devices WHERE login IS NOT NULL AND approved=1')
+                                          if user == LOCAL_OPERATOR or user in users or user == admin_email(root)}
                         with monitor['PUSH_LOCK']:
                             deleted = False
                             for token,digest in linked.items():
-                                if digest not in active and devices.get(token,{}).get('subscription',{}).get('_dft_browser') == digest:
+                                if (digest not in active or (admin_locked(root) and not digest)) and devices.get(token,{}).get('subscription',{}).get('_dft_browser') == digest:
                                     del devices[token]
                                     deleted = True
                             if deleted:
@@ -399,20 +452,27 @@ def install(handler, source_file, origin, snapshot, ui_version):
             row = browser_row(self)
             if row and row[0]:
                 return row[0]
+            if admin_locked(root):
+                return None
             # Never trust identity headers from clients reaching a LAN listener.
             if not ipaddress.ip_address(self.server.server_address[0]).is_loopback:
                 return None
             if not ipaddress.ip_address(self.client_address[0]).is_loopback:
                 return None
             login = self.headers.get('Tailscale-User-Login', '').strip().casefold()
-            if not login or len(login) > 256 or login not in allowed_users(root):
+            if not login or len(login) > 256 or login not in allowed_users(root) or (admin_email(root) and login != admin_email(root)):
                 return None
             return login
         except (OSError, ValueError, TypeError, sqlite3.Error):
             return None
 
     def auth(self):
-        return bool(identity(self)) or old_auth(self)
+        return bool(identity(self)) if admin_locked(root) else bool(identity(self)) or old_auth(self)
+
+    def admin(self):
+        digest = browsers.digest(origin, self.headers.get('Authorization',''))
+        return bool(admin_email(root) and digest and browsers.is_admin(digest) and
+                    browsers.lookup(digest)[0] == admin_email(root))
 
     def reply(self, code, data):
         self.central_verified = self.headers.get('Origin') == origin
@@ -509,7 +569,7 @@ def install(handler, source_file, origin, snapshot, ui_version):
 
     def console_push(self, write=False):
         public = self.path == public_push_route
-        if self.headers.get('Origin') != origin or (not public and not auth(self)):
+        if self.headers.get('Origin') != origin or ((not public or admin_locked(root)) and not auth(self)):
             return reply(self, 401, {'error': 'Monitor access required'})
         if public and (not callable(deliver_batch) or not callable(monitor.get('push_save')) or
                        not isinstance(monitor.get('PUSH_STATE',{}).get('devices'),dict) or 'PUSH_LOCK' not in monitor):
@@ -527,7 +587,10 @@ def install(handler, source_file, origin, snapshot, ui_version):
             data = json.loads(self.rfile.read(length))
             sub = data['subscription']
             if public:
-                result = save_overview_subscription(overview_subscription(sub, origin))
+                subscription = overview_subscription(sub, origin)
+                if admin_locked(root):
+                    subscription['_dft_browser'] = browsers.digest(origin, self.headers.get('Authorization',''))
+                result = save_overview_subscription(subscription)
                 return reply(self, *result)
             subscription = {'endpoint': sub['endpoint'], 'keys': sub['keys'], '_dft_console': origin}
             row = browser_row(self)
@@ -544,6 +607,8 @@ def install(handler, source_file, origin, snapshot, ui_version):
         nonlocal overview_result, overview_until, work_rows, sharing_active
         if self.headers.get('Origin') not in (None, origin):
             return reply(self, 403, {'error': 'Origin denied'})
+        if admin_locked(root) and not auth(self):
+            return reply(self, 401, {'error':'Thiết bị chưa được admin duyệt.'})
         with overview_lock:
             shared = sharing_file.is_file()
             if time.monotonic() >= overview_until or shared != sharing_active:
@@ -563,6 +628,12 @@ def install(handler, source_file, origin, snapshot, ui_version):
         return reply(self, status, data)
 
     def get(self):
+        if self.path == '/api/central-gate':
+            return reply(self, 200, {'locked':admin_locked(root)})
+        if self.path == devices_route:
+            if not admin(self):
+                return reply(self, 403, {'error':'Chỉ admin được quản lý thiết bị.'})
+            return reply(self, 200, {'devices':browsers.devices()})
         if self.path in (overview_route, work_route):
             return overview(self)
         if self.path == browser_route:
@@ -570,6 +641,8 @@ def install(handler, source_file, origin, snapshot, ui_version):
                 row = browser_row(self)
                 if row:
                     return reply(self, 200, {'approved': bool(row[0])})
+                if browsers.pending(browsers.digest(origin, self.headers.get('Authorization',''))):
+                    return reply(self, 202, {'approved':False,'pending':True})
                 return reply(self, 401, {'error':'Phiên duyệt đã hết hạn hoặc bị thu hồi.'})
             except (OSError, sqlite3.Error):
                 return reply(self, 503, {'error':'Chưa đọc được trạng thái thiết bị.'})
@@ -593,7 +666,12 @@ def install(handler, source_file, origin, snapshot, ui_version):
                 if isinstance(body,dict) and body.get('action') == 'invite':
                     login = identity(self)
                     parent = None
-                    if old_auth(self):
+                    if admin_locked(root):
+                        if not admin(self):
+                            return reply(self, 403, {'error':'Chỉ admin được cấp quyền thiết bị.'})
+                        login = admin_email(root)
+                        parent = browsers.digest(origin, self.headers.get('Authorization',''))
+                    elif old_auth(self):
                         users = allowed_users(root)
                         login = next(iter(users)) if len(users) == 1 else LOCAL_OPERATOR
                     elif login:
@@ -609,11 +687,29 @@ def install(handler, source_file, origin, snapshot, ui_version):
                     return reply(self, 200, {'ticket':ticket,'expires_in':600})
                 if not isinstance(body,dict) or body.get('action')!='link':
                     return reply(self, 400, {'error':'Hãy dùng liên kết kết nối từ chủ máy.'})
-                return reply(self, *browsers.redeem(origin,body.get('ticket'),self.headers.get('Authorization','')))
+                return reply(self, *browsers.redeem(origin,body.get('ticket'),self.headers.get('Authorization',''),body.get('name','')))
             except (TypeError, ValueError):
                 return reply(self, 400, {'error':'Yêu cầu duyệt không hợp lệ.'})
             except (OSError, sqlite3.Error):
                 return reply(self, 503, {'error':'Chưa lưu được yêu cầu duyệt.'})
+        if self.path == devices_route:
+            if not admin(self):
+                return reply(self, 403, {'error':'Chỉ admin được quản lý thiết bị.'})
+            try:
+                length = int(self.headers.get('Content-Length','0'))
+                if not 0 < length <= 256:
+                    raise ValueError()
+                body = json.loads(self.rfile.read(length))
+                code, action = body['code'], body['action']
+                if not isinstance(code,str) or not re.fullmatch(r'[A-HJ-NP-Z2-9]{8}',code):
+                    raise ValueError()
+                row = next((item for item in browsers.devices() if item['code']==code),None)
+                if not row or row['admin'] or action not in ('approve','revoke'):
+                    return reply(self, 403, {'error':'Thiết bị không thể thay đổi.'})
+                changed = browsers.approve_device(code) if action=='approve' else browsers.revoke(code)
+                return reply(self, 200 if changed else 409, {'updated':changed})
+            except (ValueError, TypeError, KeyError):
+                return reply(self, 400, {'error':'Yêu cầu thiết bị không hợp lệ.'})
         if self.path in (push_route, public_push_route):
             return console_push(self, True)
         if self.path == '/api/central-preferences':
@@ -633,6 +729,8 @@ def install(handler, source_file, origin, snapshot, ui_version):
         return old_options(self)
 
     def summary(self, preflight=False):
+        if admin_locked(root) and not preflight and not identity(self):
+            return reply(self, 401, {'error':'Thiết bị chưa được admin duyệt.'})
         if preflight or not identity(self):
             return old_summary(self, preflight)
         try:

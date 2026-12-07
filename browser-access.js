@@ -44,7 +44,7 @@ globalThis.DFTBrowser = (() => {
   function forget(key) {
     try {localStorage.removeItem(key);} catch {}
   }
-  async function stage(host,ticket) {
+  async function stage(host,ticket,name) {
     const bytes = new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(ticket)));
     const linkId = Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('');
     if (store.get(sessionKey(host))?.approved && store.get(sessionKey(host))?.linkId === linkId) return true;
@@ -52,7 +52,7 @@ globalThis.DFTBrowser = (() => {
     if (store.get(key)?.ticket === ticket) return;
     const secret = crypto.getRandomValues(new Uint8Array(32));
     const encoded = btoa(String.fromCharCode(...secret)).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,'');
-    save(key,{ticket,linkId,credential:'dftb1.'+encoded,until:Date.now()+600000});
+    save(key,{ticket,linkId,name,credential:'dftb1.'+encoded,until:Date.now()+86400000});
   }
   async function exchange(host,entry,isInvite) {
     const controller = new AbortController(), timeout = setTimeout(()=>controller.abort(),7000);
@@ -60,8 +60,8 @@ globalThis.DFTBrowser = (() => {
       return await fetch(host.url+'/api/central-browser',{
         method:isInvite?'POST':'GET',credentials:'omit',redirect:'error',cache:'no-store',signal:controller.signal,
         headers:{Authorization:'Bearer '+entry.credential,...(isInvite?{'Content-Type':'application/json'}:{})},
-        body:isInvite ? JSON.stringify({action:'link',ticket:entry.ticket}) : undefined
-      }).then(async response=>({status:response.status,approved:response.ok && (await response.json()).approved===true}));
+        body:isInvite ? JSON.stringify({action:'link',ticket:entry.ticket,name:entry.name}) : undefined
+      }).then(async response=>({status:response.status,approved:response.status===200 && (await response.json()).approved===true}));
     } finally {clearTimeout(timeout);}
   }
   async function resume(host) {
@@ -82,6 +82,8 @@ globalThis.DFTBrowser = (() => {
         if (pending) forget(key);
         report(host.name+' đã cấp quyền điều khiển trên thiết bị này.',host);
         changed(host);
+      } else if (pending && result.status===202) {
+        report('Thiết bị đang chờ admin duyệt trên '+host.name+'.',host);
       } else if (pending && [400,401,403,404,409,410].includes(result.status)) {
         forget(key);
         report(result.status===410 ? 'Liên kết '+host.name+' đã hết hạn hoặc đã dùng. Hãy mở liên kết mới.' :
@@ -121,14 +123,14 @@ globalThis.DFTBrowser = (() => {
       return {host,ticket:match[2]};
     });
   }
-  async function accept(fragment) {
+  async function accept(fragment,name) {
     const entries = parseTickets(fragment);
     const pending = [], ready = [];
     openedInvite = true;
     preparing = true;
     try {
       for (const {host,ticket} of entries) {
-        const prepare = ()=>stage(host,ticket);
+        const prepare = ()=>stage(host,ticket,name);
         const activeHere = navigator.locks ? await navigator.locks.request('dft-link:'+host.url,prepare) : await prepare();
         (activeHere ? ready : pending).push(host.name);
         report(activeHere ? host.name+' đã kích hoạt.' : 'Đang kiểm tra quyền trên '+host.name+'.',host);
@@ -141,16 +143,16 @@ globalThis.DFTBrowser = (() => {
     const value=invitation;
     invitation=undefined;
     if (value === undefined) {poll();return;}
-    try {await accept(value);}
+    try {await accept(value,store.get('ui:device-name') || 'Thiết bị mới');}
     catch(error) {report(error.message);}
   }
-  async function importLink(value) {
+  async function importLink(value,name) {
     let url;
     try {url=new URL(value.trim());} catch {throw Error('Hãy dán toàn bộ liên kết điều khiển của DFT Console.');}
     const home = new URL('./',location.href);
     if (url.origin!==home.origin || (url.pathname!==home.pathname && url.pathname!==home.pathname+'index.html') ||
         url.username || url.password || !/^#(manage|connect)=/.test(url.hash)) throw Error('Liên kết không thuộc DFT Console này.');
-    return accept(url.hash.slice(url.hash.indexOf('=')+1));
+    return accept(url.hash.slice(url.hash.indexOf('=')+1),name);
   }
   function start() {
     void applyInvite();
