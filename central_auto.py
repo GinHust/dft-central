@@ -518,6 +518,54 @@ def mpi_launcher_jobs(proc=pathlib.Path('/proc'),uid=None):
     return jobs
 
 
+def terminal_process_jobs(jobs, proc=pathlib.Path('/proc')):
+    """Show only the outermost tracked command, not processes it launches."""
+    owners={int(instance['id'][1:]):job for job in jobs
+            for instance in (job.get('instances') or [job])
+            if re.fullmatch(r'[PM][0-9]+',str(instance.get('id','')))}
+    parents={}
+    def parent(pid):
+        if pid not in parents:
+            try:
+                stat=(proc/str(pid)/'stat').read_text()
+                fields=stat[stat.rfind(')')+2:].split()
+                parents[pid]=int(fields[1])
+            except (OSError,ValueError,IndexError):
+                parents[pid]=0
+        return parents[pid]
+    def root(pid):
+        current=pid
+        seen={pid}
+        outer=pid
+        for _ in range(64):
+            current=parent(current)
+            if current<=1 or current in seen:
+                break
+            seen.add(current)
+            if current in owners:
+                outer=current
+        return outer
+    roots={pid:root(pid) for pid in owners}
+    mpi_roots={roots[pid] for pid,job in owners.items() if job.get('mpi_related')}
+    visible=[]
+    for job in jobs:
+        instances=[instance for instance in (job.get('instances') or [job])
+                   if int(instance['id'][1:])==roots.get(int(instance['id'][1:]))]
+        if not instances:
+            continue
+        first=instances[0]
+        inherited=any(int(instance['id'][1:]) in mpi_roots for instance in instances)
+        if 'instances' not in job and inherited==bool(job.get('mpi_related')):
+            visible.append(job)
+            continue
+        row={**job,**{key:first[key] for key in ('id','started_at','start_ticks') if key in first},
+             'instances':instances,'process_count':len(instances),
+             'elapsed':max(instance.get('elapsed',0) for instance in instances),
+             'mpi_related':inherited}
+        visible.append(row)
+    return visible
+
+
 def patch_native_page(page):
     """Keep the monitor's HTML/CSS and disable TSP controls on process rows."""
     if not isinstance(page,str):
@@ -608,18 +656,17 @@ def install(handler, source_file, origin, snapshot, ui_version):
     process_lock=threading.Lock()
     process_cache={'until':0.0,'jobs':[]}
     history_store=MpiProcessHistory(root)
+    observed_mpi_roots=set()
     def unmanaged_processes(detected,existing):
         running=[job for job in existing if isinstance(job,dict) and job.get('state')=='running']
-        python_pids={int(instance['id'][1:]) for job in detected if str(job.get('id','')).startswith('P')
-                     for instance in (job.get('instances') or [job])}
-        mpi_parents={job.get('parent_pid') for job in detected if str(job.get('id','')).startswith('M')}
+        detected=terminal_process_jobs(detected)
+        live={job['id']+':'+str(job.get('start_ticks')) for job in detected}
+        observed_mpi_roots.intersection_update(live)
+        observed_mpi_roots.update(job['id']+':'+str(job.get('start_ticks')) for job in detected if job.get('mpi_related'))
         for job in detected:
-            if str(job.get('id','')).startswith('P') and any(
-                    int(instance['id'][1:]) in mpi_parents for instance in (job.get('instances') or [job])):
+            if job['id']+':'+str(job.get('start_ticks')) in observed_mpi_roots:
                 job['mpi_related']=True
         def managed(job):
-            if job.get('parent_pid') in python_pids:
-                return True
             if str(job.get('id','')).startswith('M') and any(
                     str(other.get('directory') or '')==job['directory'] and
                     _mpi_command.search(str(other.get('command') or '')) for other in running):
@@ -652,16 +699,10 @@ def install(handler, source_file, origin, snapshot, ui_version):
             native_rows.append({**job,'label':'','pid':job['id'][1:] if job['state']=='running' else ''}
                                if native_page is not None else job)
         mpi=list(sample.get('mpi') or [])
-        direct_ids={job['id'] for job in unmanaged}
-        direct_parents={int(instance['id'][1:]):job['id'] for job in unmanaged
-                        if str(job.get('id','')).startswith('P')
-                        for instance in (job.get('instances') or [job])}
-        for launcher in detected:
+        for launcher in unmanaged:
             if not str(launcher.get('id','')).startswith('M'):
                 continue
-            owner=direct_parents.get(launcher.get('parent_pid')) or (launcher['id'] if launcher['id'] in direct_ids else None)
-            if not owner:
-                continue
+            owner=launcher['id']
             ranks=re.search(r'(?:^|\s)(?:-np|-n|--np)(?:\s+|=)(\d+)',launcher['command'])
             mpi.append({'pid':launcher['id'][1:],'job_id':owner,'directory':launcher['directory'],
                         'elapsed':str(launcher['elapsed']),'job_elapsed':str(launcher['elapsed']),

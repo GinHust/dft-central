@@ -15,11 +15,31 @@ import ast
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
-from central_auto import BrowserAccess, MpiProcessHistory, console_notice, install, mpi_launcher_jobs, patch_native_page, public_overview, python_process_jobs, script_uses_mpi
+from central_auto import BrowserAccess, MpiProcessHistory, console_notice, install, mpi_launcher_jobs, patch_native_page, public_overview, python_process_jobs, script_uses_mpi, terminal_process_jobs
 from upgrade_auto import shorten_push_scan
 
 
 class NoticePresentationTests(unittest.TestCase):
+    def test_terminal_command_hides_python_and_mpi_descendants(self):
+        with tempfile.TemporaryDirectory() as folder:
+            proc=pathlib.Path(folder)
+            for pid,ppid in [(100,50),(101,100),(200,100),(300,200),(400,50)]:
+                entry=proc/str(pid)
+                entry.mkdir()
+                fields=['S',str(ppid)]+['0']*18
+                (entry/'stat').write_text(f'{pid} (process) '+' '.join(fields))
+            jobs=[{'id':'P100','command':'python3 run.py','state':'running','elapsed':10,
+                   'start_ticks':100,'mpi_related':False},
+                  {'id':'P101','command':'python3 helper.py','state':'running','elapsed':9,
+                   'start_ticks':101,'mpi_related':False},
+                  {'id':'M300','command':'mpirun -np 8 pw.x','state':'running','elapsed':8,
+                   'start_ticks':300,'mpi_related':True},
+                  {'id':'M400','command':'mpirun -np 4 pw.x','state':'running','elapsed':7,
+                   'start_ticks':400,'mpi_related':True}]
+            visible=terminal_process_jobs(jobs,proc)
+            self.assertEqual([job['id'] for job in visible],['P100','M400'])
+            self.assertTrue(visible[0]['mpi_related'])
+
     def test_direct_mpi_launcher_is_discovered_without_tsp(self):
         with tempfile.TemporaryDirectory() as folder:
             proc=pathlib.Path(folder)
