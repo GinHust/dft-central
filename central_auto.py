@@ -518,6 +518,29 @@ def mpi_launcher_jobs(proc=pathlib.Path('/proc'),uid=None):
     return jobs
 
 
+def patch_native_page(page):
+    """Keep the monitor's HTML/CSS and disable TSP controls on process rows."""
+    if not isinstance(page,str):
+        return None
+    changes=(
+        ("const canBulk=j=>['queued','finished','held'].includes(j.state);",
+         "const canBulk=j=>j.source!=='process'&&['queued','finished','held'].includes(j.state);"),
+        ("if(['running','queued','finished','held','hold_review'].includes(j.state)){makeCancel(o,j);",
+         "if(j.source!=='process'&&['running','queued','finished','held','hold_review'].includes(j.state)){makeCancel(o,j);"),
+        ("else o.append(el('span','—','muted'));body.append(tr)",
+         "else o.append(el('span',j.source==='process'?'Chỉ xem':'—','muted'));body.append(tr)"),
+        ("sc.append(el('span',({running:",
+         "sc.append(el('span',j.source==='process'&&j.state==='finished'?'Đã kết thúc':({running:"),
+        ("put(s,d.queue_error?'—':d.jobs.filter(j=>state(j)===s).length)",
+         "put(s,d.queue_error&&s!=='running'?'—':d.jobs.filter(j=>state(j)===s).length)"),
+    )
+    for before,after in changes:
+        if page.count(before)!=1:
+            return None
+        page=page.replace(before,after)
+    return page
+
+
 class MpiProcessHistory:
     """Monitor-owned history shared by every browser, with 14-day retention."""
     def __init__(self,root):
@@ -587,7 +610,13 @@ def install(handler, source_file, origin, snapshot, ui_version):
     history_store=MpiProcessHistory(root)
     def unmanaged_processes(detected,existing):
         running=[job for job in existing if isinstance(job,dict) and job.get('state')=='running']
-        python_pids={int(job['id'][1:]) for job in detected if str(job.get('id','')).startswith('P')}
+        python_pids={int(instance['id'][1:]) for job in detected if str(job.get('id','')).startswith('P')
+                     for instance in (job.get('instances') or [job])}
+        mpi_parents={job.get('parent_pid') for job in detected if str(job.get('id','')).startswith('M')}
+        for job in detected:
+            if str(job.get('id','')).startswith('P') and any(
+                    int(instance['id'][1:]) in mpi_parents for instance in (job.get('instances') or [job])):
+                job['mpi_related']=True
         def managed(job):
             if job.get('parent_pid') in python_pids:
                 return True
@@ -618,8 +647,39 @@ def install(handler, source_file, origin, snapshot, ui_version):
         except (OSError,sqlite3.Error) as error:
             print('MPI history unavailable:',error,flush=True)
             prior=[]
-        jobs=[*existing,*unmanaged,*prior]
-        return {**sample,'jobs':jobs}
+        native_rows=[]
+        for job in (*unmanaged,*prior):
+            native_rows.append({**job,'label':'','pid':job['id'][1:] if job['state']=='running' else ''}
+                               if native_page is not None else job)
+        mpi=list(sample.get('mpi') or [])
+        direct_ids={job['id'] for job in unmanaged}
+        direct_parents={int(instance['id'][1:]):job['id'] for job in unmanaged
+                        if str(job.get('id','')).startswith('P')
+                        for instance in (job.get('instances') or [job])}
+        for launcher in detected:
+            if not str(launcher.get('id','')).startswith('M'):
+                continue
+            owner=direct_parents.get(launcher.get('parent_pid')) or (launcher['id'] if launcher['id'] in direct_ids else None)
+            if not owner:
+                continue
+            ranks=re.search(r'(?:^|\s)(?:-np|-n|--np)(?:\s+|=)(\d+)',launcher['command'])
+            mpi.append({'pid':launcher['id'][1:],'job_id':owner,'directory':launcher['directory'],
+                        'elapsed':str(launcher['elapsed']),'job_elapsed':str(launcher['elapsed']),
+                        'command':launcher['command'],'ranks':int(ranks[1]) if ranks else None})
+        active=list(sample.get('active_directories') or [])
+        display=monitor.get('display_active_path')
+        for job in unmanaged:
+            launchers=[proc for proc in mpi if proc.get('job_id')==job['id']]
+            locations=list(dict.fromkeys((proc['directory'],proc['pid']) for proc in launchers)) if launchers else \
+                [(job['directory'],job['id'][1:])] if job.get('directory') else []
+            for full,pid in locations:
+                if any(row.get('job_id')==job['id'] and row.get('full_directory')==full for row in active):
+                    continue
+                active.append({'job_id':job['id'],'directory':display(full) if callable(display) else full,
+                               'full_directory':full,'pids':[pid],
+                               'source':'mpi' if launchers else 'task'})
+        return {**sample,'jobs':[*existing,*native_rows], 'mpi':mpi,
+                'active_directories':active}
     old_auth = handler.central_auth
     old_get, old_post = handler.do_GET, handler.do_POST
     old_options, old_summary = handler.do_OPTIONS, handler._central
@@ -644,6 +704,13 @@ def install(handler, source_file, origin, snapshot, ui_version):
     machine_id = (urlsplit(monitor.get('PUSH_ORIGIN') or '').hostname or '').split('.')[0]
     pc_host = machine_id.casefold()=='pc' or root.parent.name.casefold()=='pc'
     machine = {'pc':'PC', 'truong':'truong'}.get(machine_id.casefold(),machine_id.upper())
+    native_page=patch_native_page(monitor.get('PAGE'))
+    if native_page is not None:
+        native_version=hashlib.sha256(native_page.encode('utf-8')).hexdigest()[:16]
+        monitor['PAGE']=native_page.replace(str(ui_version),native_version)
+        monitor['UI_VERSION']=native_version
+        monitor['snapshot']=monitored_sample
+        ui_version=native_version
     if pathlib.Path('/proc/uptime').exists():
         def history_watch():
             while True:

@@ -1,5 +1,14 @@
 DFT Console v26.39
 
+**Monitor gốc (bản mở rộng ngoài TSP):** Gói cập nhật monitor nay bổ sung tác vụ Python chạy trực tiếp và lệnh `mpirun`/`mpiexec`/`srun` vào chính `/api/status` của web monitor, bên cạnh danh sách TSP hiện có. Tên lệnh, thư mục, thời gian và tiến trình MPI được lấy từ `/proc` của cùng tài khoản chạy monitor. Các dòng ngoài TSP hiện **Chỉ xem**; điều khiển TSP (dừng, xóa, giữ, chạy lại, sắp xếp) vẫn chỉ áp dụng cho tác vụ TSP. HTML/CSS và bố cục monitor gốc được giữ nguyên. Script Python chỉ vẽ plot có thể hiện khi đang chạy nhưng không được lưu vào lịch sử MPI. Script gọi MPI được nhận diện từ mã nguồn hoặc tiến trình `mpirun` con đang chạy.
+
+Để cập nhật monitor gốc trên mỗi máy, tải lại gói và chạy bằng tài khoản sở hữu monitor. Dùng đường dẫn `/home/pc/JobMonitor/monitor.py` trên PC, `/home/truong/JobMonitor/monitor.py` trên truong; sau đó khởi động lại dịch vụ monitor của máy. Ví dụ trên PC:
+
+```sh
+cd "$(mktemp -d)" && curl -fsSLo dft-monitor-update.pyz 'https://ginhust.github.io/dft-central/dft-monitor-update.pyz?native=1' && python3 dft-monitor-update.pyz --file /home/pc/JobMonitor/monitor.py
+systemctl --user restart qe-monitor.service
+```
+
 **Cập nhật 26.39:** Monitor lưu riêng các lượt chạy MPI ngoài TSP, gồm lệnh `mpirun`/`mpiexec`/`srun` trực tiếp và script Python gọi các lệnh này hoặc dùng `mpi4py`. Script chỉ vẽ plot không được lưu. Mỗi tiến trình được ghi riêng, bản ghi đã kết thúc tự xóa sau 14 ngày. Khi không biết mã thoát của tiến trình ngoài TSP, giao diện hiển thị "Đã kết thúc" thay vì khẳng định thành công. Các dòng lịch sử này chỉ xem; nút xóa lịch sử TSP không tác động đến chúng.
 
 Để kích hoạt lịch sử trên PC và truong, chạy trên **mỗi máy** bằng tài khoản đang chạy monitor (đổi đường dẫn `/home/pc/JobMonitor/monitor.py` thành `/home/truong/JobMonitor/monitor.py` trên truong):

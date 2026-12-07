@@ -15,11 +15,40 @@ import ast
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
-from central_auto import BrowserAccess, MpiProcessHistory, console_notice, install, public_overview, python_process_jobs, script_uses_mpi
+from central_auto import BrowserAccess, MpiProcessHistory, console_notice, install, mpi_launcher_jobs, patch_native_page, public_overview, python_process_jobs, script_uses_mpi
 from upgrade_auto import shorten_push_scan
 
 
 class NoticePresentationTests(unittest.TestCase):
+    def test_direct_mpi_launcher_is_discovered_without_tsp(self):
+        with tempfile.TemporaryDirectory() as folder:
+            proc=pathlib.Path(folder)
+            (proc/'uptime').write_text('1000 0')
+            process=proc/'999123'
+            process.mkdir()
+            (process/'cmdline').write_bytes(b'/usr/bin/mpirun\0-np\08\0pw.x\0')
+            fields=['S','999001']+['0']*18
+            fields[19]='100'
+            (process/'stat').write_text('999123 (mpirun) '+' '.join(fields))
+            with patch('central_auto.os.readlink',return_value='/home/pc/calc'),\
+                 patch('central_auto.os.sysconf',return_value=100,create=True):
+                jobs=mpi_launcher_jobs(proc,uid=proc.stat().st_uid)
+            self.assertEqual(len(jobs),1)
+            self.assertEqual((jobs[0]['id'],jobs[0]['parent_pid'],jobs[0]['directory']),
+                             ('M999123',999001,'/home/pc/calc'))
+
+    def test_native_monitor_keeps_layout_and_makes_process_rows_read_only(self):
+        page=("const canBulk=j=>['queued','finished','held'].includes(j.state);"
+              "if(['running','queued','finished','held','hold_review'].includes(j.state)){makeCancel(o,j);"
+              "else o.append(el('span','—','muted'));body.append(tr)"
+              "sc.append(el('span',({running:"
+              "put(s,d.queue_error?'—':d.jobs.filter(j=>state(j)===s).length)")
+        updated=patch_native_page(page)
+        self.assertIsNotNone(updated)
+        self.assertIn("j.source!=='process'",updated)
+        self.assertIn("'Chỉ xem'",updated)
+        self.assertEqual(patch_native_page(updated),None)
+
     def test_mpi_source_detection_and_two_week_history(self):
         with tempfile.TemporaryDirectory() as folder:
             root=pathlib.Path(folder)
