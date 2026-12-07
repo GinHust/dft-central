@@ -32,7 +32,10 @@ const server=http.createServer((req,res)=>{
       }
       const data=url.pathname==='/api/central-gate'?{locked:true}:
         url.pathname==='/api/central-browser'?{approved:true,admin:true}:
-        url.pathname==='/api/central-devices'?{devices:[]}:
+        url.pathname==='/api/central-devices'?{devices:Array.from({length:6},(_,i)=>({
+          code:'ABCDEFGH',name:'Thiết bị '+(i+1),approved:true,admin:false,primary:false,
+          batch:String(i).repeat(32),created:1765000000+i
+        }))}:
         url.pathname==='/api/central-session'?{mode:'browser',preferences:true}:
         url.pathname==='/api/central-preferences'?{revision:0,preferences:{}}:
         url.pathname==='/api/central-detail'?{jobs:[],cpu:0,threads:8,ram:{used:1,total:8,percent:12},disk:{total_bytes:100,available_bytes:80}}:
@@ -44,6 +47,19 @@ const server=http.createServer((req,res)=>{
     await page.waitForFunction(()=>document.querySelector('#console-gate')?.hidden===true);
     await page.evaluate(()=>select('settings'));
     await page.locator('[data-settings-tab="permissions"]').click();
+    await page.waitForFunction(()=>document.querySelectorAll('.device-card').length===4);
+    assert.equal(await page.locator('#management-access details').count(),0);
+    assert.equal(await page.locator('.device-card').count(),4);
+    await page.locator('[data-device-page="next"]').click();
+    assert.equal(await page.locator('.device-card').count(),2);
+    await page.locator('[data-device-page="prev"]').click();
+    for(const viewport of [{width:1101,height:768},{width:1366,height:768},{width:1920,height:1080},{width:2560,height:1440}]){
+      await page.setViewportSize(viewport);
+      assert(await page.evaluate(()=>document.querySelector('#management-access').scrollHeight<=document.querySelector('#management-access').clientHeight+1),JSON.stringify(viewport));
+      assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),JSON.stringify(viewport));
+    }
+    await page.setViewportSize({width:1366,height:768});
+    if(process.env.DFT_CAPTURE) await page.screenshot({path:path.join(root,'.preview','permissions-1366.png')});
     await page.locator('#create-access + button').click();
     await page.locator('#dialog-confirm').click();
     await page.waitForFunction(()=>document.querySelector('#access-url')?.value.length===6);
@@ -51,12 +67,24 @@ const server=http.createServer((req,res)=>{
     assert.equal(invites[0].code,invites[1].code);
     assert.equal(invites[0].batch,invites[1].batch);
     assert.match(await page.locator('#access-url').inputValue(),/^[0-9]{6}$/);
-    await page.locator('[data-device-scope="pc"]').click();
+    assert(await page.evaluate(()=>document.querySelector('#management-access').scrollHeight<=document.querySelector('#management-access').clientHeight+1));
+    await page.locator('#work-hosts [data-work-host="pc"]').click();
     await page.locator('#create-access + button').click();
     await page.locator('#dialog-confirm').click();
     await page.waitForFunction(()=>document.querySelector('#access-url')?.value.length===6);
     assert.equal(invites.length,3);
     assert.equal(invites[2].host,'pc');
+    await page.locator('[data-settings-tab="general"]').click();
+    assert.equal(await page.getByText('Ứng dụng DFT Console').count(),0);
+    await page.setViewportSize({width:1366,height:768});
+    assert(await page.evaluate(()=>document.querySelector('#resources').scrollHeight<=document.querySelector('#resources').clientHeight+1));
+    await page.setViewportSize({width:390,height:844});
+    await page.reload();
+    await page.waitForFunction(()=>document.querySelector('#console-gate')?.hidden===true);
+    await page.evaluate(()=>select('settings'));
+    await page.locator('[data-settings-tab="permissions"]').click();
+    assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+    if(process.env.DFT_CAPTURE) await page.screenshot({path:path.join(root,'.preview','permissions-mobile.png')});
     console.log('Permission UI: 6-digit code for both hosts and PC-only scope passed');
     await context.close();
   } finally {await browser.close();server.close();}

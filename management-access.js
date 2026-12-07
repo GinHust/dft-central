@@ -112,7 +112,6 @@ function groupDeviceRows(lists) {
     $('settings-permissions').hidden=value!=='permissions';
     for (const button of $('settings-tabs').querySelectorAll('button'))
       button.setAttribute('aria-selected',String(button.dataset.settingsTab===value));
-    panel.open=value==='permissions';
     if (value==='permissions') void checkAccess();
   }
   $('settings-tabs').addEventListener('click',event=>{
@@ -138,18 +137,22 @@ function groupDeviceRows(lists) {
   const createAll = document.createElement('button');
   createAll.type = 'button';
   createAll.textContent = 'Tạo mã toàn hệ thống';
+  createAll.className='issue-code';
   create.after(createAll);
   create.hidden = true;
   createAll.hidden = true;
+  for (const button of $('settings-tabs').querySelectorAll('button'))
+    button.insertAdjacentHTML('afterbegin',icon(button.dataset.settingsTab==='permissions'?'shield':'server'));
+  $('access-form').querySelector('button[type="submit"]').insertAdjacentHTML('afterbegin',icon('check'));
+  createAll.insertAdjacentHTML('afterbegin',icon('key'));
+  $('copy-access').insertAdjacentHTML('afterbegin',icon('check'));
   let latestLists=[];
+  let devicePage=0;
   function renderDevices() {
     const scope=workHost?.id || 'all';
     const title=scope==='all'?'Toàn hệ thống':workHost.name;
-    createAll.textContent=scope==='all'?'Tạo mã toàn hệ thống':'Tạo mã riêng '+workHost.name;
-    const tabs='<div id="device-tabs" role="tablist" aria-label="Thiết bị theo máy">'+
-      [['all','Toàn hệ thống'],...hosts.map(host=>[host.id,host.name])].map(([id,name])=>
-        '<button type="button" role="tab" data-device-scope="'+esc(id)+'" aria-selected="'+(scope===id)+'">'+esc(name)+'</button>').join('')+'</div>';
-    const purge='<div id="device-actions"><strong>Thiết bị · '+esc(title)+'</strong><button type="button" data-device-action="purge">Xóa yêu cầu chờ quá 24 giờ</button></div>';
+    createAll.innerHTML=icon('key')+(scope==='all'?'Tạo mã toàn hệ thống':'Tạo mã riêng '+esc(workHost.name));
+    const purge='<div id="device-actions"><strong>'+icon('user')+' Thiết bị · '+esc(title)+'</strong><button type="button" data-device-action="purge" title="Xóa yêu cầu chờ quá 24 giờ">'+icon('trash')+' Dọn yêu cầu cũ</button></div>';
     let cards=[];
     if (scope==='all') {
       const {groups,legacy}=groupDeviceRows(latestLists);
@@ -162,10 +165,10 @@ function groupDeviceRows(lists) {
           return esc(host.name)+': '+(entry?(entry.device.approved?'Đã duyệt':'Chờ duyệt'):'Chưa yêu cầu');
         }).join(' · ');
         return '<article class="device-card"><header><strong>'+esc(name)+'</strong>'+statusBadge(pending?'hold_review':'online',pending?'Chờ duyệt':elevated?'Admin phụ':'Đã duyệt')+'</header><p>'+summary+'</p><div class="actions">'+
-          (pending && paired?'<button type="button" data-device-action="approve" data-batch="'+esc(batch)+'">Duyệt toàn hệ thống</button>':'')+
+          (pending && paired?'<button type="button" data-device-action="approve" data-batch="'+esc(batch)+'">'+icon('check')+' Duyệt cả hai</button>':'')+
           (pending && !paired?'<span class="muted">Chọn tab máy để duyệt riêng, hoặc chờ thiết bị gửi đủ hai yêu cầu.</span>':'')+
-          (!pending && paired?'<button type="button" data-device-action="'+(elevated?'demote':'promote')+'" data-batch="'+esc(batch)+'">'+(elevated?'Bỏ quyền admin':'Chỉ định admin phụ')+'</button>':'')+
-          '<button type="button" data-device-action="revoke" data-batch="'+esc(batch)+'">Thu hồi</button></div></article>';
+          (!pending && paired?'<button type="button" data-device-action="'+(elevated?'demote':'promote')+'" data-batch="'+esc(batch)+'">'+icon('shield')+(elevated?'Bỏ admin':'Admin phụ')+'</button>':'')+
+          '<button type="button" data-device-action="revoke" data-batch="'+esc(batch)+'">'+icon('trash')+' Thu hồi</button></div></article>';
       });
       if (legacy) cards.push('<p class="muted">'+legacy+' yêu cầu cũ: xem và xử lý trong tab PC hoặc truong.</p>');
     } else {
@@ -173,16 +176,19 @@ function groupDeviceRows(lists) {
       cards=(record?.devices || []).filter(device=>!device.primary).map(device=>
         '<article class="device-card"><header><strong>'+esc(device.name)+'</strong>'+statusBadge(device.approved?'online':'hold_review',device.approved?(device.admin?'Admin phụ':'Đã duyệt'):'Chờ duyệt')+'</header>'+
         '<p>'+esc(workHost.name)+' · '+(device.created ? new Date(device.created*1000).toLocaleString('vi-VN') : 'Yêu cầu cũ')+'</p><div class="actions">'+
-        (!device.approved?'<button type="button" data-device-action="approve" data-host="'+esc(scope)+'" data-code="'+esc(device.code)+'">Duyệt riêng '+esc(workHost.name)+'</button>':'')+
-        (device.approved?'<button type="button" data-device-action="'+(device.admin?'demote':'promote')+'" data-host="'+esc(scope)+'" data-code="'+esc(device.code)+'">'+(device.admin?'Bỏ quyền admin':'Chỉ định admin phụ')+'</button>':'')+
-        '<button type="button" data-device-action="revoke" data-host="'+esc(scope)+'" data-code="'+esc(device.code)+'">Thu hồi</button></div></article>');
+        (!device.approved?'<button type="button" data-device-action="approve" data-host="'+esc(scope)+'" data-code="'+esc(device.code)+'">'+icon('check')+' Duyệt '+esc(workHost.name)+'</button>':'')+
+        (device.approved?'<button type="button" data-device-action="'+(device.admin?'demote':'promote')+'" data-host="'+esc(scope)+'" data-code="'+esc(device.code)+'">'+icon('shield')+(device.admin?'Bỏ admin':'Admin phụ')+'</button>':'')+
+        '<button type="button" data-device-action="revoke" data-host="'+esc(scope)+'" data-code="'+esc(device.code)+'">'+icon('trash')+' Thu hồi</button></div></article>');
     }
-    adminDevices.innerHTML='<h3>Quản lý thiết bị</h3>'+tabs+purge+
-      '<div class="device-grid">'+(cards.length?cards.join(''):'<p class="muted">Không có thiết bị trong mục này.</p>')+'</div>';
+    const pages=Math.max(1,Math.ceil(cards.length/4));
+    devicePage=Math.min(devicePage,pages-1);
+    const pager=pages>1?'<div class="device-pager"><button type="button" data-device-page="prev" '+(devicePage===0?'disabled':'')+' aria-label="Trang trước">‹</button><span>'+(devicePage+1)+' / '+pages+'</span><button type="button" data-device-page="next" '+(devicePage===pages-1?'disabled':'')+' aria-label="Trang sau">›</button></div>':'';
+    adminDevices.innerHTML=purge+
+      '<div class="device-grid">'+(cards.length?cards.slice(devicePage*4,devicePage*4+4).join(''):'<p class="muted">Không có thiết bị trong mục này.</p>')+'</div>'+pager;
   }
   let checking = false;
   async function checkAccess() {
-    if (checking || !panel.open || $('settings').hidden || $('settings-permissions').hidden || document.hidden) return;
+    if (checking || $('settings').hidden || $('settings-permissions').hidden || document.hidden) return;
     checking = true;
     try {
       latestLists=await Promise.all(hosts.map(async host=>{
@@ -195,11 +201,14 @@ function groupDeviceRows(lists) {
       if (isAdmin) renderDevices();
     } finally {checking=false;}
   }
+  addEventListener('dft-scope-change',()=>{
+    devicePage=0;
+    if (!$('settings-permissions').hidden) {renderDevices();void checkAccess();}
+  });
   adminDevices.addEventListener('click',event=>{
-    const button=event.target.closest('[data-device-scope]');
+    const button=event.target.closest('[data-device-page]');
     if (!button) return;
-    workHost=hosts.find(host=>host.id===button.dataset.deviceScope) || null;
-    select('settings',true);
+    devicePage+=button.dataset.devicePage==='next'?1:-1;
     renderDevices();
   });
   adminDevices.addEventListener('click',async event=>{
@@ -228,7 +237,6 @@ function groupDeviceRows(lists) {
     } catch(error) {feedback.textContent=error.message;}
     finally {button.disabled=false;}
   });
-  panel.addEventListener('toggle',()=>{if(panel.open)void checkAccess();});
   addEventListener('online',()=>void checkAccess());
   document.addEventListener('visibilitychange',()=>void checkAccess());
   setInterval(()=>void checkAccess(),5000);
@@ -257,10 +265,8 @@ function groupDeviceRows(lists) {
     workHost=hosts.find(h=>h.id===button.dataset.manageHost) || null;
     select('settings');
     setSettingsTab('permissions');
-    $('receive-access').open=true;
     input.focus();
   });
-  panel.addEventListener('toggle',()=>{if (!panel.open) forgetLink();});
   addEventListener('pagehide',forgetLink);
   $('access-form').addEventListener('submit',async event=>{
     event.preventDefault();
