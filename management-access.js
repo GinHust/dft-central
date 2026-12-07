@@ -3,8 +3,8 @@
   gate.id = 'console-gate';
   gate.innerHTML = '<div class="gate-card"><h1>DFT Console</h1><p id="gate-status" role="status">Đang kiểm tra quyền thiết bị…</p>'+
     '<form id="gate-form"><label>Tên thiết bị<input id="gate-name" maxlength="64" required></label>'+
-    '<label>Liên kết được admin cấp<input id="gate-link" type="url" required autocomplete="off"></label>'+
-    '<button type="submit">Kết nối</button></form></div>';
+    '<label>Liên kết khởi tạo hoặc cấp quyền<input id="gate-link" type="url" required autocomplete="off"></label>'+
+    '<button type="submit">Xác nhận thiết bị</button></form></div>';
   document.body.append(gate);
   const gateName = gate.querySelector('#gate-name');
   gateName.value = store.get('ui:device-name') ||
@@ -18,8 +18,10 @@
       const results = await Promise.all(hosts.map(async host=>{
         try {
           const status = await fetchHost(host,host.url,'/api/central-gate');
+          host.consoleLocked=!!status.locked;
           if (!status.locked) return {allowed:true,locked:false};
-          await request(host,'/api/central-session');
+          const session=await DFTBrowser.verify(host);
+          if (!session.approved) throw Object.assign(Error('Phiên chưa được monitor xác nhận.'),{status:session.status});
           return {allowed:true,locked:true};
         } catch (error) {
           return {allowed:error.status===404,locked:error.status!==404,error};
@@ -42,7 +44,7 @@
       gate.querySelector('#gate-status').textContent = allowed ? '' : results.map((result,index)=>{
         const host=hosts[index];
         const note=result.allowed ? (result.locked ? DFTBrowser.status(host) : 'Không yêu cầu cấp quyền.') :
-          result.error?.status===401 && DFTBrowser.credential(host) && !DFTBrowser.pending(host) ? 'Phiên đã bị từ chối hoặc thu hồi.' :
+          result.error?.status===401 && DFTBrowser.credential(host) && !DFTBrowser.pending(host) ? 'Phiên chưa được monitor xác nhận; cần liên kết mới.' :
           DFTBrowser.status(host);
         return host.name+': '+note;
       }).join('  ');

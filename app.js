@@ -166,7 +166,7 @@ addEventListener('dft-browser-change',event=>{
 async function fetchHost(host,origin,path,body,timeoutMs=8000) {
   const signed = origin === host.url && path !== '/api/central-overview-push';
   const browserKey = signed ? DFTBrowser.credential(host) : null;
-  const legacy = signed && path !== '/api/central-preferences' ? store.get('token:'+host.id) : null;
+  const legacy = signed && !host.consoleLocked && path !== '/api/central-preferences' ? store.get('token:'+host.id) : null;
   const useLegacy = legacy && legacyFirst.has(host.id);
   const primary = useLegacy ? legacy : browserKey || legacy;
   const other = useLegacy ? browserKey : legacy;
@@ -223,13 +223,14 @@ function confirmTailnet(host,route) {
 async function request(host,path,body) {
   const readonly = !body || (path === '/api/central-control' && body.action === 'push/status');
   const key = host.id + path;
-  const denied = (isIPad || state[host.id].publicView) && readonly && deniedReads.get(key);
+  const denied = !host.consoleLocked && (isIPad || state[host.id].publicView) && readonly && deniedReads.get(key);
   if (denied && Date.now() < denied.until) throw denied.error;
   let route = tailnetRoutes.get(host.id);
-  if (!route && host.tailnetOrigin) {
+  if (!host.consoleLocked && !route && host.tailnetOrigin) {
     route = {active:false,retryAt:0,probe:null};
     tailnetRoutes.set(host.id,route);
   }
+  if (host.consoleLocked) route = null;
   const origin = route?.active ? host.tailnetOrigin : host.url;
   try {
     try {return await fetchHost(host,origin,path,body);}

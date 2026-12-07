@@ -185,5 +185,14 @@ globalThis.DFTBrowser = (() => {
     if (credential(host)) return store.get(sessionKey(host))?.admin ? 'Đã trở thành admin.' : 'Đã cấp quyền.';
     return states.get(host.id) || 'Chưa có liên kết trên thiết bị này.';
   }
-  return {start,credential,status,pending:host=>!!store.get(pendingKey(host)),importLink,takeOffer(){const link=offer;offer=undefined;return link;},preparing:()=>preparing || invitation!==undefined};
+  async function verify(host) {
+    const key=credential(host);
+    if (!key) return {approved:false,status:401};
+    const result=await exchange(host,{credential:key},false);
+    if (result.approved && result.admin && store.get(sessionKey(host))?.admin!==true) {
+      save(sessionKey(host),{...store.get(sessionKey(host)),admin:true});
+    }
+    return result;
+  }
+  return {start,credential,status,verify,pending:host=>!!store.get(pendingKey(host)),importLink,takeOffer(){const link=offer;offer=undefined;return link;},preparing:()=>preparing || invitation!==undefined};
 })();

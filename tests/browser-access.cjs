@@ -9,7 +9,7 @@ const hosts = ['pc','truong'].map(id=>({id,name:id,url:`https://${id}.tail9fca90
 const requests = [];
 const context = {
   URL, TextEncoder, crypto:webcrypto, btoa, hosts, initialMachine:false,
-  location:{href:'https://ginhust.github.io/dft-central/?release=26.30',hash:''},
+  location:{href:'https://ginhust.github.io/dft-central/?release=26.31',hash:''},
   history:{replaceState(){}}, navigator:{onLine:true,locks:{request:async(_name,work)=>work()}},
   document:{hidden:false,getElementById:()=>({textContent:'',hidden:true}),addEventListener(){}},
   store:{get:key=>values.get(key),set:(key,value)=>values.set(key,value)},
@@ -31,10 +31,10 @@ vm.runInNewContext(fs.readFileSync(path.join(__dirname,'..','browser-access.js')
     assert.deepEqual(Array.from(result.ready),[host.name]);
     assert.equal(context.DFTBrowser.status(host),'Đã trở thành admin.');
     assert.ok(context.DFTBrowser.credential(host));
+    assert.equal((await context.DFTBrowser.verify(host)).approved,true);
   }
-  assert.equal(requests.length,2);
-  for (const {options} of requests) {
-    assert.equal(options.method,'POST');
+  assert.equal(requests.length,4);
+  for (const {options} of requests.filter(item=>item.options.method==='POST')) {
     assert.equal(JSON.parse(options.body).name,'Thiết bị kiểm thử');
   }
   console.log('Browser access: immediate bootstrap links for both hosts passed');
