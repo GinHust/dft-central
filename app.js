@@ -49,16 +49,6 @@ $('history-menu').querySelector('summary').insertAdjacentHTML('afterbegin',icon(
 const ui={ask(message,{input=false,info=false,host=null,title='Xác nhận thao tác'}={}){return new Promise(resolve=>{const dialog=$('action-dialog');$('dialog-title').textContent=title;$('dialog-message').textContent=message;$('dialog-native').innerHTML=host?hostNameLink(host):'';$('dialog-label').hidden=!input;$('dialog-input').value='';$('dialog-cancel').hidden=info;$('dialog-confirm').textContent=info?'Đã hiểu':'Xác nhận';dialog.returnValue='cancel';dialog.addEventListener('close',()=>resolve(dialog.returnValue==='confirm'?(input?$('dialog-input').value.trim():true):false),{once:true});dialog.showModal();(input?$('dialog-input'):info?$('dialog-confirm'):$('dialog-cancel')).focus()})},alert(message){return this.ask(message,{info:true,title:'Thông tin'})}};
 
 function elapsed(x){let z=Number(x);if(x===null||x===undefined||x===''||!Number.isFinite(z))return esc(x||'—');return [Math.floor(z/3600),Math.floor(z%3600/60),Math.floor(z%60)].map(v=>String(v).padStart(2,'0')).join(':')}
-function stat(label,value,kind) {
-  return `<div class="stat">${icon(kind)}<div><span class="stat-label">${label}</span><b>${value}</b></div></div>`;
-}
-function totals() {
-  const live = hosts.filter(h=>state[h.id].ok).map(h=>state[h.id].data);
-  const sum = read=>live.length && live.every(d=>n(read(d))!==null) ? live.reduce((total,d)=>total+read(d),0) : null;
-  return stat('Tổng số luồng CPU',fmt(sum(d=>d.threads)),'cpu')
-    + stat('Đang chạy',fmt(sum(d=>d.queue_error ? null : d.counts?.running)),'play')
-    + stat('Đang chờ',fmt(sum(d=>d.queue_error ? null : d.counts?.queued)),'hourglass');
-}
 function hostNameLink(host) {
   return `<a class="host-title" href="${esc(host.url)}/" aria-label="Mở ứng dụng ${esc(host.name)}" rel="noreferrer">${esc(host.name)} ${icon('external')}</a>`;
 }
@@ -463,7 +453,7 @@ function render(changedHost){
  const unread=hosts.reduce((sum,host)=>sum+(Number((state[host.id].history || state[host.id].receipts)?.count)||0),0);
  setText($('badge'),String(unread));$('badge').hidden=!unread;
  if(tab==='notifications')renderNotices();
- if (tab==='overview') {patchMarkup($('totals'),totals());renderMachines(changedHost);}
+ if (tab==='overview') renderMachines(changedHost);
  const latest=Math.max(0,...hosts.map(h=>state[h.id].receivedAt||0));
  $('connection-status').hidden = navigator.onLine;
  if (!navigator.onLine) patchMarkup($('connection-status'),statusBadge('offline','Thiết bị mất mạng'));
@@ -476,7 +466,7 @@ function refreshNotices(host, scheduled) {
   if (pendingNotices.has(host.id)) return pendingNotices.get(host.id);
   const station = state[host.id];
   if (scheduled && Date.now() < station.nextNotices) return;
-  station.nextNotices = Date.now() + (tab === 'notifications' ? 1000 : 5000);
+  station.nextNotices = Date.now() + (tab === 'notifications' ? 500 : 1500);
   const pending = pollNotices(host).finally(()=>{
     pendingNotices.delete(host.id);
     if (station.historyError) station.nextNotices=Date.now()+(station.noticesInNative ? 30000 : 15000);
@@ -513,7 +503,7 @@ function refresh(scheduled=false) {
 }
 function schedule() {
   clearInterval(timer);
-  if (!document.hidden && navigator.onLine && !initialMachine) timer = setInterval(()=>refresh(true),1000);
+  if (!document.hidden && navigator.onLine && !initialMachine) timer = setInterval(()=>refresh(true),500);
 }
 function resumeUpdates(event) {
   if (initialMachine) return;

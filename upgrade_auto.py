@@ -96,6 +96,23 @@ def capture_completion(source, module_name):
     return result
 
 
+def shorten_push_scan(source):
+    """Check completed tasks sooner without changing the monitor's error retry."""
+    lines = source.splitlines(keepends=True)
+    functions = [node for node in ast.parse(source).body
+                 if isinstance(node, ast.FunctionDef) and node.name == 'push_scan_loop']
+    if len(functions) != 1:
+        return source
+    node = functions[0]
+    body = ''.join(lines[node.lineno - 1:node.end_lineno])
+    if body.count('time.sleep(2)') != 1:
+        return source
+    lines[node.lineno - 1:node.end_lineno] = [body.replace('time.sleep(2)', 'time.sleep(1)')]
+    updated = ''.join(lines)
+    ast.parse(updated)
+    return updated
+
+
 def configure_work_sharing(path, choice):
     if choice is None:
         return
@@ -152,7 +169,7 @@ def main():
         imports = INSTALL_IMPORT.findall(original)
         if len(imports) == 1:
             destination = path.with_name(imports[0] + '.py')
-            source = capture_completion(original, imports[0])
+            source = shorten_push_scan(capture_completion(original, imports[0]))
             if not destination.is_file():
                 parser.error(f'Thiếu {destination.name} cạnh monitor đang chạy.')
             if destination.read_bytes() == extension.read_bytes() and revision in source and source == original:
@@ -203,7 +220,7 @@ def main():
     module_name = place_extension(path.parent, extension.read_bytes())
     lines = original.splitlines(keepends=True)
     lines.insert(classes[0].end_lineno, '\n# DFT_CENTRAL_AUTO_V1\n# DFT_CONSOLE_PUSH_V1\n' + revision + f'\nfrom {module_name} import install as _install_central_auto\n_install_central_auto(Handler, SOURCE_FILE, CENTRAL_ORIGIN, snapshot, UI_VERSION)\n\n')
-    updated = capture_completion(''.join(lines), module_name)
+    updated = shorten_push_scan(capture_completion(''.join(lines), module_name))
     ast.parse(updated)
     if not users_file.exists():
         fd = os.open(users_file, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)

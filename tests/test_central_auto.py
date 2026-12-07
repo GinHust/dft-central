@@ -15,6 +15,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 from central_auto import BrowserAccess, console_notice, install, public_overview
+from upgrade_auto import shorten_push_scan
 
 
 class NoticePresentationTests(unittest.TestCase):
@@ -26,6 +27,12 @@ class NoticePresentationTests(unittest.TestCase):
         self.assertTrue(notice['title'].startswith('PC · Tác vụ #7'))
         self.assertIn('10:04 · 07/12/2026', notice['body'])
         self.assertNotIn('Hoàn tất', notice['body'])
+
+    def test_push_scan_interval_is_reduced_once(self):
+        source = 'def push_scan_loop():\n    while True:\n        scan()\n        time.sleep(2)\n'
+        updated = shorten_push_scan(source)
+        self.assertIn('time.sleep(1)', updated)
+        self.assertEqual(shorten_push_scan(updated), updated)
 
 ORIGIN = 'https://example.github.io'
 
