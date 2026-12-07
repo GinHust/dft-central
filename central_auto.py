@@ -174,7 +174,7 @@ def completion_stamp(info):
         return None
 
 
-def console_notice(event, guest):
+def console_notice(event, guest, machine=''):
     # An overview subscriber gets the same project label exposed during execution.
     # Absolute paths belong to the authenticated inbox. Never include a command.
     job = event.get('job_id', event.get('id'))
@@ -183,13 +183,16 @@ def console_notice(event, guest):
     path = folder_label(path) if guest else path
     path = re.sub(r'[\x00-\x1f\x7f]', ' ', str(path or ''))
     result = 'kết thúc' if code is None else 'hoàn thành' if str(code) == '0' else 'gặp lỗi (mã ' + str(code) + ')'
-    title = ('Tác vụ #' + str(job) if job is not None else 'Tác vụ') + ' ' + result
+    title = (machine + ' · ' if machine else '') + ('Tác vụ #' + str(job) if job is not None else 'Tác vụ') + ' ' + result
     finished = event.get('finished_at')
     observed = event.get('time')
     body = [path] if path else []
     stamp = finished or observed
     if stamp:
-        body.append(('Hoàn tất: ' if finished else 'Ghi nhận kết thúc: ') + str(stamp))
+        try:
+            body.append(datetime.fromisoformat(str(stamp).replace('Z', '+00:00')).strftime('%H:%M · %d/%m/%Y'))
+        except ValueError:
+            body.append(str(stamp))
     message = {'title':title, 'body':'\n'.join(body), 'overview':guest,
             'history_id':event.get('history_id'), 'serial':event.get('serial'),
             'job_id':job, 'code':code, 'directory':path, 'finished_at':finished, 'time':observed}
@@ -321,13 +324,15 @@ def install(handler, source_file, origin, snapshot, ui_version):
     routes = ('/api/central-session', '/api/central-preferences', push_route, public_push_route, browser_route)
     browsers = BrowserAccess(root)
     monitor = vars(sys.modules[handler.__module__])
+    machine_id = (urlsplit(monitor.get('PUSH_ORIGIN') or '').hostname or '').split('.')[0]
+    machine = {'pc':'PC', 'truong':'HP Z840'}.get(machine_id.casefold(),machine_id.upper())
     deliver = monitor.get('delivery_payload')
     native_payload = monitor.get('make_push_payload')
     deliver_batch = monitor.get('push_delivery_once')
     if callable(deliver):
         def delivery_payload(event, count, token, subscription):
             if subscription.get('_dft_console') == origin:
-                return console_notice(event, subscription.get('_dft_overview') is True)
+                return console_notice(event, subscription.get('_dft_overview') is True, machine)
             return deliver(event, count, token, subscription)
         monitor['delivery_payload'] = delivery_payload
     elif callable(native_payload):
@@ -337,7 +342,7 @@ def install(handler, source_file, origin, snapshot, ui_version):
                 subscription = device.get('subscription', {})
             if subscription.get('_dft_console') == origin:
                 payload = native_payload(event, count, token)
-                notice = console_notice(event, subscription.get('_dft_overview') is True)
+                notice = console_notice(event, subscription.get('_dft_overview') is True, machine)
                 payload.update(notice)
                 payload['notification'] = {
                     **payload.get('notification', {}),

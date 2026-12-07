@@ -5,14 +5,14 @@ const path = require('node:path');
 const http = require('node:http');
 const root = path.resolve(__dirname, '..');
 const staticFiles = ['index.html','styles.css','hosts.js','browser-access.js','app.js','telemetry.js','device-sync.js','device-notices.js','management-access.js','notice-data.js','notify-worker.js','updates.js','sw.js','manifest.webmanifest','icon.svg','lotus.svg','icon-180.png','icon-192.png','icon-512.png','banner.webp','waves.webp','pc.webp','truong.webp'];
-let release = '26.22';
+let release = '26.23';
 const server = http.createServer((req,res) => {
   const file = new URL(req.url,'http://local').pathname.slice(1) || 'index.html';
   if (!staticFiles.includes(file)) {res.writeHead(404);res.end();return;}
   const type = {'.html':'text/html','.css':'text/css','.js':'application/javascript','.svg':'image/svg+xml','.webp':'image/webp','.png':'image/png'};
   res.setHeader('Content-Type', type[path.extname(file)] || 'application/json');
   const contents=fs.readFileSync(path.join(root,file));
-  res.end(['index.html','sw.js'].includes(file)?contents.toString().replaceAll('26.22',release):contents);
+  res.end(['index.html','sw.js'].includes(file)?contents.toString().replaceAll('26.23',release):contents);
 });
 const snapshot = {
   cpu: 72.4, threads: 192, physical_cores: 96, cpu_model: 'AMD EPYC (test fixture)',
@@ -620,7 +620,7 @@ const snapshot = {
       assert.match(await card.innerText(),/Tác vụ #0/);
       assert.match(await card.innerText(),/Vật liệu\/PBE\/<strain>/);
       assert.equal(await card.locator('time').getAttribute('datetime'),'2026-01-02T12:00:00.000Z');
-      assert.match(await page.locator('.notice-card').nth(1).innerText(),/Ghi nhận kết thúc/);
+      assert.match(await page.locator('.notice-card').nth(1).innerText(),/Thời gian/);
       const worker=context.serviceWorkers().find(w=>w.url().includes('host=truong'));
       await page.close();
       const delivery=await worker.evaluate(async()=>{
@@ -662,7 +662,7 @@ const snapshot = {
         return {shown,target};
       });
       assert.match(guest.shown.title,/HP Z840 · Tác vụ #0 · Gặp lỗi \(mã 2\)/);
-      assert.match(guest.shown.body,/Thư mục: Dự án\/Si\/PBE\nHoàn tất:/);
+      assert.match(guest.shown.body,/Thư mục: Dự án\/Si\/PBE\n\d{2}:\d{2} · \d{2}\/\d{2}\/\d{4}/);
       assert.equal(new URL(guest.target).search,'?muc=notifications&host=truong');
       await context.route('**/api/central-control',route=>route.fulfill({status:401,headers:{'Access-Control-Allow-Origin':base}}));
       const inboxPage=await context.newPage();await inboxPage.goto(guest.target);
@@ -1025,18 +1025,18 @@ const snapshot = {
     // The installed worker contains one complete release, with no machine APIs.
     const cached=await b.page.evaluate(async()=>{
       await navigator.serviceWorker.ready;
-      const cache=await caches.open('dft-central-v26.22');return (await cache.keys()).map(r=>r.url);
+      const cache=await caches.open('dft-central-v26.23');return (await cache.keys()).map(r=>r.url);
     });
-    assert(cached.some(url=>url.endsWith('telemetry.js?v=26.22')));
+    assert(cached.some(url=>url.endsWith('telemetry.js?v=26.23')));
     assert(!cached.some(url=>url.includes('/api/')));
     await b.page.evaluate(()=>store.set('browser-session:'+hosts[1].url,{approved:true,credential:'dftb1.'+'Q'.repeat(43)}));
-    release='26.22.1';
+    release='26.23.1';
     await b.page.evaluate(async()=>{const registration=await navigator.serviceWorker.getRegistration();await registration.update()});
-    await b.page.waitForFunction(()=>document.querySelector('.version')?.textContent.includes('26.22.1'));
+    await b.page.waitForFunction(()=>document.querySelector('.version')?.textContent.includes('26.23.1'));
     assert.equal(await b.page.evaluate(()=>DFTBrowser.credential(hosts[1])),'dftb1.'+'Q'.repeat(43));
     await b.context.setOffline(true);await b.page.reload();
     assert.equal(await b.page.locator('.metric-dial').count(),8);
-    assert((await b.page.locator('.version').innerText()).includes('26.22.1'));
+    assert((await b.page.locator('.version').innerText()).includes('26.23.1'));
     await b.context.setOffline(false);
     console.log('PASS: host command routing, MPI, queue controls, notifications, native UI, offline isolation; 1366x768/1920x1080/2560x1440, internal scrolling, Arial/header; real-value gauges, unknown sensors, 6 widths/all tabs, token-free requests, 2-device settings, offline retry, honest auth failure, release auto-update and offline reload.');
   } finally {await browser.close();await new Promise(resolve=>server.close(resolve))}

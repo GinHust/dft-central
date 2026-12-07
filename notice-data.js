@@ -1,7 +1,7 @@
 /* Shared by the inbox, foreground notifications and each monitor's push worker. */
 globalThis.DFTNotice = (() => {
   const format = new Intl.DateTimeFormat('vi-VN', {
-    day:'2-digit', month:'2-digit', year:'numeric', hour:'2-digit', minute:'2-digit', second:'2-digit', hourCycle:'h23'
+    day:'2-digit', month:'2-digit', year:'numeric', hour:'2-digit', minute:'2-digit', hourCycle:'h23'
   });
   function instant(value) {
     if (value == null || value === '') return null;
@@ -15,12 +15,13 @@ globalThis.DFTNotice = (() => {
     const result = code == null ? 'Kết thúc' : Number(code) === 0 ? 'Hoàn thành' : 'Gặp lỗi (mã ' + code + ')';
     const exact = instant(item.finished_at ?? item.completed_at);
     const ms = exact ?? instant(item.time ?? item.created);
-    const timeLabel = exact !== null ? 'Hoàn tất' : 'Ghi nhận kết thúc';
-    const time = ms === null ? '' : format.format(ms);
+    const timeLabel = 'Thời gian';
+    const parts = ms === null ? {} : Object.fromEntries(format.formatToParts(ms).map(part=>[part.type,part.value]));
+    const time = ms === null ? '' : parts.hour + ':' + parts.minute + ' · ' + parts.day + '/' + parts.month + '/' + parts.year;
     const folder = String(item.directory || '').trim();
     const task = job == null ? (item.title || 'Tác vụ kết thúc') : 'Tác vụ #' + job;
     const title = job == null ? task : task + ' · ' + result;
-    const body = [folder && 'Thư mục: ' + folder, time && timeLabel + ': ' + time].filter(Boolean).join('\n') || item.body || '';
+    const body = [folder && 'Thư mục: ' + folder, time].filter(Boolean).join('\n') || item.body || '';
     return {task,title,body,result,time,timeLabel,ms,folder};
   }
 

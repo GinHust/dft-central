@@ -14,7 +14,18 @@ import ast
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
-from central_auto import BrowserAccess, install, public_overview
+from central_auto import BrowserAccess, console_notice, install, public_overview
+
+
+class NoticePresentationTests(unittest.TestCase):
+    def test_machine_name_and_short_separated_time(self):
+        notice = console_notice({
+            'job_id':7, 'code':0, 'directory':'/home/pc/DFT/PBE',
+            'finished_at':'2026-12-07T10:04:37+09:00',
+        }, True, 'PC')
+        self.assertTrue(notice['title'].startswith('PC · Tác vụ #7'))
+        self.assertIn('10:04 · 07/12/2026', notice['body'])
+        self.assertNotIn('Hoàn tất', notice['body'])
 
 ORIGIN = 'https://example.github.io'
 

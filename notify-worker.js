@@ -1,5 +1,5 @@
 'use strict';
-importScripts('./notice-data.js?v=26.22');
+importScripts('./notice-data.js?v=26.23');
 // Each monitor already has its own VAPID key. Separate registrations keep both
 // subscriptions under the single Console origin and its notification permission.
 const workerURL = new URL(self.location.href);
@@ -19,7 +19,7 @@ self.addEventListener('push', event => {
     const save = hostId && detailed && data.overview===true
       ? DFTNotice.receipts(hostId,'save',data).catch(()=>{}) : Promise.resolve();
     await Promise.all([save,self.registration.showNotification((hostName || 'DFT Console') + ' · ' + (info.title || 'Thông báo tác vụ'), {
-      body: String(info.body || ''), data:{overview:data.overview===true && !detailed,host:hostId}, lang: 'vi', icon: new URL('./icon-192.png?v=26.22', workerURL).href,
+      body: String(info.body || ''), data:{overview:data.overview===true && !detailed,host:hostId}, lang: 'vi', icon: new URL('./icon-192.png?v=26.23', workerURL).href,
       tag: id == null ? undefined : 'dft-' + hostId + '-' + id
     })]);
     const windows = await self.clients.matchAll({type:'window',includeUncontrolled:true});
