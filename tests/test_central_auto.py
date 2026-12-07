@@ -68,7 +68,7 @@ class AutoConnectionTests(unittest.TestCase):
         def push_action(path, body):
             self.subscriptions.append((path, body))
             return 200, {'token': 'fixture-device-reference'}
-        for name, value in {
+        bindings = {
             'PUSH_PUBLIC': 'fixture-public-key',
             'PUSH_LOCK': threading.Lock(),
             'PUSH_STATE': {'devices':self.devices},
@@ -77,7 +77,11 @@ class AutoConnectionTests(unittest.TestCase):
             'push_action': push_action,
             'delivery_payload': lambda event, count, token, sub: {
                 'web_push': 8030, 'token': token, 'notification': {'title': 'DFT', 'body': 'done'}},
-        }.items():
+        }
+        if getattr(self, 'use_pc_payload', False):
+            del bindings['delivery_payload']
+            bindings['make_push_payload'] = lambda event, count, token: {'native': token}
+        for name, value in bindings.items():
             binding = patch.object(sys.modules[__name__], name, value, create=True)
             binding.start()
             self.addCleanup(binding.stop)
@@ -407,6 +411,36 @@ class AutoConnectionTests(unittest.TestCase):
             self.assertIn(b'html body *{font-family:Arial,"Segoe UI",sans-serif', body)
             self.assertIn(b'<button id="original-action">Run</button>', body)
             self.assertIn(b'<script>window.original=true</script>', body)
+
+
+class PcPushCompatibilityTests(unittest.TestCase):
+    def test_pc_payload_adapter_and_public_registration(self):
+        fixture = AutoConnectionTests('test_overview_push_on_guest_iphone')
+        fixture.use_pc_payload = True
+        fixture.setUp()
+        try:
+            self.check_pc_payload(fixture)
+        finally:
+            fixture.tearDown()
+            fixture.doCleanups()
+
+    def check_pc_payload(self, fixture):
+        route = '/api/central-overview-push'
+        self.assertEqual(fixture.request(route, user='')[0], 200)
+        def encoded(key):
+            return base64.urlsafe_b64encode(key).decode().rstrip('=')
+        payload = {'subscription': {
+            'endpoint':'https://web.push.apple.com/fixture',
+            'keys':{'p256dh':encoded(bytes([4])+bytes(64)), 'auth':encoded(bytes(16))},
+        }}
+        self.assertEqual(fixture.request(route, user='', body=payload)[0], 200)
+        fixture.devices['fixture'] = {'subscription': {
+            **payload['subscription'], '_dft_console':ORIGIN, '_dft_overview':True,
+        }}
+        make_payload = sys.modules[__name__].make_push_payload
+        notice = make_payload({'job_id':1, 'code':0, 'serial':2}, 1, 'fixture')
+        self.assertIn('notification', notice)
+        self.assertEqual(make_payload({}, 1, 'native'), {'native':'native'})
 
 
 class InstallerTests(unittest.TestCase):

@@ -322,6 +322,7 @@ def install(handler, source_file, origin, snapshot, ui_version):
     browsers = BrowserAccess(root)
     monitor = vars(sys.modules[handler.__module__])
     deliver = monitor.get('delivery_payload')
+    native_payload = monitor.get('make_push_payload')
     deliver_batch = monitor.get('push_delivery_once')
     if callable(deliver):
         def delivery_payload(event, count, token, subscription):
@@ -329,6 +330,24 @@ def install(handler, source_file, origin, snapshot, ui_version):
                 return console_notice(event, subscription.get('_dft_overview') is True)
             return deliver(event, count, token, subscription)
         monitor['delivery_payload'] = delivery_payload
+    elif callable(native_payload):
+        def make_push_payload(event, count, token):
+            with monitor['PUSH_LOCK']:
+                device = monitor['PUSH_STATE']['devices'].get(token, {})
+                subscription = device.get('subscription', {})
+            if subscription.get('_dft_console') == origin:
+                payload = native_payload(event, count, token)
+                notice = console_notice(event, subscription.get('_dft_overview') is True)
+                payload.update(notice)
+                payload['notification'] = {
+                    **payload.get('notification', {}),
+                    'title':notice['title'],
+                    'body':notice['body'],
+                    'navigate':origin + '/dft-central/?muc=notifications',
+                }
+                return payload
+            return native_payload(event, count, token)
+        monitor['make_push_payload'] = make_push_payload
 
     if callable(deliver_batch):
         last_push_state = None
@@ -483,7 +502,7 @@ def install(handler, source_file, origin, snapshot, ui_version):
             return reply(self, 503, {'error': 'Monitor Web Push is unavailable'})
         key = monitor.get('PUSH_PUBLIC')
         action = monitor.get('push_action')
-        if not key or not callable(action) or not callable(deliver):
+        if not key or not callable(action) or not (callable(deliver) or callable(native_payload)):
             return reply(self, 503, {'error': 'Monitor Web Push is unavailable'})
         if not write:
             return reply(self, 200, {'publicKey': key})
