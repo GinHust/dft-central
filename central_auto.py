@@ -325,7 +325,7 @@ def install(handler, source_file, origin, snapshot, ui_version):
     browsers = BrowserAccess(root)
     monitor = vars(sys.modules[handler.__module__])
     machine_id = (urlsplit(monitor.get('PUSH_ORIGIN') or '').hostname or '').split('.')[0]
-    machine = {'pc':'PC', 'truong':'HP Z840'}.get(machine_id.casefold(),machine_id.upper())
+    machine = {'pc':'PC', 'truong':'truong'}.get(machine_id.casefold(),machine_id.upper())
     deliver = monitor.get('delivery_payload')
     native_payload = monitor.get('make_push_payload')
     deliver_batch = monitor.get('push_delivery_once')

@@ -5,14 +5,14 @@ const path = require('node:path');
 const http = require('node:http');
 const root = path.resolve(__dirname, '..');
 const staticFiles = ['index.html','styles.css','hosts.js','browser-access.js','app.js','telemetry.js','device-sync.js','device-notices.js','management-access.js','notice-data.js','notify-worker.js','updates.js','sw.js','manifest.webmanifest','icon.svg','lotus.svg','icon-180.png','icon-192.png','icon-512.png','banner.webp','waves.webp','pc.webp','truong.webp'];
-let release = '26.23';
+let release = '26.24';
 const server = http.createServer((req,res) => {
   const file = new URL(req.url,'http://local').pathname.slice(1) || 'index.html';
   if (!staticFiles.includes(file)) {res.writeHead(404);res.end();return;}
   const type = {'.html':'text/html','.css':'text/css','.js':'application/javascript','.svg':'image/svg+xml','.webp':'image/webp','.png':'image/png'};
   res.setHeader('Content-Type', type[path.extname(file)] || 'application/json');
   const contents=fs.readFileSync(path.join(root,file));
-  res.end(['index.html','sw.js'].includes(file)?contents.toString().replaceAll('26.23',release):contents);
+  res.end(['index.html','sw.js'].includes(file)?contents.toString().replaceAll('26.24',release):contents);
 });
 const snapshot = {
   cpu: 72.4, threads: 192, physical_cores: 96, cpu_model: 'AMD EPYC (test fixture)',
@@ -64,7 +64,7 @@ const snapshot = {
       } else data=dataByHost[host];
       await route.fulfill({status:200,headers,body:JSON.stringify(data)});
     });
-    if(extra)await context.addInitScript(()=>{globalThis.DFTHosts=[{id:'pc',name:'PC',url:'https://pc.tail9fca90.ts.net'},{id:'truong',name:'HP Z840',url:'https://truong.tail9fca90.ts.net'},{id:'hpc',name:'HPC mới',url:'https://hpc.tail9fca90.ts.net'}]});
+    if(extra)await context.addInitScript(()=>{globalThis.DFTHosts=[{id:'pc',name:'PC',url:'https://pc.tail9fca90.ts.net'},{id:'truong',name:'truong',url:'https://truong.tail9fca90.ts.net'},{id:'hpc',name:'HPC mới',url:'https://hpc.tail9fca90.ts.net'}]});
     const page=await context.newPage();page.setDefaultTimeout(10000);page.on('pageerror',e=>{errors.push(e.message);console.error(e.message)});
     await page.goto(base);await page.waitForFunction(()=>([...document.querySelectorAll('#machines .pill')].some(el=>el.textContent.includes('Trực tuyến')) && !busy));
     return {context,page};
@@ -271,9 +271,10 @@ const snapshot = {
           await page.waitForFunction(()=>state.truong.data.counts.running===4);
           assert.equal(reads.filter(r=>r.path==='/api/central-detail').length,protectedReads);
           assert.equal(await hp.locator('.host-title').getAttribute('href'),'https://truong.tail9fca90.ts.net/');
+          assert.equal(await hp.locator('.job-row.running').getAttribute('href'),'https://truong.tail9fca90.ts.net/');
           hpOnline=false;
           await page.waitForFunction(()=>!state.truong.ok && state.pc.ok);
-          assert(await hp.getByRole('link',{name:'Mở ứng dụng HP Z840'}).isVisible());
+          assert(await hp.getByRole('link',{name:'Mở ứng dụng truong'}).isVisible());
           assert.match(await hp.innerText(),/Số liệu đã lưu/);
           hpOnline=true;
           await page.evaluate(()=>dispatchEvent(new Event('online')));
@@ -426,7 +427,7 @@ const snapshot = {
           if(other){await page.locator('#dialog-input').fill(other);await page.locator('#dialog-confirm').click();}
           await page.locator('#dialog-confirm').click();
           await page.locator('#work-result:visible').waitFor();
-          assert.match(await page.locator('#work-result').innerText(),/HP Z840 đã xác nhận/);
+          assert.match(await page.locator('#work-result').innerText(),/truong đã xác nhận/);
           await page.waitForFunction(()=>!operating);
         }
         await command(phone,'queue',1,'hold');
@@ -524,7 +525,7 @@ const snapshot = {
     for(const [view,target] of [['tasks','#jobtable .source-name'],['queue','#jobtable .source-name'],['history','#jobtable .source-name'],['mpi','#mpi-table .source-name'],['notifications','#notices .notice-source'],['settings','#resources .resource-card h3']]){
       await a.page.evaluate(view=>select(view),view);
       assert.equal(await a.page.getByRole('tab',{name:'Toàn hệ thống'}).getAttribute('aria-selected'),'true');
-      assert.deepEqual(new Set(await a.page.locator(target).allTextContents()),new Set(['PC','HP Z840']));
+      assert.deepEqual(new Set(await a.page.locator(target).allTextContents()),new Set(['PC','truong']));
       assert(await a.page.locator('[role="tabpanel"]:visible .status-chip svg').count()>0);
       await a.page.getByRole('tab',{name:'PC',exact:true}).click();
       assert.equal(new URL(a.page.url()).searchParams.get('host'),'pc');
@@ -564,7 +565,7 @@ const snapshot = {
     await a.page.locator('#jobfilter').selectOption('queued');
     await a.page.locator('#search').fill('queue one');
     assert.equal(await a.page.locator('#jobtable tbody tr').count(),2);
-    await a.page.getByRole('tab',{name:'HP Z840',exact:true}).click();
+    await a.page.getByRole('tab',{name:'truong',exact:true}).click();
     assert.equal(await a.page.locator('#search').inputValue(),'queue one');
     assert.equal(await a.page.locator('#jobtable tbody tr').count(),1);
     await a.page.getByRole('tab',{name:'Toàn hệ thống'}).click();
@@ -615,7 +616,7 @@ const snapshot = {
       notices.pc.history[0].time='2026-01-01T12:00:00Z';
       Object.assign(notices.truong.history[0],{id:0,title:'Tác vụ kết thúc',directory:'/home/group/Vật liệu/PBE/<strain>',finished_at:'2026-01-02T12:00:00Z',time:'2026-01-02T12:00:04Z'});
       await page.evaluate(()=>refresh());
-      assert.deepEqual(await page.locator('.notice-card .notice-source').allTextContents(),['HP Z840','PC']);
+      assert.deepEqual(await page.locator('.notice-card .notice-source').allTextContents(),['truong','PC']);
       const card=page.locator('.notice-card').first();
       assert.match(await card.innerText(),/Tác vụ #0/);
       assert.match(await card.innerText(),/Vật liệu\/PBE\/<strain>/);
@@ -634,7 +635,7 @@ const snapshot = {
         await pending;
         return shown;
       });
-      assert.deepEqual(delivery,{title:'HP Z840 · Tác vụ hoàn thành',tag:'dft-truong-18'});
+      assert.deepEqual(delivery,{title:'truong · Tác vụ hoàn thành',tag:'dft-truong-18'});
       const opened=await worker.evaluate(async()=>{
         let pending,target;
         self.clients.matchAll=async()=>[];
@@ -661,7 +662,7 @@ const snapshot = {
         self.dispatchEvent(e);await pending;
         return {shown,target};
       });
-      assert.match(guest.shown.title,/HP Z840 · Tác vụ #0 · Gặp lỗi \(mã 2\)/);
+      assert.match(guest.shown.title,/truong · Tác vụ #0 · Gặp lỗi \(mã 2\)/);
       assert.match(guest.shown.body,/Thư mục: Dự án\/Si\/PBE\n\d{2}:\d{2} · \d{2}\/\d{2}\/\d{4}/);
       assert.equal(new URL(guest.target).search,'?muc=notifications&host=truong');
       await context.route('**/api/central-control',route=>route.fulfill({status:401,headers:{'Access-Control-Allow-Origin':base}}));
@@ -758,7 +759,7 @@ const snapshot = {
     assert.equal(await a.page.locator('#jobtable tbody tr').count(),4); // Three waiting and one held.
     assert.equal(await a.page.locator('#jobtable [data-host="pc"]').count(),0);
     await a.page.evaluate(()=>select('overview'));
-    for(const [id,name] of [['pc','PC'],['truong','HP Z840']]){
+    for(const [id,name] of [['pc','PC'],['truong','truong']]){
       assert.equal(await a.page.locator('[data-machine="'+id+'"] a').count(),1);
       await a.page.locator('#machines').getByRole('link',{name:'Mở ứng dụng '+name}).click();
       assert.equal(a.page.url(),'https://'+id+'.tail9fca90.ts.net/');
@@ -855,7 +856,7 @@ const snapshot = {
         await retry;
         await screen.page.waitForFunction(()=>!busy);
         assert(await screen.page.locator('#overview').isVisible());
-        await hp.locator('.instrument-grid').screenshot({path:path.join(root,'.preview','dong-ho-hp-z840.png')});
+        await hp.locator('.instrument-grid').screenshot({path:path.join(root,'.preview','dong-ho-truong.png')});
       }
       await screen.context.close();
     }
@@ -873,8 +874,8 @@ const snapshot = {
     dataByHost.pc.jobs=oldJobs;
     // Use identical job IDs on both machines to prove command routing is by host.
     await a.page.evaluate(async()=>{await refresh();select('tasks')});
-    await a.page.getByRole('tab',{name:'HP Z840'}).click();
-    assert.equal(await a.page.getByRole('tab',{name:'HP Z840'}).getAttribute('aria-selected'),'true');
+    await a.page.getByRole('tab',{name:'truong'}).click();
+    assert.equal(await a.page.getByRole('tab',{name:'truong'}).getAttribute('aria-selected'),'true');
     assert.equal(await a.page.locator('#jobtable [data-host="pc"]').count(),0);
     const beforeGuard=requests.filter(r=>r.body?.action==='cancel').length;
     await a.page.evaluate(()=>jobAction({dataset:{host:'pc',id:'99',action:'cancel'}}));
@@ -899,7 +900,7 @@ const snapshot = {
 
     await a.page.getByRole('tab',{name:'Toàn hệ thống'}).click();
     await action('[data-host="truong"][data-id="1"][data-action="resume"]');
-    await a.page.getByRole('tab',{name:'HP Z840'}).click();
+    await a.page.getByRole('tab',{name:'truong'}).click();
     await a.page.evaluate(()=>select('queue'));
     await action('[data-id="2"][data-action="up"]');assert.equal(dataByHost.truong.jobs.filter(j=>j.state==='queued')[0].id,2);
     await action('[data-id="2"][data-action="down"]');
@@ -913,15 +914,15 @@ const snapshot = {
     await a.page.evaluate(()=>refresh());
     for(const view of ['tasks','queue','mpi','history']){
       await a.page.evaluate(view=>select(view),view);
-      assert.equal(await a.page.getByRole('tab',{name:'HP Z840'}).getAttribute('aria-selected'),'true');
+      assert.equal(await a.page.getByRole('tab',{name:'truong'}).getAttribute('aria-selected'),'true');
       assert(await a.page.locator('#clear-history').isEnabled());
       assert.equal(await a.page.locator('#work [data-host="pc"]').count(),0);
     }
-    await a.page.getByRole('tab',{name:'HP Z840'}).press('ArrowLeft');
+    await a.page.getByRole('tab',{name:'truong'}).press('ArrowLeft');
     assert.equal(await a.page.getByRole('tab',{name:'PC'}).getAttribute('aria-selected'),'true');
     await a.page.getByRole('tab',{name:'PC'}).press('ArrowRight');
     await a.page.locator('#clear-history').click();
-    assert.match(await a.page.locator('#dialog-message').innerText(),/2 .*HP Z840/);
+    assert.match(await a.page.locator('#dialog-message').innerText(),/2 .*truong/);
     await a.page.locator('#dialog-cancel').click();
     assert.equal(dataByHost.truong.jobs.filter(j=>j.state==='finished').length,2);
     await a.page.locator('#clear-history').click();
@@ -991,7 +992,7 @@ const snapshot = {
     unauthorized=true;
     await a.page.evaluate(()=>{select('settings');return refresh()});
     await a.page.evaluate(()=>select('tasks'));
-    await a.page.getByRole('tab',{name:'HP Z840'}).click();
+    await a.page.getByRole('tab',{name:'truong'}).click();
     const handoff=a.page.locator('#workhint a');
     assert.equal(await handoff.getAttribute('href'),'https://truong.tail9fca90.ts.net/');
     await handoff.click();
@@ -1025,18 +1026,18 @@ const snapshot = {
     // The installed worker contains one complete release, with no machine APIs.
     const cached=await b.page.evaluate(async()=>{
       await navigator.serviceWorker.ready;
-      const cache=await caches.open('dft-central-v26.23');return (await cache.keys()).map(r=>r.url);
+      const cache=await caches.open('dft-central-v26.24');return (await cache.keys()).map(r=>r.url);
     });
-    assert(cached.some(url=>url.endsWith('telemetry.js?v=26.23')));
+    assert(cached.some(url=>url.endsWith('telemetry.js?v=26.24')));
     assert(!cached.some(url=>url.includes('/api/')));
     await b.page.evaluate(()=>store.set('browser-session:'+hosts[1].url,{approved:true,credential:'dftb1.'+'Q'.repeat(43)}));
-    release='26.23.1';
+    release='26.24.1';
     await b.page.evaluate(async()=>{const registration=await navigator.serviceWorker.getRegistration();await registration.update()});
-    await b.page.waitForFunction(()=>document.querySelector('.version')?.textContent.includes('26.23.1'));
+    await b.page.waitForFunction(()=>document.querySelector('.version')?.textContent.includes('26.24.1'));
     assert.equal(await b.page.evaluate(()=>DFTBrowser.credential(hosts[1])),'dftb1.'+'Q'.repeat(43));
     await b.context.setOffline(true);await b.page.reload();
     assert.equal(await b.page.locator('.metric-dial').count(),8);
-    assert((await b.page.locator('.version').innerText()).includes('26.23.1'));
+    assert((await b.page.locator('.version').innerText()).includes('26.24.1'));
     await b.context.setOffline(false);
     console.log('PASS: host command routing, MPI, queue controls, notifications, native UI, offline isolation; 1366x768/1920x1080/2560x1440, internal scrolling, Arial/header; real-value gauges, unknown sensors, 6 widths/all tabs, token-free requests, 2-device settings, offline retry, honest auth failure, release auto-update and offline reload.');
   } finally {await browser.close();await new Promise(resolve=>server.close(resolve))}

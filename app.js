@@ -133,8 +133,10 @@ function jobRow(host, stateKey, job, count) {
   const folderLine = title
     ? `<div class="job-name" title="${esc(title)}"${title.length > 80 ? ' tabindex="0"' : ''}>${esc(title).replaceAll('/','/<wbr>')}</div>`
     : count > 0 ? '<div class="job-name missing-folder">Máy chưa gửi tên thư mục</div>' : '';
-  return `<div class="job-row ${stateKey}">${badge}<div class="job-body"><div class="job-top">${head}${time}</div>
-    ${folderLine}${title && !fresh ? '<span class="last-job">Ghi nhận gần nhất</span>' : ''}</div></div>`;
+  const tag = running ? 'a' : 'div';
+  const destination = running ? ` href="${esc(host.url)}/" rel="noreferrer" aria-label="Mở tác vụ đang chạy trên ${esc(host.name)}"` : '';
+  return `<${tag} class="job-row ${stateKey}"${destination}>${badge}<div class="job-body"><div class="job-top">${head}${time}</div>
+    ${folderLine}${title && !fresh ? '<span class="last-job">Ghi nhận gần nhất</span>' : ''}</div></${tag}>`;
 }
 function machine(host) {
   const snapshot = state[host.id];

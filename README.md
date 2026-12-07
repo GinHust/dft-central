@@ -1,16 +1,16 @@
 DFT Console v26.21
 
-Chạm tên **PC** hoặc **HP Z840** trên thẻ Tổng quan để mở trực tiếp ứng dụng gốc trong cùng cửa sổ. Các lối tắt đã lưu [PC](https://ginhust.github.io/dft-central/?may=pc) và [HP Z840](https://ginhust.github.io/dft-central/?may=truong) cũng chuyển đến ứng dụng tương ứng.
+Chạm tên **PC** hoặc **truong** trên thẻ Tổng quan để mở trực tiếp ứng dụng gốc trong cùng cửa sổ. Các lối tắt đã lưu [PC](https://ginhust.github.io/dft-central/?may=pc) và [truong](https://ginhust.github.io/dft-central/?may=truong) cũng chuyển đến ứng dụng tương ứng.
 
 Trên iPad, iPhone và desktop, Tổng quan tự đọc CPU, RAM, nhiệt độ, dung lượng ổ đĩa và số tác vụ đang chạy hoặc đang chờ. Khi monitor có API Tổng quan, thiết bị mới và ứng dụng lưu trên Màn hình chính đọc trực tiếp qua HTTPS. Người xem không cần nhập token, mở liên kết xác minh hoặc dùng Tailscale nếu địa chỉ máy đã truy cập được qua Internet. Cập nhật Console giữ nguyên địa chỉ API.
 
 Khi Console hiển thị trên màn hình, mỗi máy có thể nhận một lượt đọc mới mỗi giây. Kết quả hiển thị ngay khi máy trả lời. Một yêu cầu đang chờ sẽ hoàn tất trước khi máy đó được hỏi tiếp. Khi mất liên lạc, Console giữ bản đọc gần nhất, giãn dần thời gian thử lại đến 15 giây và thử ngay khi thiết bị có mạng hoặc khi mở lại ứng dụng. Thông báo và cài đặt cá nhân được đồng bộ độc lập với số đo.
 
-Khi một API quản lý từ chối thiết bị, tên máy vẫn mở được ứng dụng gốc. HP Z840 có manifest standalone riêng và chặn iframe. Nếu muốn mở với cửa sổ độc lập, cài DFT Console qua **Cài ứng dụng** và mở từ biểu tượng. Muốn dùng giao diện gốc của HP Z840 theo cách tương tự thì cài từ chính địa chỉ HP Z840 trên thiết bị đó. Quyết định mở liên kết ngoài phạm vi ứng dụng do hệ điều hành và trình duyệt quản lý.
+Khi một API quản lý từ chối thiết bị, tên máy vẫn mở được ứng dụng gốc. truong có manifest standalone riêng và chặn iframe. Nếu muốn mở với cửa sổ độc lập, cài DFT Console qua **Cài ứng dụng** và mở từ biểu tượng. Muốn dùng giao diện gốc của truong theo cách tương tự thì cài từ chính địa chỉ truong trên thiết bị đó. Quyết định mở liên kết ngoài phạm vi ứng dụng do hệ điều hành và trình duyệt quản lý.
 
 Trung tâm điều khiển đa máy chủ:
 
-- Quản lý tác vụ, Hàng đợi TSP, Lịch sử tính toán và Tiến trình MPI cùng với Thông báo và Cài đặt có ba phạm vi: Toàn hệ thống, PC và HP Z840. Ở phạm vi tổng hợp, tên máy xuất hiện cạnh mã tác vụ; mỗi lệnh và mỗi lần xóa lịch sử đều nhắm đến một máy cụ thể. Khi chuyển mục, Console giữ máy đang chọn. Nút **Xóa lịch sử** yêu cầu xác nhận tên máy và số bản ghi đã kết thúc. Tệp kết quả vẫn nằm trên máy. Hộp thư chung tiếp tục nhận tin mọi máy khi đang xem một máy riêng.
+- Quản lý tác vụ, Hàng đợi TSP, Lịch sử tính toán và Tiến trình MPI cùng với Thông báo và Cài đặt có ba phạm vi: Toàn hệ thống, PC và truong. Ở phạm vi tổng hợp, tên máy xuất hiện cạnh mã tác vụ; mỗi lệnh và mỗi lần xóa lịch sử đều nhắm đến một máy cụ thể. Khi chuyển mục, Console giữ máy đang chọn. Nút **Xóa lịch sử** yêu cầu xác nhận tên máy và số bản ghi đã kết thúc. Tệp kết quả vẫn nằm trên máy. Hộp thư chung tiếp tục nhận tin mọi máy khi đang xem một máy riêng.
 - Trên Tổng quan, nhấn tên máy để mở ứng dụng gốc. Tên thư mục đang chạy và thư mục đầu hàng đợi hiển thị bằng Arial nét thường, tự ngắt dòng trên điện thoại. Nhấn vào số **Đang chờ** để xem hàng đợi của máy trong Console.
 - Điều khiển tác vụ tái sử dụng `/api/central-control`: dừng/xóa, giữ, tiếp tục, chạy lại, đổi thứ tự và hoán đổi. MPI được đọc từ `/api/central-detail`; nút dừng MPI điều khiển tác vụ DFT tương ứng, không tự thêm API kill PID chưa có trên máy chủ. Hàng đợi gửi kèm thứ tự dự kiến để giữ nguyên cơ chế kiểm tra xung đột của backend.
 - Giao diện riêng của máy dùng địa chỉ HTTPS gốc và chức năng do máy chủ cung cấp. Nút Quay lại của trình duyệt đưa về Console. Console giữ màn hình nhập liệu khi cài bản cập nhật ứng dụng.
@@ -51,7 +51,7 @@ Trên iPhone hoặc iPad từ phiên bản 16.4, mở DFT Console từ Màn hìn
 
 Máy có phiên quản lý vẫn nhận thông báo chi tiết qua `/api/central-push`. Với monitor từ v26.19, người xem Tổng quan có thể đăng ký qua `/api/central-overview-push` để nhận mã tác vụ, kết quả, thư mục dự án và giờ kết thúc. Khi TSP thiếu giờ hoàn tất, Console ghi rõ giờ monitor phát hiện tác vụ đã kết thúc. Chạm thông báo sẽ mở hộp thư của máy. Thiết bị chỉ xem Tổng quan lưu tối đa 100 thông báo mới đã nhận cho mỗi máy. Đường dẫn tuyệt đối, lệnh chạy và lịch sử chung trên máy chủ chỉ hiện trong phiên quản lý. Monitor dùng khóa Web Push của chính máy và dành tối đa tám chỗ cho thông báo Tổng quan trong giới hạn hai mươi thiết bị của dịch vụ. Một máy ngoại tuyến không cản việc đăng ký máy còn lại.
 
-HP Z840 dùng hai cổng cho cùng monitor ở `127.0.0.1:8080`. Liên kết mở ứng dụng gốc dùng cổng 443. Khi một lượt đọc qua cổng đó bị từ chối hoặc mất kết nối, Console thử xác minh tài khoản qua `/api/central-session` tại cổng 8443 của cùng máy. Sau khi xác minh thành công, số liệu, thông báo và thao tác quản lý dùng kết nối riêng qua Tailscale Serve. Nếu cổng riêng chưa được thiết lập, chạy trên HP Z840:
+truong dùng hai cổng cho cùng monitor ở `127.0.0.1:8080`. Liên kết mở ứng dụng gốc dùng cổng 443. Khi một lượt đọc qua cổng đó bị từ chối hoặc mất kết nối, Console thử xác minh tài khoản qua `/api/central-session` tại cổng 8443 của cùng máy. Sau khi xác minh thành công, số liệu, thông báo và thao tác quản lý dùng kết nối riêng qua Tailscale Serve. Nếu cổng riêng chưa được thiết lập, chạy trên truong:
 
 ```sh
 sudo tailscale serve --bg --https=8443 http://127.0.0.1:8080
@@ -116,9 +116,9 @@ node tests/browser.cjs
 Kiểm tra browser cần Playwright và Chrome. Các fixture chỉ nằm trong `tests/` và không gửi lệnh tới máy thật. Các kiểm tra đã thực hiện:
 
 - Quản lý riêng từng máy: dùng ID tác vụ trùng nhau trên hai máy để kiểm tra dừng, giữ/tiếp tục, chạy lại, xóa, lên/xuống hàng đợi, hoán đổi và thông báo gửi đúng host. Kiểm tra hủy hộp thoại, chặn lệnh sai phạm vi, MPI, iframe không mở thêm tab, ngoại tuyến một máy và bổ sung máy thứ ba.
-- Bố cục Desktop: toàn bộ phạm vi/màn hình ở 1366×768, 1920×1080 và 2560×1440 không có cuộn trang; 120 tác vụ dài cuộn trong bảng. Ảnh kiểm tra nằm trong `.preview/console-*` và dùng dữ liệu fixture, không phải thông số thật PC/HP Z840.
+- Bố cục Desktop: toàn bộ phạm vi/màn hình ở 1366×768, 1920×1080 và 2560×1440 không có cuộn trang; 120 tác vụ dài cuộn trong bảng. Ảnh kiểm tra nằm trong `.preview/console-*` và dùng dữ liệu fixture, không phải thông số thật PC/truong.
 - Header/font và responsive: kiểm tra Arial cho toàn bộ DOM/SVG, header không tràn và sáu độ rộng từ 320 đến 1440 px, cùng các độ phân giải Desktop nói trên; giữ sidebar trượt trên điện thoại.
 - Kết nối/đồng bộ: hai thiết bị, gửi lại sau mất mạng, thông báo lỗi xác thực, cập nhật bản phát hành mới và tải lại offline.
 - Python: HTTP server tạm xác nhận danh tính/Origin/loopback, lưu cài đặt tách người dùng, ghép thay đổi, CSP nhúng giới hạn origin, bảo toàn script/Content-Length HTML gốc và trình cài có backup/chặn cài lặp.
 
-Các kiểm tra này không thay thế kiểm tra với `monitor.py`, Tailscale và dữ liệu thực sau khi triển khai lên PC/HP Z840.
+Các kiểm tra này không thay thế kiểm tra với `monitor.py`, Tailscale và dữ liệu thực sau khi triển khai lên PC/truong.
