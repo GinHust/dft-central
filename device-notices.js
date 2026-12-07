@@ -44,7 +44,7 @@ globalThis.DFTDeviceNotices = (() => {
       const r = status.get(host.id);
       return '<button type="button" class="notice-host-switch" data-notice-host="' + esc(host.id) +
         '" aria-pressed="' + enabled + '" ' + (r.busy ? 'disabled' : '') + '><span>' +
-        icon('bell') + esc(host.name) + '</span><strong>' +
+        '<span class="notice-glyph">' + icon('bell') + '</span>' + esc(host.name) + '</span><strong>' +
         (enabled ? 'Bật' : 'Tắt') + '</strong></button>';
     }).join('');
     for (const control of document.querySelectorAll('[data-overview-notice]')) {
@@ -57,26 +57,32 @@ globalThis.DFTDeviceNotices = (() => {
       control.title = control.getAttribute('aria-label');
     }
   }
-  async function toggle(host) {
+  async function setHost(host, enabled, broadcast) {
     const r = status.get(host.id);
     if (r.busy) return;
-    const enabled = !hostEnabled(host);
     store.set('ui:notice-host:'+host.id,enabled);
+    if (broadcast) DFTSync.change('notice:'+host.id,enabled);
     r.retry = 0;
     render();
     if (enabled) {
       if (!supported || needsInstall) {
-        store.set('ui:notice-host:'+host.id,false);
-        render();
+        if (broadcast) {
+          store.set('ui:notice-host:'+host.id,false);
+          DFTSync.change('notice:'+host.id,false);
+          render();
+        }
         return;
       }
-      if (Notification.permission !== 'granted') {
+      if (broadcast && Notification.permission !== 'granted') {
         try { await Notification.requestPermission(); }
         catch { /* Browser settings may block the prompt. */ }
       }
       if (Notification.permission !== 'granted') {
-        store.set('ui:notice-host:'+host.id,false);
-        render();
+        if (broadcast) {
+          store.set('ui:notice-host:'+host.id,false);
+          DFTSync.change('notice:'+host.id,false);
+          render();
+        }
         return;
       }
       rememberOptIn();
@@ -86,8 +92,11 @@ globalThis.DFTDeviceNotices = (() => {
       });
       else sync();
       if (r.problem) {
-        store.set('ui:notice-host:'+host.id,false);
-        render();
+        if (broadcast) {
+          store.set('ui:notice-host:'+host.id,false);
+          DFTSync.change('notice:'+host.id,false);
+          render();
+        }
       }
       return;
     }
@@ -100,8 +109,20 @@ globalThis.DFTDeviceNotices = (() => {
       r.kind='info';r.label='Đã tắt trên thiết bị này';
     });
     if (r.problem) {
-      store.set('ui:notice-host:'+host.id,true);
-      render();
+      if (broadcast) {
+        store.set('ui:notice-host:'+host.id,true);
+        DFTSync.change('notice:'+host.id,true);
+        render();
+      }
+    }
+  }
+  function toggle(host) { return setHost(host,!hostEnabled(host),true); }
+  function applyShared(preferences) {
+    for (const host of hosts) {
+      const enabled = preferences['notice:'+host.id];
+      if (typeof enabled === 'boolean' && enabled !== hostEnabled(host)) {
+        void setHost(host,enabled,false);
+      }
     }
   }
   switches.addEventListener('click', event => {
@@ -263,7 +284,7 @@ globalThis.DFTDeviceNotices = (() => {
         for (const item of fresh) {
           const info=DFTNotice.describe(item);
           await registration.showNotification(host.name+' · '+info.title,{
-          body: info.body,lang:'vi',icon:'./icon-192.png?v=26.26',
+          body: info.body,lang:'vi',icon:'./icon-192.png?v=26.27',
           data:{host:host.id},tag:'dft-'+host.id+'-'+item.history_id
           });
         }
@@ -282,6 +303,6 @@ globalThis.DFTDeviceNotices = (() => {
     }
   });
   render();
-  return {sync,received,render};
+  return {sync,received,render,applyShared};
 })();
 DFTDeviceNotices.sync();

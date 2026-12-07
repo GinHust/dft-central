@@ -264,9 +264,13 @@ class AutoConnectionTests(unittest.TestCase):
         self.assertEqual(self.request()[2], data)
         self.assertEqual(self.request(user='bob@example.com')[2]['preferences'], {})
         self.assertEqual(self.request(patch={'token': 'secret'})[0], 400)
+        self.assertEqual(self.request(patch={'notice:pc': False, 'notice:truong': True})[2]['preferences']['notice:pc'], False)
+        self.assertEqual(self.request(user='bob@example.com')[2]['preferences'],
+                         {'notice:pc':False, 'notice:truong':True})
+        self.assertEqual(self.request(patch={'notice:../pc': False})[0], 400)
         self.assertEqual(self.request(patch={'interval': True})[0], 400)
         self.assertEqual(self.request(patch={'interval': 1})[0], 400)
-        self.assertEqual(self.request()[2]['revision'], 2)
+        self.assertEqual(self.request()[2]['revision'], 3)
 
     def test_owner_link_activates_one_revocable_browser(self):
         route = '/api/central-browser'

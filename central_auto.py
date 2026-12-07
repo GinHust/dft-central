@@ -428,40 +428,49 @@ def install(handler, source_file, origin, snapshot, ui_version):
         digest = hashlib.sha256((origin + '\n' + login).encode()).hexdigest()
         folder = root / '.central-preferences'
         filename = folder / (digest + '.json')
+        shared_file = folder / '.notifications.json'
         try:
             with lock:
                 current = {'revision': 0, 'preferences': {}}
                 if filename.exists():
                     current = json.loads(filename.read_text())
+                shared = {'revision': 0, 'preferences': {}}
+                if shared_file.exists():
+                    shared = json.loads(shared_file.read_text())
                 if write:
                     length = int(self.headers.get('Content-Length', '0'))
                     if self.headers.get_content_type() != 'application/json' or not 0 < length <= 2048:
                         return reply(self, 400, {'error': 'Invalid preferences request'})
                     body = json.loads(self.rfile.read(length))
                     patch = body.get('patch') if isinstance(body, dict) else None
-                    if not isinstance(patch, dict) or not 1 <= len(patch) <= 3:
+                    if not isinstance(patch, dict) or not 1 <= len(patch) <= 16:
                         return reply(self, 400, {'error': 'Invalid preferences patch'})
                     for key, value in patch.items():
                         valid = (key in ('artOff', 'railCollapsed') and type(value) is bool) or (
+                            isinstance(key, str) and re.fullmatch(r'notice:[a-z0-9_-]{1,32}', key) and type(value) is bool) or (
                             key == 'interval' and type(value) is int and value in (0, 5, 10, 30))
                         if not valid:
                             return reply(self, 400, {'error': 'Unsupported preference'})
-                    # Merge only changed fields, so two devices do not overwrite
-                    # unrelated settings with an old full copy.
-                    current['preferences'].update(patch)
-                    current['revision'] += 1
+                    personal_patch = {key:value for key,value in patch.items() if not key.startswith('notice:')}
+                    shared_patch = {key:value for key,value in patch.items() if key.startswith('notice:')}
                     folder.mkdir(mode=0o700, exist_ok=True)
-                    fd, temp = tempfile.mkstemp(dir=folder, prefix='.pending-')
-                    try:
-                        with os.fdopen(fd, 'w') as output:
-                            json.dump(current, output)
-                            output.flush()
-                            os.fsync(output.fileno())
-                        os.replace(temp, filename)
-                    finally:
-                        if os.path.exists(temp):
-                            os.unlink(temp)
-                return reply(self, 200, current)
+                    for target, record, changes in ((filename,current,personal_patch),(shared_file,shared,shared_patch)):
+                        if not changes:
+                            continue
+                        record['preferences'].update(changes)
+                        record['revision'] += 1
+                        fd, temp = tempfile.mkstemp(dir=folder, prefix='.pending-')
+                        try:
+                            with os.fdopen(fd, 'w') as output:
+                                json.dump(record, output)
+                                output.flush()
+                                os.fsync(output.fileno())
+                            os.replace(temp, target)
+                        finally:
+                            if os.path.exists(temp):
+                                os.unlink(temp)
+                return reply(self, 200, {'revision':current['revision']+shared['revision'],
+                                         'preferences':{**current['preferences'],**shared['preferences']}})
         except (ValueError, TypeError, KeyError):
             return reply(self, 400, {'error': 'Invalid preferences'})
         except OSError:

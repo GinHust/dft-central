@@ -984,6 +984,7 @@ globalThis.DFTCanReload = () => !DFTBrowser.preparing() && !operating && !(tab==
 function startPreferences(){if(hosts.length)DFTSync.start({store,request,status:(text,kind)=>patchMarkup($('sync-status'),statusBadge(kind,text)),host:hosts.find(h=>h.id==='pc')||hosts[0],apply:p=>{
   if(typeof p.artOff==='boolean' && p.artOff!==document.body.classList.contains('art-off'))setArt(p.artOff);
   if(typeof p.railCollapsed==='boolean' && p.railCollapsed!==document.body.classList.contains('rail-collapsed'))setRail(p.railCollapsed);
+  globalThis.DFTDeviceNotices?.applyShared(p);
 }});}
 addEventListener('online',resumeUpdates);addEventListener('offline',resumeUpdates);document.addEventListener('visibilitychange',resumeUpdates);
 function restoreView() {
