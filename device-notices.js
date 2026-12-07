@@ -285,7 +285,7 @@ globalThis.DFTDeviceNotices = (() => {
         for (const item of fresh) {
           const info=DFTNotice.describe(item);
           await registration.showNotification(host.name+' · '+info.title,{
-          body: info.body,lang:'vi',icon:'./icon-192.png?v=26.38',
+          body: info.body,lang:'vi',icon:'./icon-192.png?v=26.39',
           data:{host:host.id},tag:'dft-'+host.id+'-'+item.history_id
           });
         }

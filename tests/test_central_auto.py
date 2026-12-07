@@ -15,11 +15,32 @@ import ast
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
-from central_auto import BrowserAccess, console_notice, install, public_overview, python_process_jobs
+from central_auto import BrowserAccess, MpiProcessHistory, console_notice, install, public_overview, python_process_jobs, script_uses_mpi
 from upgrade_auto import shorten_push_scan
 
 
 class NoticePresentationTests(unittest.TestCase):
+    def test_mpi_source_detection_and_two_week_history(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root=pathlib.Path(folder)
+            mpi=root/'simulate.py'
+            plot=root/'plot.py'
+            mpi.write_text('import subprocess\nsubprocess.run(["mpirun", "-np", "8", "pw.x"])\n')
+            plot.write_text('import matplotlib.pyplot as plt\n# mpirun appears only in a comment\nplt.plot([1])\n')
+            self.assertTrue(script_uses_mpi(mpi))
+            self.assertFalse(script_uses_mpi(plot))
+            job={'id':'P123','source':'process','state':'running','command':'python3 simulate.py',
+                 'directory':str(root),'started_at':100,'start_ticks':1234,'mpi_related':True}
+            store=MpiProcessHistory(root)
+            self.assertEqual(store.observe([job],now=1000),[])
+            self.assertEqual(store.observe([],now=1002)[0]['state'],'finished')
+            self.assertIsNone(store.observe([],now=1003)[0]['code'])
+            grouped={**job,'instances':[{'id':'P124','start_ticks':1240,'started_at':200},
+                                        {'id':'P125','start_ticks':1250,'started_at':200}]}
+            store.observe([grouped],now=1004)
+            self.assertEqual(len(store.observe([],now=1005)),3)
+            self.assertEqual(MpiProcessHistory(root).observe([],now=1005+14*86400+1),[])
+
     def test_direct_python_jobs_are_named_and_grouped(self):
         with tempfile.TemporaryDirectory() as folder:
             proc=pathlib.Path(folder)
@@ -332,6 +353,20 @@ class AutoConnectionTests(unittest.TestCase):
                        (int(time.time())-1,access.invitation_digest(ORIGIN,'920145')))
         self.assertEqual(access.redeem(ORIGIN,'920145','Bearer dftb1.'+'D'*43,'New')[0],410)
         self.assertEqual(access.redeem(ORIGIN,'003719',child,'iPad')[0],200)
+
+    def test_duplicate_device_name_requires_rename_before_claim(self):
+        (self.root / '.central-admin.json').write_text('{"email":"linhnh.pt@gmail.com"}')
+        access=BrowserAccess(self.root)
+        owner='Bearer dftb1.'+'A'*43
+        first='Bearer dftb1.'+'B'*43
+        second='Bearer dftb1.'+'C'*43
+        access.redeem(ORIGIN,access.invite(ORIGIN,'linhnh.pt@gmail.com'),owner,'Desktop')
+        parent=access.digest(ORIGIN,owner)
+        access.redeem(ORIGIN,access.invite(ORIGIN,'linhnh.pt@gmail.com',parent),first,'iPad phòng thí nghiệm')
+        ticket=access.invite(ORIGIN,'linhnh.pt@gmail.com',parent)
+        self.assertEqual(access.redeem(ORIGIN,ticket,second,'  IPAD   phòng thí nghiệm  ')[0],409)
+        self.assertEqual(access.redeem(ORIGIN,ticket,second,'iPad bên cạnh')[0],202)
+        self.assertEqual([row['name'] for row in access.devices()].count('iPad bên cạnh'),1)
 
     def test_local_owner_on_a_monitor_without_tailnet_logins(self):
         (self.root / '.central-users.json').write_text('[]')

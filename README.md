@@ -1,4 +1,4 @@
-DFT Console v26.38
+DFT Console v26.39
 
 Chạm tên **PC** hoặc **truong** trên thẻ Tổng quan để mở trực tiếp ứng dụng gốc trong cùng cửa sổ. Các lối tắt đã lưu [PC](https://ginhust.github.io/dft-central/?may=pc) và [truong](https://ginhust.github.io/dft-central/?may=truong) cũng chuyển đến ứng dụng tương ứng.
 

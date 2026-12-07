@@ -614,7 +614,7 @@ function visibleJobs(host) {
 function finishedJobs(host) {
   const station = state[host.id];
   return station.ok && station.detail && !station.detail.queue_error
-    ? station.detail.jobs.filter(job=>job.state === 'finished') : [];
+    ? station.detail.jobs.filter(job=>job.state === 'finished' && job.source!=='process') : [];
 }
 function updateWorkBar() {
   const chosen = visibleHosts();

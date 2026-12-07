@@ -3,6 +3,7 @@
 No new HTTP service. Only an exact allowed Origin and an explicitly allowed
 Tailscale user can use identity authentication. The monitor MUST bind loopback.
 """
+import ast
 import base64
 import hashlib
 import ipaddress
@@ -17,8 +18,8 @@ import sys
 import tempfile
 import threading
 import time
-from contextlib import contextmanager
-from datetime import datetime
+from contextlib import closing, contextmanager
+from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 from urllib.parse import urlsplit
 
@@ -119,7 +120,7 @@ class BrowserAccess:
     def redeem(self, origin, ticket, authorization, name='', batch=''):
         device = self.digest(origin, authorization)
         if not admin_email(self.root) and not name:
-            name = 'Thiết bị'
+            name = 'Thiết bị ' + hashlib.sha256(authorization.encode()).hexdigest()[:8]
         numeric=isinstance(ticket,str) and re.fullmatch(r'[0-9]{6}',ticket)
         if not device or not isinstance(ticket,str) or not (numeric or re.fullmatch(r'[A-Za-z0-9_-]{43}', ticket)) or not isinstance(name,str) or not 1 <= len(name.strip()) <= 64 or not isinstance(batch,str) or (batch and not re.fullmatch(r'[a-f0-9]{32}',batch)):
             return 400, {'error':'Liên kết không hợp lệ.'}
@@ -130,6 +131,8 @@ class BrowserAccess:
             return unavailable
         with self.connect() as db:
             db.execute('BEGIN IMMEDIATE')
+            display_name=' '.join(name.split())
+            name_key=display_name.casefold()
             if numeric:
                 attempts=db.execute('SELECT until,failures FROM code_attempts WHERE id=1').fetchone()
                 if attempts and attempts[0]>now and attempts[1]>=20:
@@ -150,10 +153,18 @@ class BrowserAccess:
                 status = db.execute('SELECT approved,admin FROM devices WHERE digest=? AND login=?',(device,login)).fetchone()
                 if claimed != device or not status:
                     return unavailable
+                if not status[0]:
+                    if any(' '.join(other.split()).casefold()==name_key for (other,) in
+                           db.execute('SELECT name FROM devices WHERE digest<>?',(device,))):
+                        return 409, {'error':'Tên thiết bị đã được sử dụng. Hãy đổi tên.'}
+                    db.execute('UPDATE devices SET name=? WHERE digest=?',(display_name,device))
                 return (200, {'approved':True,'admin':bool(status[1])}) if status[0] else (202, {'approved':False})
             else:
                 if db.execute('SELECT 1 FROM devices WHERE digest=?',(device,)).fetchone():
                     return 409, {'error':'Phiên trình duyệt đã tồn tại.'}
+                if any(' '.join(other.split()).casefold()==name_key for (other,) in
+                       db.execute('SELECT name FROM devices')):
+                    return 409, {'error':'Tên thiết bị đã được sử dụng. Hãy đổi tên.'}
                 while True:
                     code = ''.join(secrets.choice('ABCDEFGHJKLMNPQRSTUVWXYZ23456789') for _ in range(8))
                     if not db.execute('SELECT 1 FROM devices WHERE code=?',(code,)).fetchone():
@@ -161,7 +172,7 @@ class BrowserAccess:
                 approved = 0 if parent and admin_email(self.root) else 1
                 is_admin = int(bool(admin_email(self.root) and not parent and login == admin_email(self.root)))
                 db.execute('INSERT INTO devices (digest,code,expires,login,name,approved,admin,batch,created) VALUES (?,?,0,?,?,?,?,?,?)',
-                           (device,code,login,name.strip(),approved,is_admin,batch or None,now))
+                           (device,code,login,display_name,approved,is_admin,batch or None,now))
                 db.execute('UPDATE delegations SET child=? WHERE ticket=?',(device,digest))
                 db.execute('UPDATE invitations SET claimed_by=? WHERE digest=?',(device,digest))
         return (202, {'approved':False}) if parent and admin_email(self.root) else (200, {'approved':True,'admin':bool(is_admin)})
@@ -356,7 +367,7 @@ def shared_job_rows(sample):
         # A held row can be keyed by an internal hold identifier. Show its original TSP ID.
         job_id = job.get('original_id', job.get('id'))
         elapsed = str(job.get('elapsed') or '') if job.get('elapsed') != 0 else '0'
-        row={'id':str(job_id) if re.fullmatch(r'(?:[0-9]+|P[0-9]+)', str(job_id)) else None,
+        row={'id':str(job_id) if re.fullmatch(r'(?:[0-9]+|[PM][0-9]+)', str(job_id)) else None,
              'state':state, 'directory':folder_label(job.get('directory')),
              'code':job.get('code') if type(job.get('code')) is int else None,
              'elapsed':elapsed if re.fullmatch(r'[0-9]+(?:[.:][0-9]+)*[smhd]?', elapsed) else None}
@@ -397,6 +408,7 @@ def python_process_jobs(proc=pathlib.Path('/proc'), monitor_file=None, uid=None,
                     continue
                 label='python3 -m '+module
                 identity='module:'+module
+                mpi_related=module=='mpi4py' or module.startswith('mpi4py.')
             else:
                 script=pathlib.Path(args[index])
                 if script.suffix.lower() not in ('.py','.pyw','.pyz'):
@@ -415,6 +427,7 @@ def python_process_jobs(proc=pathlib.Path('/proc'), monitor_file=None, uid=None,
                 except ValueError:
                     label='python3 '+script.name
                 identity=str(script)
+                mpi_related=script_uses_mpi(script)
             stat=(folder / 'stat').read_text()
             fields=stat[stat.rfind(')')+2:].split()
             if len(fields)<20 or fields[0] in ('Z','X'):
@@ -425,12 +438,117 @@ def python_process_jobs(proc=pathlib.Path('/proc'), monitor_file=None, uid=None,
             if row:
                 row['process_count']+=1
                 row['elapsed']=max(row['elapsed'],elapsed)
+                row['instances'].append({'id':'P'+folder.name,'elapsed':elapsed,'start_ticks':int(fields[19]),
+                                         'started_at':int(time.time()-elapsed)})
             else:
                 groups[key]={'id':'P'+folder.name,'source':'process','state':'running',
-                             'command':label,'directory':str(cwd),'elapsed':elapsed,'process_count':1}
+                             'command':label,'directory':str(cwd),'elapsed':elapsed,'process_count':1,
+                             'started_at':int(time.time()-elapsed),'start_ticks':int(fields[19]),
+                             'mpi_related':mpi_related,
+                             'instances':[{'id':'P'+folder.name,'elapsed':elapsed,'start_ticks':int(fields[19]),
+                                           'started_at':int(time.time()-elapsed)}]}
         except (OSError, ValueError, IndexError, UnicodeError):
             continue
     return sorted(groups.values(),key=lambda row:(-row['elapsed'],row['command'],row['id']))
+
+
+_mpi_source_cache = {}
+_mpi_command = re.compile(r'(?<![\w.-])(?:mpirun|mpiexec|mpiexec\.hydra|srun)(?![\w.-])', re.I)
+
+
+def script_uses_mpi(script):
+    """Recognize scripts that launch MPI or import mpi4py; ignore comments and plot-only scripts."""
+    try:
+        stat=script.stat()
+        if stat.st_size > 2_000_000 or not stat.st_size:
+            return False
+        key=(str(script),stat.st_mtime_ns,stat.st_size)
+        if key in _mpi_source_cache:
+            return _mpi_source_cache[key]
+        tree=ast.parse(script.read_text(encoding='utf-8-sig'))
+        used=False
+        has_mpi_string=any(_mpi_command.search(node.value) for node in ast.walk(tree)
+                           if isinstance(node,ast.Constant) and isinstance(node.value,str))
+        for node in ast.walk(tree):
+            if isinstance(node,ast.Import) and any(alias.name=='mpi4py' or alias.name.startswith('mpi4py.') for alias in node.names):
+                used=True
+            elif isinstance(node,ast.ImportFrom) and node.module and (node.module=='mpi4py' or node.module.startswith('mpi4py.')):
+                used=True
+            elif isinstance(node,ast.Call):
+                target=node.func
+                name=target.attr if isinstance(target,ast.Attribute) else target.id if isinstance(target,ast.Name) else ''
+                if name in ('run','Popen','call','check_call','check_output','system','popen','execv','execvp','spawnv','spawnvp'):
+                    used=has_mpi_string or used
+        if len(_mpi_source_cache)>512:
+            _mpi_source_cache.clear()
+        _mpi_source_cache[key]=used
+        return used
+    except (OSError,SyntaxError,UnicodeError,ValueError):
+        return False
+
+
+def mpi_launcher_jobs(proc=pathlib.Path('/proc'),uid=None):
+    """Capture direct MPI launcher runs that were not started through Python or TSP."""
+    try:
+        uid=os.getuid() if uid is None else uid
+        uptime=float((proc / 'uptime').read_text().split()[0])
+        tick_rate=os.sysconf('SC_CLK_TCK')
+        folders=(path for path in proc.iterdir() if path.name.isdecimal())
+    except (OSError,ValueError,AttributeError):
+        return []
+    jobs=[]
+    for folder in folders:
+        try:
+            if folder.stat().st_uid!=uid:
+                continue
+            args=[os.fsdecode(arg) for arg in (folder/'cmdline').read_bytes()[:16384].split(b'\0') if arg]
+            if not args or pathlib.Path(args[0]).name.casefold() not in ('mpirun','mpiexec','mpiexec.hydra','srun'):
+                continue
+            stat=(folder/'stat').read_text()
+            fields=stat[stat.rfind(')')+2:].split()
+            if len(fields)<20 or fields[0] in ('Z','X'):
+                continue
+            cwd=os.readlink(folder/'cwd')
+            elapsed=max(0,int(uptime-int(fields[19])/tick_rate))
+            jobs.append({'id':'M'+folder.name,'source':'process','state':'running','command':' '.join(args[:12]),
+                         'directory':cwd,'elapsed':elapsed,'process_count':1,'started_at':int(time.time()-elapsed),
+                         'start_ticks':int(fields[19]),'mpi_related':True,'parent_pid':int(fields[1])})
+        except (OSError,ValueError,IndexError,UnicodeError):
+            continue
+    return jobs
+
+
+class MpiProcessHistory:
+    """Monitor-owned history shared by every browser, with 14-day retention."""
+    def __init__(self,root):
+        self.folder=root / '.central-process-history'
+        self.database=self.folder / 'runs.sqlite3'
+        self.lock=threading.Lock()
+
+    def observe(self,jobs,now=None):
+        now=int(time.time() if now is None else now)
+        selected=[{**job,**instance,'process_count':1,'instances':[]} for job in jobs
+                  if job.get('mpi_related') and job.get('state')=='running'
+                  for instance in (job.get('instances') or [job])]
+        with self.lock:
+            self.folder.mkdir(mode=0o700,exist_ok=True)
+            with closing(sqlite3.connect(self.database,timeout=3)) as db, db:
+                db.execute('CREATE TABLE IF NOT EXISTS runs (key TEXT PRIMARY KEY, payload TEXT NOT NULL, last_seen INTEGER NOT NULL, finished INTEGER)')
+                db.execute('DELETE FROM runs WHERE finished IS NOT NULL AND finished<?',(now-14*86400,))
+                active=[]
+                for job in selected:
+                    key=str(job['id'])+':'+str(job.get('start_ticks',job.get('started_at',0)))+':'+str(job.get('directory',''))
+                    active.append(key)
+                    db.execute('INSERT INTO runs VALUES (?,?,?,NULL) ON CONFLICT(key) DO UPDATE SET payload=excluded.payload,last_seen=excluded.last_seen,finished=NULL',
+                               (key,json.dumps(job,ensure_ascii=False),now))
+                if active:
+                    marks=','.join('?' for _ in active)
+                    db.execute('UPDATE runs SET finished=? WHERE finished IS NULL AND key NOT IN ('+marks+')',(now,*active))
+                else:
+                    db.execute('UPDATE runs SET finished=? WHERE finished IS NULL',(now,))
+                rows=db.execute('SELECT payload,finished FROM runs WHERE finished IS NOT NULL ORDER BY finished DESC LIMIT 500').fetchall()
+        return [{**json.loads(payload),'state':'finished','elapsed':None,'code':None,'finished_at':datetime.fromtimestamp(finished,timezone.utc).isoformat(timespec='seconds')}
+                for payload,finished in rows]
 
 
 def overview_subscription(sub, origin):
@@ -466,25 +584,41 @@ def install(handler, source_file, origin, snapshot, ui_version):
     lock = threading.Lock()
     process_lock=threading.Lock()
     process_cache={'until':0.0,'jobs':[]}
+    history_store=MpiProcessHistory(root)
+    def unmanaged_processes(detected,existing):
+        running=[job for job in existing if isinstance(job,dict) and job.get('state')=='running']
+        python_pids={int(job['id'][1:]) for job in detected if str(job.get('id','')).startswith('P')}
+        def managed(job):
+            if job.get('parent_pid') in python_pids:
+                return True
+            if str(job.get('id','')).startswith('M') and any(
+                    str(other.get('directory') or '')==job['directory'] and
+                    _mpi_command.search(str(other.get('command') or '')) for other in running):
+                return True
+            script=job['command'].split()[-1]
+            return any(str(other.get('directory') or '')==job['directory'] and
+                       script in str(other.get('command') or '') for other in running)
+        return [job for job in detected if not managed(job)]
     def monitored_sample():
         sample=snapshot()
         if not isinstance(sample,dict):
             return sample
         with process_lock:
             if time.monotonic()>=process_cache['until']:
-                process_cache['jobs']=python_process_jobs(monitor_file=source_file,
-                    exclude_names={'autowifi.py'} if pc_host else ())
+                process_cache['jobs']=[*python_process_jobs(monitor_file=source_file,
+                    exclude_names={'autowifi.py'} if pc_host else ()),*mpi_launcher_jobs()]
                 process_cache['until']=time.monotonic()+1
             detected=list(process_cache['jobs'])
         existing=sample.get('jobs')
         if not isinstance(existing,list):
             return sample
-        running=[job for job in existing if isinstance(job,dict) and job.get('state')=='running']
-        def managed(job):
-            script=job['command'].split()[-1]
-            return any(str(other.get('directory') or '')==job['directory'] and
-                       script in str(other.get('command') or '') for other in running)
-        jobs=[*existing,*(job for job in detected if not managed(job))]
+        unmanaged=unmanaged_processes(detected,existing)
+        try:
+            prior=history_store.observe(unmanaged)
+        except (OSError,sqlite3.Error) as error:
+            print('MPI history unavailable:',error,flush=True)
+            prior=[]
+        jobs=[*existing,*unmanaged,*prior]
         return {**sample,'jobs':jobs}
     old_auth = handler.central_auth
     old_get, old_post = handler.do_GET, handler.do_POST
@@ -510,6 +644,22 @@ def install(handler, source_file, origin, snapshot, ui_version):
     machine_id = (urlsplit(monitor.get('PUSH_ORIGIN') or '').hostname or '').split('.')[0]
     pc_host = machine_id.casefold()=='pc' or root.parent.name.casefold()=='pc'
     machine = {'pc':'PC', 'truong':'truong'}.get(machine_id.casefold(),machine_id.upper())
+    if pathlib.Path('/proc/uptime').exists():
+        def history_watch():
+            while True:
+                try:
+                    with process_lock:
+                        detected=[*python_process_jobs(monitor_file=source_file,
+                            exclude_names={'autowifi.py'} if pc_host else ()),*mpi_launcher_jobs()]
+                        process_cache.update(until=time.monotonic()+1,jobs=detected)
+                    current=snapshot()
+                    existing=current.get('jobs',[]) if isinstance(current,dict) else []
+                    if isinstance(existing,list):
+                        history_store.observe(unmanaged_processes(detected,existing))
+                except Exception as error:
+                    print('MPI history scan failed:',error,flush=True)
+                time.sleep(1)
+        threading.Thread(target=history_watch,name='dft-mpi-history',daemon=True).start()
     deliver = monitor.get('delivery_payload')
     native_payload = monitor.get('make_push_payload')
     deliver_batch = monitor.get('push_delivery_once')

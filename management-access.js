@@ -21,6 +21,17 @@ function groupDeviceRows(lists) {
   const gateName = gate.querySelector('#gate-name');
   gateName.value = store.get('ui:device-name') ||
     (/iPad/i.test(navigator.userAgent)?'iPad':/iPhone/i.test(navigator.userAgent)?'iPhone':'Desktop');
+  // A saved credential may show the shell at once. All protected data remains
+  // hidden until the monitor verifies it, and a revoked credential re-gates it.
+  if (hosts.some(host=>DFTBrowser.credential(host))) {
+    for (const host of hosts) {
+      host.consoleAllowed=false;
+      Object.assign(state[host.id],{data:null,detail:null,history:null,receipts:null,activity:null,ok:false,reason:'Đang xác minh quyền'});
+    }
+    render();
+    document.body.classList.remove('gated');
+    gate.hidden=true;
+  }
   let checkingGate = false;
   let lastAllowed = false;
   async function checkGate() {
@@ -29,6 +40,12 @@ function groupDeviceRows(lists) {
     try {
       const results = await Promise.all(hosts.map(async host=>{
         try {
+          if (DFTBrowser.credential(host)) {
+            const session=await DFTBrowser.verify(host);
+            if (!session.approved) throw Object.assign(Error('Phiên chưa được monitor xác nhận.'),{status:session.status});
+            host.consoleLocked=true;
+            return {allowed:true,locked:true};
+          }
           const status = await fetchHost(host,host.url,'/api/central-gate');
           host.consoleLocked=!!status.locked;
           if (!status.locked) return {allowed:true,locked:false};
@@ -58,14 +75,6 @@ function groupDeviceRows(lists) {
         button.disabled=!!host && host.consoleAllowed===false;
       }
       if (workHost?.consoleAllowed===false) {workHost=null;select(tab,true);}
-      let admin = false;
-      if (allowed && locked) {
-        const roles = await Promise.all(hosts.map(async host=>{
-          try {await request(host,'/api/central-devices');return true;}
-          catch {return false;}
-        }));
-        admin = roles.some(Boolean);
-      }
       permissionTab.hidden = !allowed;
       if (permissionTab.hidden && selectedSettingsTab==='permissions') setSettingsTab('general');
       document.body.classList.toggle('gated',!allowed);
