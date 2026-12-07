@@ -1,14 +1,14 @@
 # Cập nhật toàn bộ DFT Console
 
-## Khôi phục điều khiển TSP trên web từng máy (v26.42)
+## Chặn TSP chạy chồng lệnh terminal (v26.44)
 
-Bản 26.42 trả `/api/status` và bảng tác vụ của web PC/truong về dữ liệu TSP gốc. Lệnh submit ngoài TSP hiển thị trong mục riêng ở cuối bảng; chức năng xóa lịch sử ngoài TSP vẫn có. Console vẫn đọc và quản lý cả hai nguồn dữ liệu. Chạy trên **cả PC và truong** bằng tài khoản sở hữu monitor; gói cập nhật giữ nguyên hàng đợi, lịch sử, cài đặt và quyền thiết bị.
+Cập nhật monitor trên **cả PC và truong**. Bản này giữ nguyên dữ liệu, API và nút điều khiển TSP. Monitor nhận diện lệnh Python/MPI chạy ngoài TSP, thêm chốt chờ vào TSP khi máy bận, đưa chốt lên trước các job đang chờ và giải phóng sau khi lệnh thủ công kết thúc. Hàng đợi được đặt về **một slot**.
 
 PC:
 
 ```sh
 cd "$(mktemp -d)"
-curl -fsSLo dft-monitor-update.pyz 'https://ginhust.github.io/dft-central/dft-monitor-update.pyz?v=26.42'
+curl -fsSLo dft-monitor-update.pyz 'https://ginhust.github.io/dft-central/dft-monitor-update.pyz?v=26.44'
 python3 dft-monitor-update.pyz --file /home/pc/JobMonitor/monitor.py
 systemctl --user restart qe-monitor.service
 ```
@@ -17,7 +17,31 @@ truong:
 
 ```sh
 cd "$(mktemp -d)"
-curl -fsSLo dft-monitor-update.pyz 'https://ginhust.github.io/dft-central/dft-monitor-update.pyz?v=26.42'
+curl -fsSLo dft-monitor-update.pyz 'https://ginhust.github.io/dft-central/dft-monitor-update.pyz?v=26.44'
+python3 dft-monitor-update.pyz --file /home/truong/JobMonitor/monitor.py
+systemctl --user list-units --type=service --all | grep -Ei 'monitor|dft|qe'
+```
+
+Trên truong, khởi động lại đúng dịch vụ vừa tìm bằng `systemctl --user restart TÊN_DỊCH_VỤ.service`. Kiểm tra `tsp`: khi có lệnh thủ công đang chạy, job TSP mới phải hiện `queued`; khi lệnh thủ công xong, job được chạy theo thứ tự. Có thể xem lỗi của chốt bằng `journalctl --user -u TÊN_DỊCH_VỤ.service -b --no-pager | grep 'TSP manual guard'`. Chốt TSP không can thiệp vào job đã chạy trước đó. Nếu nạp lệnh thủ công sau khi job TSP đã bắt đầu, hai lệnh có thể vẫn chạy song song; muốn tránh tuyệt đối, hãy nạp cả hai qua TSP.
+
+## Khôi phục điều khiển TSP trên web từng máy (v26.42)
+
+Bản 26.42 trả `/api/status` và bảng tác vụ của web PC/truong về dữ liệu TSP gốc. Lệnh submit ngoài TSP hiển thị trong mục riêng ở cuối bảng; chức năng xóa lịch sử ngoài TSP vẫn có. Console vẫn đọc và quản lý cả hai nguồn dữ liệu. Chạy trên **cả PC và truong** bằng tài khoản sở hữu monitor; gói cập nhật giữ nguyên hàng đợi, lịch sử, cài đặt và quyền thiết bị.
+
+PC:
+
+```sh
+cd "$(mktemp -d)"
+curl -fsSLo dft-monitor-update.pyz 'https://ginhust.github.io/dft-central/dft-monitor-update.pyz?v=26.44'
+python3 dft-monitor-update.pyz --file /home/pc/JobMonitor/monitor.py
+systemctl --user restart qe-monitor.service
+```
+
+truong:
+
+```sh
+cd "$(mktemp -d)"
+curl -fsSLo dft-monitor-update.pyz 'https://ginhust.github.io/dft-central/dft-monitor-update.pyz?v=26.44'
 python3 dft-monitor-update.pyz --file /home/truong/JobMonitor/monitor.py
 systemctl --user list-units --type=service --all | grep -Ei 'monitor|dft|qe'
 ```
@@ -32,7 +56,7 @@ Mở Terminal trên PC bằng tài khoản `pc`:
 
 ```sh
 cd "$(mktemp -d)"
-curl -fsSLo dft-monitor-update.pyz 'https://ginhust.github.io/dft-central/dft-monitor-update.pyz?v=26.42'
+curl -fsSLo dft-monitor-update.pyz 'https://ginhust.github.io/dft-central/dft-monitor-update.pyz?v=26.44'
 python3 dft-monitor-update.pyz --file /home/pc/JobMonitor/monitor.py
 curl -fsS http://127.0.0.1:8080/ | grep -q 'central-process-history' && echo 'PC: đã có nút xóa lịch sử ngoài TSP'
 ```
@@ -43,7 +67,7 @@ Mở Terminal trên truong bằng tài khoản `truong`:
 
 ```sh
 cd "$(mktemp -d)"
-curl -fsSLo dft-monitor-update.pyz 'https://ginhust.github.io/dft-central/dft-monitor-update.pyz?v=26.42'
+curl -fsSLo dft-monitor-update.pyz 'https://ginhust.github.io/dft-central/dft-monitor-update.pyz?v=26.44'
 python3 dft-monitor-update.pyz --file /home/truong/JobMonitor/monitor.py
 curl -fsS http://127.0.0.1:8080/ | grep -q 'central-process-history' && echo 'truong: đã có nút xóa lịch sử ngoài TSP'
 ```

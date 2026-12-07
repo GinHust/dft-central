@@ -13,7 +13,9 @@ import os
 import pathlib
 import re
 import secrets
+import shutil
 import sqlite3
+import subprocess
 import sys
 import tempfile
 import threading
@@ -566,6 +568,82 @@ def terminal_process_jobs(jobs, proc=pathlib.Path('/proc')):
     return visible
 
 
+MANUAL_GATE_PREFIX = 'DFT-MANUAL-GATE-'
+MANUAL_GATE_SCRIPT = ('import pathlib,sys,time; p=pathlib.Path(sys.argv[1]); '
+                      'exec("while not p.exists(): time.sleep(0.2)")')
+
+
+def manual_gate_step(queue_data, run, root, busy, python=sys.executable):
+    """Keep a real TSP slot occupied ahead of queued work while a terminal job runs.
+
+    The gate is a TSP job, so ordinary queue IDs and controls remain untouched.
+    A release file makes recovery possible after the monitor restarts.
+    """
+    jobs, _, slots, error = queue_data()
+    if error or not re.fullmatch(r'\d+/\d+', slots or ''):
+        raise RuntimeError('Không đọc được hàng đợi TSP: ' + (error or slots or 'không có số slot'))
+    if slots.split('/')[1] != '1':
+        result = run('tsp', '-S', '1')
+        if result.returncode:
+            raise RuntimeError('Không đặt được hàng đợi TSP về một slot: ' + result.stderr[:200])
+        jobs, _, slots, error = queue_data()
+        if error or not re.fullmatch(r'\d+/1', slots or ''):
+            raise RuntimeError('Chưa xác nhận được hàng đợi TSP một slot.')
+
+    def release_file(job):
+        key = job.get('label', '')[len(MANUAL_GATE_PREFIX):]
+        if not re.fullmatch(r'[0-9a-f]{16}', key):
+            raise RuntimeError('Nhãn chốt TSP không hợp lệ.')
+        return root / ('.dft-manual-gate-' + key)
+
+    gates = [job for job in jobs if str(job.get('label', '')).startswith(MANUAL_GATE_PREFIX)]
+    active = [job for job in gates if job['state'] in ('running', 'queued')]
+    for job in gates:
+        if job['state'] == 'finished':
+            release_file(job).unlink(missing_ok=True)
+    if not busy:
+        for job in active:
+            release_file(job).touch(mode=0o600, exist_ok=True)
+            if job['state'] == 'queued':
+                run('tsp', '-r', job['id'])
+        return 'released' if active else 'idle'
+
+    # A previously released gate may still appear as running for one poll.
+    # It cannot be relied on to hold a newly detected terminal job.
+    active = [job for job in active if not release_file(job).exists()]
+
+    if not active:
+        key = secrets.token_hex(8)
+        marker = root / ('.dft-manual-gate-' + key)
+        marker.unlink(missing_ok=True)
+        result = run('tsp', '-B', '-L', MANUAL_GATE_PREFIX + key, '--',
+                     python, '-c', MANUAL_GATE_SCRIPT, str(marker))
+        if result.returncode or not re.fullmatch(r'\d+', result.stdout.strip()):
+            raise RuntimeError('Không tạo được chốt TSP: ' + (result.stderr or result.stdout)[:200])
+        jobs, _, _, error = queue_data()
+        if error:
+            raise RuntimeError('Không kiểm tra được chốt TSP vừa tạo: ' + error)
+        active = [job for job in jobs if job.get('label') == MANUAL_GATE_PREFIX + key
+                  and job['state'] in ('running', 'queued')]
+        if not active:
+            raise RuntimeError('Chốt TSP vừa tạo không còn trong hàng đợi.')
+
+    # If other jobs were already queued, move the gate in front by adjacent swaps.
+    gate = active[0]
+    if gate['state'] == 'queued':
+        queued = [job['id'] for job in jobs if job['state'] == 'queued']
+        while gate['id'] in queued and queued.index(gate['id']) > 0:
+            previous = queued[queued.index(gate['id']) - 1]
+            result = run('tsp', '-U', gate['id'] + '-' + previous)
+            if result.returncode:
+                raise RuntimeError('Không đưa được chốt lên trước job đang chờ: ' + result.stderr[:200])
+            jobs, _, _, error = queue_data()
+            if error:
+                raise RuntimeError('Không kiểm tra được thứ tự TSP sau khi đặt chốt: ' + error)
+            queued = [job['id'] for job in jobs if job['state'] == 'queued']
+    return 'guarding'
+
+
 def patch_native_page(page):
     """Add a separate read-only terminal list without touching TSP controls."""
     if not isinstance(page,str):
@@ -812,21 +890,39 @@ def install(handler, source_file, origin, snapshot, ui_version):
         monitor['PAGE']=native_page.replace(str(ui_version),native_version)
         monitor['UI_VERSION']=native_version
         ui_version=native_version
+    native_visible_queue = monitor.get('visible_queue')
+    if callable(native_visible_queue):
+        def visible_queue_without_manual_gate(jobs):
+            rows, warning = native_visible_queue(jobs)
+            return [job for job in rows if not str(job.get('label', '')).startswith(MANUAL_GATE_PREFIX)], warning
+        monitor['visible_queue'] = visible_queue_without_manual_gate
     if pathlib.Path('/proc/uptime').exists():
         def history_watch():
+            last_manual_seen = -1e9
+            last_guard_error = ''
             while True:
                 try:
                     with process_lock:
                         detected=[*python_process_jobs(monitor_file=source_file,
                             exclude_names={'autowifi.py'} if pc_host else ()),*mpi_launcher_jobs()]
                         process_cache.update(until=time.monotonic()+1,jobs=detected)
-                    current=snapshot()
-                    existing=current.get('jobs',[]) if isinstance(current,dict) else []
-                    if isinstance(existing,list):
-                        history_store.observe(unmanaged_processes(detected,existing))
+                    with monitor['LOCK']:
+                        existing, _, _, queue_error = monitor['queue_data']()
+                        if queue_error:
+                            raise RuntimeError(queue_error)
+                        unmanaged=unmanaged_processes(detected,existing)
+                        if unmanaged:
+                            last_manual_seen = time.monotonic()
+                        busy = bool(unmanaged) or time.monotonic() - last_manual_seen < 2
+                        manual_gate_step(monitor['queue_data'], monitor['command'], root, busy)
+                    last_guard_error = ''
+                    history_store.observe(unmanaged)
                 except Exception as error:
-                    print('MPI history scan failed:',error,flush=True)
-                time.sleep(1)
+                    message = str(error)
+                    if message != last_guard_error:
+                        print('TSP manual guard:', error, flush=True)
+                        last_guard_error = message
+                time.sleep(0.5)
         threading.Thread(target=history_watch,name='dft-mpi-history',daemon=True).start()
     deliver = monitor.get('delivery_payload')
     native_payload = monitor.get('make_push_payload')
