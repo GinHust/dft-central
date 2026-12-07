@@ -77,7 +77,7 @@ function groupDeviceRows(lists) {
           DFTBrowser.status(host);
         return host.name+': '+note;
       }).join('  ');
-      if (allowed && (changed || !lastAllowed)) {render();refresh();}
+      if (allowed && (changed || !lastAllowed)) {render();refresh();dispatchEvent(new Event('dft-access-change'));}
       if (!allowed && lastAllowed) document.querySelector('dialog[open]')?.close();
       lastAllowed=allowed;
     } finally {checkingGate=false;}

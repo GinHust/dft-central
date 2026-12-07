@@ -39,7 +39,7 @@ globalThis.DFTDeviceNotices = (() => {
       }).join(' ');
     }
     patchMarkup(hint,markup);
-    switches.innerHTML = hosts.map(host => {
+    switches.innerHTML = hosts.filter(host=>host.consoleAllowed!==false).map(host => {
       const enabled = hostEnabled(host);
       const r = status.get(host.id);
       return '<button type="button" class="notice-host-switch" data-notice-host="' + esc(host.id) +
@@ -64,6 +64,7 @@ globalThis.DFTDeviceNotices = (() => {
     if (broadcast) DFTSync.change('notice:'+host.id,enabled);
     r.retry = 0;
     render();
+    globalThis.DFTConsoleRender?.();
     if (enabled) {
       if (!supported || needsInstall) {
         if (broadcast) {
@@ -284,7 +285,7 @@ globalThis.DFTDeviceNotices = (() => {
         for (const item of fresh) {
           const info=DFTNotice.describe(item);
           await registration.showNotification(host.name+' · '+info.title,{
-          body: info.body,lang:'vi',icon:'./icon-192.png?v=26.35',
+          body: info.body,lang:'vi',icon:'./icon-192.png?v=26.36',
           data:{host:host.id},tag:'dft-'+host.id+'-'+item.history_id
           });
         }
@@ -303,6 +304,6 @@ globalThis.DFTDeviceNotices = (() => {
     }
   });
   render();
-  return {sync,received,render,applyShared};
+  return {sync,received,render,applyShared,enabled:hostEnabled};
 })();
 DFTDeviceNotices.sync();

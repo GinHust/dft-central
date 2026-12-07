@@ -85,6 +85,18 @@ const server=http.createServer((req,res)=>{
     await page.locator('[data-settings-tab="permissions"]').click();
     assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
     if(process.env.DFT_CAPTURE) await page.screenshot({path:path.join(root,'.preview','permissions-mobile.png')});
+    await page.evaluate(()=>{
+      chooseWorkHost('');
+      state.pc.history={count:2,history:[]};
+      state.truong.history={count:3,history:[]};
+      store.set('ui:notice-host:pc',false);
+      select('notifications');render();
+    });
+    assert.equal(await page.locator('#badge').innerText(),'3');
+    assert.equal(await page.locator('.notice-summary').count(),1);
+    await page.evaluate(()=>{store.set('ui:notice-host:pc',true);render();});
+    assert.equal(await page.locator('#badge').innerText(),'5');
+    assert.equal(await page.locator('.notice-summary').count(),2);
     console.log('Permission UI: 6-digit code for both hosts and PC-only scope passed');
     await context.close();
   } finally {await browser.close();server.close();}

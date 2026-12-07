@@ -455,7 +455,8 @@ $('prev-machines').onclick = () => { if (machinePage > 0) { machinePage--; rende
 $('next-machines').onclick = () => { if ((machinePage + 1) * machinesPerPage < hosts.filter(host=>host.consoleAllowed!==false).length) { machinePage++; renderMachines(); } };
 function render(changedHost){
  const permitted=hosts.filter(host=>host.consoleAllowed!==false);
- const unread=permitted.reduce((sum,host)=>sum+(Number((state[host.id].history || state[host.id].receipts)?.count)||0),0);
+ const noticeHosts=permitted.filter(host=>globalThis.DFTDeviceNotices?.enabled(host)!==false);
+ const unread=noticeHosts.reduce((sum,host)=>sum+(Number((state[host.id].history || state[host.id].receipts)?.count)||0),0);
  setText($('badge'),String(unread));$('badge').hidden=!unread;
  if(tab==='notifications')renderNotices();
  if (tab==='overview') renderMachines(changedHost);
@@ -465,6 +466,7 @@ function render(changedHost){
  setText($('updated'),latest?'Cập nhật '+new Date(latest).toLocaleTimeString('vi-VN'):'Chưa có dữ liệu');$('updated').title=latest?new Date(latest).toLocaleString('vi-VN'):'';
  if(['tasks','queue','history'].includes(tab))renderJobs();if(tab==='settings')renderResources();if(tab==='mpi')renderMPI();
 }
+globalThis.DFTConsoleRender=render;
 const pendingPolls = new Map();
 const pendingNotices = new Map();
 function refreshNotices(host, scheduled) {
@@ -815,7 +817,7 @@ async function jobAction(button) {
 }
 function renderNotices() {
   const entries = [];
-  const chosen = visibleHosts();
+  const chosen = visibleHosts().filter(host=>globalThis.DFTDeviceNotices?.enabled(host)!==false);
   const sources = chosen.map(host => {
     const station = state[host.id];
     const local = !station.history && !!station.receipts?.history.length;
@@ -843,7 +845,7 @@ function renderNotices() {
       ${count?action('read','Đọc tất cả'):''}${feed?.history?.length?action('clear','Xóa tất cả'):''}</div></div>`;
   });
   entries.sort((a,b) => b.time-a.time);
-  const empty = chosen.every(h=>state[h.id].history && !state[h.id].historyError)
+  const empty = !chosen.length ? 'Thông báo từ máy này đang tắt trên thiết bị.' : chosen.every(h=>state[h.id].history && !state[h.id].historyError)
     ? 'Chưa có thông báo.' : 'Thông báo sẽ xuất hiện khi Console nhận được dữ liệu từ máy.';
   patchMarkup($('notices'),sources.join('') + (entries.map(e=>e.markup).join('') || '<p class="notice-state">'+empty+'</p>'));
 }

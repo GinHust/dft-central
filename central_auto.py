@@ -528,7 +528,10 @@ def install(handler, source_file, origin, snapshot, ui_version):
         digest = hashlib.sha256((origin + '\n' + login).encode()).hexdigest()
         folder = root / '.central-preferences'
         filename = folder / (digest + '.json')
-        shared_file = folder / '.notifications.json'
+        browser_digest = browsers.digest(origin, self.headers.get('Authorization',''))
+        group_admin = admin(self)
+        shared_file = folder / ('.admin-notifications.json' if group_admin else
+                                'notice-' + (browser_digest or digest) + '.json')
         try:
             with lock:
                 current = {'revision': 0, 'preferences': {}}
@@ -537,6 +540,9 @@ def install(handler, source_file, origin, snapshot, ui_version):
                 shared = {'revision': 0, 'preferences': {}}
                 if shared_file.exists():
                     shared = json.loads(shared_file.read_text())
+                elif group_admin and (folder / '.notifications.json').exists():
+                    # Preserve the previous setting once; only admins may use this group from now on.
+                    shared = json.loads((folder / '.notifications.json').read_text())
                 if write:
                     length = int(self.headers.get('Content-Length', '0'))
                     if self.headers.get_content_type() != 'application/json' or not 0 < length <= 2048:

@@ -334,12 +334,35 @@ class AutoConnectionTests(unittest.TestCase):
         self.assertEqual(self.request(user='bob@example.com')[2]['preferences'], {})
         self.assertEqual(self.request(patch={'token': 'secret'})[0], 400)
         self.assertEqual(self.request(patch={'notice:pc': False, 'notice:truong': True})[2]['preferences']['notice:pc'], False)
-        self.assertEqual(self.request(user='bob@example.com')[2]['preferences'],
-                         {'notice:pc':False, 'notice:truong':True})
+        self.assertEqual(self.request(user='bob@example.com')[2]['preferences'], {})
         self.assertEqual(self.request(patch={'notice:../pc': False})[0], 400)
         self.assertEqual(self.request(patch={'interval': True})[0], 400)
         self.assertEqual(self.request(patch={'interval': 1})[0], 400)
         self.assertEqual(self.request()[2]['revision'], 3)
+
+    def test_notification_switches_share_only_between_admins(self):
+        (self.root / '.central-admin.json').write_text('{"email":"linhnh.pt@gmail.com"}')
+        access=BrowserAccess(self.root)
+        keys={name:'Bearer dftb1.'+letter*43 for name,letter in
+              [('owner','A'),('coadmin','B'),('child','C'),('other','D')]}
+        ticket=access.invite(ORIGIN,'linhnh.pt@gmail.com')
+        self.assertEqual(access.redeem(ORIGIN,ticket,keys['owner'],'Admin')[0],200)
+        parent=access.digest(ORIGIN,keys['owner'])
+        for name in ('coadmin','child','other'):
+            ticket=access.invite(ORIGIN,'linhnh.pt@gmail.com',parent)
+            self.assertEqual(access.redeem(ORIGIN,ticket,keys[name],name)[0],202)
+            row=next(row for row in access.devices() if row['name']==name)
+            self.assertTrue(access.approve_device(row['code']))
+            if name=='coadmin': self.assertTrue(access.set_admin(row['code'],True))
+        def prefs(name,patch=None):
+            return self.request(user='',extra={'Authorization':keys[name]},patch=patch)[2]['preferences']
+        self.assertFalse(prefs('owner',{'notice:pc':False})['notice:pc'])
+        self.assertFalse(prefs('coadmin')['notice:pc'])
+        self.assertNotIn('notice:pc',prefs('child'))
+        self.assertTrue(prefs('child',{'notice:pc':True})['notice:pc'])
+        self.assertNotIn('notice:pc',prefs('other'))
+        self.assertFalse(prefs('owner')['notice:pc'])
+        self.assertFalse(prefs('coadmin')['notice:pc'])
 
     def test_owner_link_activates_one_revocable_browser(self):
         route = '/api/central-browser'
