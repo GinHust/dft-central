@@ -6,7 +6,7 @@
   --cyan: #57d9f5;
   --shell:radial-gradient(ellipse at 2% 100%,#a6dff5,transparent 57%),linear-gradient(110deg,#e4f6ff,#f6fcff 42%,#bfe9fa 78%,#a9e8f3);
   --canvas:var(--lotus) right 12px bottom 6px / clamp(210px,23vw,415px) auto no-repeat,radial-gradient(ellipse at 99% 0%,#d2f4fd,transparent 55%),linear-gradient(142deg,#f3fbff,#fafdff 54%,#e9f7ff);
-  --lotus:url('./lotus.svg?v=26.24');
+  --lotus:url('./lotus.svg?v=26.25');
   --ink:#102947;
   --secondary:#304d68;
   --muted:#405c74;
@@ -161,6 +161,11 @@ body:not(.art-off) .host-symbol:has(.tower) > .ico, body.art-off .tower { displa
 .host-title .ico { width:13px; height:13px; color:#447ba9; }
 .host-title:focus-visible { outline:2px solid #1469ba; outline-offset:3px; border-radius:3px; }
 .host-title:hover { text-decoration:underline; text-underline-offset:4px; }
+.overview-notice-toggle { display:inline-grid; place-items:center; width:35px; height:35px; flex:none; padding:0; border:1px solid #bbd7e8; border-radius:10px; background:#f3f8fc; color:#71869a; cursor:pointer; }
+.overview-notice-toggle[aria-pressed="true"] { border-color:#79bce5; background:#e4f5ff; color:#0b65aa; }
+.overview-notice-toggle .ico { width:19px; height:19px; }
+.overview-notice-toggle:hover:not(:disabled) { background:#d5edff; }
+.overview-notice-toggle:focus-visible { outline:3px solid #237fc1; outline-offset:2px; }
 .sample-note { color:#364f6a; font-size:14px; }
 .no-sample .sample-note { margin-left:auto; }
 .instruments { grid-area:instruments; min-width:0; }

@@ -148,7 +148,9 @@ function machine(host) {
   const signal = statusBadge(connectionKind(snapshot),status,'pill');
   const note = cached ? 'Số liệu đã lưu' : '';
   const portrait = `<span class="host-symbol">${icon('server')}${host.image ? `<img class="tower" src="${esc(host.image)}" alt="">` : ''}</span>`;
-  const header = `<div class="hardware">${portrait}<h3>${hostNameLink(host)}</h3>
+  const noticesOn = store.get('ui:notice-host:'+host.id) !== false;
+  const noticeButton = `<button type="button" class="overview-notice-toggle" data-overview-notice="${esc(host.id)}" aria-pressed="${noticesOn}" aria-label="${noticesOn ? 'Tắt' : 'Bật'} thông báo từ ${esc(host.name)}" title="${noticesOn ? 'Tắt' : 'Bật'} thông báo từ ${esc(host.name)}">${icon('bell')}</button>`;
+  const header = `<div class="hardware">${portrait}<h3>${hostNameLink(host)}</h3>${noticeButton}
     ${signal}<span class="sample-note"${note ? '' : ' hidden'}>${esc(note)}</span></div>`;
   return `<article class="machine${data ? '' : ' no-sample'}" data-machine="${host.id}" aria-label="${esc(host.name)}">${header}
     ${data ? `<div class="job-tile">${jobRow(host,'running',snapshot.activity,counts.running)}${jobRow(host,'queued',snapshot.nextQueued,counts.queued)}</div>
