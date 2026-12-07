@@ -1,9 +1,21 @@
+function groupDeviceRows(lists) {
+  const groups=new Map();
+  let legacy=0;
+  for (const {host,devices} of lists) for (const device of devices || []) {
+    if (device.primary) continue;
+    if (!device.batch) {legacy++;continue;}
+    if (!groups.has(device.batch)) groups.set(device.batch,{name:device.name,entries:[]});
+    groups.get(device.batch).entries.push({host,device});
+  }
+  return {groups,legacy};
+}
+
 (() => {
   const gate = document.createElement('div');
   gate.id = 'console-gate';
   gate.innerHTML = '<div class="gate-card"><h1>DFT Console</h1><p id="gate-status" role="status">Đang kiểm tra quyền thiết bị…</p>'+
     '<form id="gate-form"><label>Tên thiết bị<input id="gate-name" maxlength="64" required></label>'+
-    '<label>Liên kết khởi tạo hoặc cấp quyền<input id="gate-link" type="url" required autocomplete="off"></label>'+
+    '<label>Mã cấp quyền 6 số<input id="gate-link" type="text" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required autocomplete="one-time-code"></label>'+
     '<button type="submit">Xác nhận thiết bị</button></form></div>';
   document.body.append(gate);
   const gateName = gate.querySelector('#gate-name');
@@ -27,9 +39,25 @@
           return {allowed:error.status===404,locked:error.status!==404,error};
         }
       }));
-      const allowed = results.every(result=>result.allowed);
+      const allowed = results.some(result=>result.allowed);
       const locked = results.some(result=>result.locked);
       document.body.dataset.accessLocked=String(locked);
+      let changed=false;
+      results.forEach((result,index)=>{
+        const host=hosts[index], previous=host.consoleAllowed;
+        host.consoleAllowed=result.allowed;
+        if (previous!==result.allowed) changed=true;
+        if (!result.allowed && previous!==false) {
+          Object.assign(state[host.id],{data:null,detail:null,history:null,receipts:null,activity:null,nextQueued:null,ok:false,reason:'Chưa được cấp quyền'});
+          try {localStorage.removeItem('snapshot:'+host.id);} catch {}
+        }
+        if (result.allowed && previous===false) state[host.id].nextRetry=state[host.id].nextNotices=0;
+      });
+      for (const button of $('work-hosts').querySelectorAll('[data-work-host]')) {
+        const host=hosts.find(item=>item.id===button.dataset.workHost);
+        button.disabled=!!host && host.consoleAllowed===false;
+      }
+      if (workHost?.consoleAllowed===false) {workHost=null;select(tab,true);}
       let admin = false;
       if (allowed && locked) {
         const roles = await Promise.all(hosts.map(async host=>{
@@ -38,7 +66,8 @@
         }));
         admin = roles.some(Boolean);
       }
-      panel.hidden = locked && !admin;
+      permissionTab.hidden = !allowed;
+      if (permissionTab.hidden && selectedSettingsTab==='permissions') setSettingsTab('general');
       document.body.classList.toggle('gated',!allowed);
       gate.hidden = allowed;
       gate.querySelector('#gate-status').textContent = allowed ? '' : results.map((result,index)=>{
@@ -48,7 +77,7 @@
           DFTBrowser.status(host);
         return host.name+': '+note;
       }).join('  ');
-      if (allowed && !lastAllowed) refresh();
+      if (allowed && (changed || !lastAllowed)) {render();refresh();}
       if (!allowed && lastAllowed) document.querySelector('dialog[open]')?.close();
       lastAllowed=allowed;
     } finally {checkingGate=false;}
@@ -60,7 +89,7 @@
     try {
       const name=gateName.value.trim();
       store.set('ui:device-name',name);
-      const result=await DFTBrowser.importLink(gate.querySelector('#gate-link').value,name);
+      const result=await DFTBrowser.importCode(gate.querySelector('#gate-link').value.trim(),name);
       gate.querySelector('#gate-link').value='';
       gate.querySelector('#gate-status').textContent=[result.ready.length && 'Đã cấp quyền: '+result.ready.join(', ')+'.',
         result.pending.length && 'Đang kiểm tra hoặc chờ duyệt: '+result.pending.join(', ')+'.'].filter(Boolean).join(' ');
@@ -75,6 +104,21 @@
   void checkGate();
   const panel = $('management-access'), input = $('access-input'), output = $('access-url');
   const feedback = $('access-feedback'), create = $('create-access');
+  const permissionTab = $('settings-tabs').querySelector('[data-settings-tab="permissions"]');
+  let selectedSettingsTab='general';
+  function setSettingsTab(value) {
+    selectedSettingsTab=value;
+    $('settings-general').hidden=value!=='general';
+    $('settings-permissions').hidden=value!=='permissions';
+    for (const button of $('settings-tabs').querySelectorAll('button'))
+      button.setAttribute('aria-selected',String(button.dataset.settingsTab===value));
+    panel.open=value==='permissions';
+    if (value==='permissions') void checkAccess();
+  }
+  $('settings-tabs').addEventListener('click',event=>{
+    const button=event.target.closest('[data-settings-tab]');
+    if (button && !button.hidden) setSettingsTab(button.dataset.settingsTab);
+  });
   const deviceName = document.createElement('input');
   deviceName.id = 'access-device-name';
   deviceName.maxLength = 64;
@@ -88,67 +132,100 @@
   deviceName.before(deviceLabel);
   store.set('ui:device-name',deviceName.value);
   deviceName.addEventListener('change',()=>store.set('ui:device-name',deviceName.value.trim()));
-  const accessHosts = document.createElement('div');
-  accessHosts.id = 'access-hosts';
-  panel.append(accessHosts);
   const adminDevices = document.createElement('div');
   adminDevices.id = 'admin-devices';
   panel.append(adminDevices);
   const createAll = document.createElement('button');
   createAll.type = 'button';
-  createAll.textContent = 'Cấp quyền toàn hệ thống';
+  createAll.textContent = 'Tạo mã toàn hệ thống';
   create.after(createAll);
-  create.hidden = createAll.hidden = true;
+  create.hidden = true;
+  createAll.hidden = true;
+  let latestLists=[];
+  function renderDevices() {
+    const scope=workHost?.id || 'all';
+    const title=scope==='all'?'Toàn hệ thống':workHost.name;
+    createAll.textContent=scope==='all'?'Tạo mã toàn hệ thống':'Tạo mã riêng '+workHost.name;
+    const tabs='<div id="device-tabs" role="tablist" aria-label="Thiết bị theo máy">'+
+      [['all','Toàn hệ thống'],...hosts.map(host=>[host.id,host.name])].map(([id,name])=>
+        '<button type="button" role="tab" data-device-scope="'+esc(id)+'" aria-selected="'+(scope===id)+'">'+esc(name)+'</button>').join('')+'</div>';
+    const purge='<div id="device-actions"><strong>Thiết bị · '+esc(title)+'</strong><button type="button" data-device-action="purge">Xóa yêu cầu chờ quá 24 giờ</button></div>';
+    let cards=[];
+    if (scope==='all') {
+      const {groups,legacy}=groupDeviceRows(latestLists);
+      cards=[...groups].map(([batch,{name,entries}])=>{
+        const pending=entries.some(({device})=>!device.approved);
+        const elevated=entries.some(({device})=>device.admin);
+        const paired=entries.length===hosts.length;
+        const summary=hosts.map(host=>{
+          const entry=entries.find(item=>item.host.id===host.id);
+          return esc(host.name)+': '+(entry?(entry.device.approved?'Đã duyệt':'Chờ duyệt'):'Chưa yêu cầu');
+        }).join(' · ');
+        return '<article class="device-card"><header><strong>'+esc(name)+'</strong>'+statusBadge(pending?'hold_review':'online',pending?'Chờ duyệt':elevated?'Admin phụ':'Đã duyệt')+'</header><p>'+summary+'</p><div class="actions">'+
+          (pending && paired?'<button type="button" data-device-action="approve" data-batch="'+esc(batch)+'">Duyệt toàn hệ thống</button>':'')+
+          (pending && !paired?'<span class="muted">Chọn tab máy để duyệt riêng, hoặc chờ thiết bị gửi đủ hai yêu cầu.</span>':'')+
+          (!pending && paired?'<button type="button" data-device-action="'+(elevated?'demote':'promote')+'" data-batch="'+esc(batch)+'">'+(elevated?'Bỏ quyền admin':'Chỉ định admin phụ')+'</button>':'')+
+          '<button type="button" data-device-action="revoke" data-batch="'+esc(batch)+'">Thu hồi</button></div></article>';
+      });
+      if (legacy) cards.push('<p class="muted">'+legacy+' yêu cầu cũ: xem và xử lý trong tab PC hoặc truong.</p>');
+    } else {
+      const record=latestLists.find(item=>item.host.id===scope);
+      cards=(record?.devices || []).filter(device=>!device.primary).map(device=>
+        '<article class="device-card"><header><strong>'+esc(device.name)+'</strong>'+statusBadge(device.approved?'online':'hold_review',device.approved?(device.admin?'Admin phụ':'Đã duyệt'):'Chờ duyệt')+'</header>'+
+        '<p>'+esc(workHost.name)+' · '+(device.created ? new Date(device.created*1000).toLocaleString('vi-VN') : 'Yêu cầu cũ')+'</p><div class="actions">'+
+        (!device.approved?'<button type="button" data-device-action="approve" data-host="'+esc(scope)+'" data-code="'+esc(device.code)+'">Duyệt riêng '+esc(workHost.name)+'</button>':'')+
+        (device.approved?'<button type="button" data-device-action="'+(device.admin?'demote':'promote')+'" data-host="'+esc(scope)+'" data-code="'+esc(device.code)+'">'+(device.admin?'Bỏ quyền admin':'Chỉ định admin phụ')+'</button>':'')+
+        '<button type="button" data-device-action="revoke" data-host="'+esc(scope)+'" data-code="'+esc(device.code)+'">Thu hồi</button></div></article>');
+    }
+    adminDevices.innerHTML='<h3>Quản lý thiết bị</h3>'+tabs+purge+
+      '<div class="device-grid">'+(cards.length?cards.join(''):'<p class="muted">Không có thiết bị trong mục này.</p>')+'</div>';
+  }
   let checking = false;
   async function checkAccess() {
-    if (checking || !panel.open || document.hidden) return;
+    if (checking || !panel.open || $('settings').hidden || $('settings-permissions').hidden || document.hidden) return;
     checking = true;
-    const results = await Promise.all(hosts.map(async host => {
-      try {
-        await request(host,'/api/central-session');
-        return {host,kind:'online',label:'Có quyền điều khiển'};
-      } catch (error) {
-        return {host,kind:error.status===401 || error.status===403 ? 'denied' : 'offline',
-          label:error.status===401 || error.status===403 ? 'Chỉ xem' : 'Chưa kết nối'};
-      }
-    }));
-    const lists = await Promise.all(hosts.map(async host=>{
-      try {return {host,devices:(await request(host,'/api/central-devices')).devices};}
-      catch {return {host,devices:null};}
-    }));
-    const isAdmin = lists.some(item=>Array.isArray(item.devices));
-    panel.hidden = document.body.dataset.accessLocked==='true' && !isAdmin;
-    accessHosts.hidden = create.hidden = createAll.hidden = !isAdmin;
-    adminDevices.hidden = !isAdmin;
-    accessHosts.innerHTML = '<h3>Quyền trên từng máy</h3>' + results.map(({host,kind,label}) =>
-      '<div class="access-host"><strong>'+esc(host.name)+'</strong>'+statusBadge(kind,label)+
-      '<button type="button" data-access-open="'+esc(host.id)+'">'+(kind==='online'?'Quản lý':'Xem')+'</button></div>').join('')+
-      '<button type="button" data-access-open="">Mở toàn hệ thống</button>';
-    adminDevices.innerHTML = isAdmin ? '<h3>Thiết bị được cấp quyền</h3>' + lists.map(({host,devices})=>
-      '<section><h4>'+esc(host.name)+'</h4>'+(devices || []).filter(device=>!device.admin).map(device=>
-        '<div class="access-host"><strong>'+esc(device.name)+'</strong>'+
-        statusBadge(device.approved?'online':'hold_review',device.approved?'Đã duyệt':'Chờ duyệt')+
-        (!device.approved?'<button type="button" data-device-action="approve" data-host="'+esc(host.id)+'" data-code="'+esc(device.code)+'">Duyệt</button>':'')+
-        '<button type="button" data-device-action="revoke" data-host="'+esc(host.id)+'" data-code="'+esc(device.code)+'">Thu hồi</button></div>').join('')+
-      '</section>').join('') : '';
-    checking = false;
+    try {
+      latestLists=await Promise.all(hosts.map(async host=>{
+        try {return {host,devices:(await request(host,'/api/central-devices')).devices};}
+        catch {return {host,devices:null};}
+      }));
+      const isAdmin=latestLists.some(item=>Array.isArray(item.devices));
+      permissionTab.hidden = !hosts.some(host=>host.consoleAllowed);
+      createAll.hidden=adminDevices.hidden=!isAdmin;
+      if (isAdmin) renderDevices();
+    } finally {checking=false;}
   }
-  accessHosts.addEventListener('click',event=>{
-    const button=event.target.closest('[data-access-open]');
+  adminDevices.addEventListener('click',event=>{
+    const button=event.target.closest('[data-device-scope]');
     if (!button) return;
-    workHost=hosts.find(host=>host.id===button.dataset.accessOpen) || null;
-    select('tasks');
+    workHost=hosts.find(host=>host.id===button.dataset.deviceScope) || null;
+    select('settings',true);
+    renderDevices();
   });
   adminDevices.addEventListener('click',async event=>{
     const button=event.target.closest('[data-device-action]');
     if (!button) return;
-    const host=hosts.find(item=>item.id===button.dataset.host);
-    if (!host) return;
     const action=button.dataset.deviceAction;
-    if (action==='revoke' && !await ui.ask('Thu hồi quyền trên '+host.name+' của thiết bị này?',{title:'Thu hồi quyền'})) return;
+    const entries=button.dataset.batch ? latestLists.flatMap(({host,devices})=>(devices||[]).filter(device=>device.batch===button.dataset.batch).map(device=>({host,device}))) :
+      latestLists.flatMap(({host,devices})=>host.id===button.dataset.host?(devices||[]).filter(device=>device.code===button.dataset.code).map(device=>({host,device})):[]);
+    const targets=action==='purge'?(workHost?[workHost]:hosts):entries.map(item=>item.host);
+    if (!targets.length) return;
+    if (action==='purge' && !await ui.ask('Xóa yêu cầu chờ duyệt quá 24 giờ trên '+targets.map(host=>host.name).join(', ')+'?',{title:'Dọn hàng chờ'})) return;
+    if (action==='revoke' && !await ui.ask('Thu hồi quyền thiết bị trên '+targets.map(host=>host.name).join(', ')+'?',{title:'Thu hồi quyền'})) return;
+    if (action==='promote' && !await ui.ask('Cho thiết bị này quyền duyệt và thu hồi thiết bị khác trên '+targets.map(host=>host.name).join(', ')+'?',{title:'Chỉ định admin phụ'})) return;
+    if (action==='demote' && !await ui.ask('Bỏ quyền admin phụ trên '+targets.map(host=>host.name).join(', ')+'?',{title:'Bỏ quyền admin'})) return;
     button.disabled=true;
-    try {await request(host,'/api/central-devices',{action,code:button.dataset.code});await checkAccess();}
-    catch(error) {feedback.textContent=error.message;}
+    try {
+      const results=await Promise.allSettled(action==='purge'?targets.map(host=>request(host,'/api/central-devices',{action:'purge'})):
+        entries.filter(({device})=>action==='approve'?!device.approved:action==='promote'?!device.admin:action==='demote'?device.admin:true)
+          .map(({host,device})=>request(host,'/api/central-devices',{action,code:device.code})));
+      const failed=results.filter(item=>item.status==='rejected');
+      feedback.textContent=failed.length ? 'Chưa áp dụng được trên tất cả máy. Kiểm tra kết nối và thử lại.' :
+        action==='purge' ? 'Đã xóa '+results.reduce((sum,item)=>sum+(item.value?.deleted||0),0)+' yêu cầu chờ cũ.' :
+        action==='approve' ? 'Đã duyệt '+targets.map(host=>host.name).join(', ')+'.' :
+        action==='promote' ? 'Đã chỉ định admin phụ.' : action==='demote' ? 'Đã bỏ quyền admin phụ.' : 'Đã thu hồi quyền.';
+      await checkAccess();
+    } catch(error) {feedback.textContent=error.message;}
     finally {button.disabled=false;}
   });
   panel.addEventListener('toggle',()=>{if(panel.open)void checkAccess();});
@@ -164,12 +241,9 @@
   function showOffer() {
     const link=DFTBrowser.takeOffer();
     if (!link) return;
-    gate.querySelector('#gate-link').value=link;
-    gate.querySelector('#gate-status').textContent='Nhập tên thiết bị và chọn Kết nối để gửi yêu cầu cho admin.';
-    select('settings');
-    panel.open=true;input.value=link;
-    $('copy-offer').hidden=false;
-    feedback.textContent='Chạm Kích hoạt để điều khiển tại đây. Nếu dùng ứng dụng ở Màn hình chính, hãy sao chép liên kết rồi dán trong ứng dụng đó.';
+    void DFTBrowser.importLink(link,deviceName.value).then(()=>checkGate()).catch(error=>{
+      gate.querySelector('#gate-status').textContent=error.message;
+    });
   }
   addEventListener('dft-management-offer',showOffer);
   showOffer();
@@ -182,7 +256,8 @@
     if (!button) return;
     workHost=hosts.find(h=>h.id===button.dataset.manageHost) || null;
     select('settings');
-    panel.open=true;
+    setSettingsTab('permissions');
+    $('receive-access').open=true;
     input.focus();
   });
   panel.addEventListener('toggle',()=>{if (!panel.open) forgetLink();});
@@ -193,7 +268,7 @@
       const name=deviceName.value.trim();
       if (!name) {deviceName.focus();return;}
       store.set('ui:device-name',name);
-      const {ready,pending}=await DFTBrowser.importLink(input.value,name);
+    const {ready,pending}=await DFTBrowser.importCode(input.value.trim(),name);
       input.value='';$('copy-offer').hidden=true;
       feedback.textContent=[ready.length && 'Đã kích hoạt '+ready.join(', ')+'.',pending.length && 'Đang kiểm tra quyền trên '+pending.join(', ')+'.'].filter(Boolean).join(' ');
     } catch (error) {feedback.textContent=error.message;}
@@ -215,43 +290,43 @@
       return;
     }
     const names=chosen.map(h=>h.name).join(', ');
-    if (!await ui.ask('Cấp quyền điều khiển '+names+' cho thiết bị nhận liên kết? Mỗi liên kết chỉ dùng cho một thiết bị.',{title:'Cấp quyền điều khiển'})) return;
+    if (!await ui.ask('Tạo mã 6 số cho '+names+'? Mã dùng một lần trong 2 phút.',{title:'Cấp quyền thiết bị'})) return;
     create.disabled=createAll.disabled=true;
-    feedback.textContent='Đang tạo liên kết…';
+    feedback.textContent='Đang tạo mã…';
     try {
+      const batch=Array.from(crypto.getRandomValues(new Uint8Array(16)),byte=>byte.toString(16).padStart(2,'0')).join('');
+      const code=String(crypto.getRandomValues(new Uint32Array(1))[0]%1000000).padStart(6,'0');
       const results=await Promise.all(chosen.map(async host=>{
         try {
-          const payload=await request(host,'/api/central-browser',{action:'invite'});
-          if (!/^[A-Za-z0-9_-]{43}$/.test(payload?.ticket || '')) throw Error('unsupported');
-          return {host,fragment:host.id+'.'+payload.ticket};
+          const payload=await request(host,'/api/central-browser',{action:'invite',batch,code});
+          if (payload?.ticket!==code || payload?.expires_in!==120) throw Error('unsupported');
+          return {host,accepted:true};
         } catch (error) {return {host,error};}
       }));
-      const accepted=results.filter(r=>r.fragment);
-      const failed=results.filter(r=>!r.fragment);
+      const accepted=results.filter(r=>r.accepted);
+      const failed=results.filter(r=>!r.accepted);
       const messages=[];
       const skipped=scope.filter(h=>!chosen.includes(h)).map(h=>h.name);
       if (skipped.length) messages.push('Chưa có phiên quản lý cho '+skipped.join(', ')+'.');
       if (accepted.length && (!all || accepted.length===scope.length)) {
-        const url=new URL('./',location.href);
-        url.hash='manage='+accepted.map(r=>r.fragment).join('~');
-        output.value=url.href;
+        output.value=code;
         $('access-output').hidden=false;
-        messages.push('Dán liên kết trong DFT Console trên thiết bị nhận để điều khiển '+accepted.map(r=>r.host.name).join(', ')+'.');
-        expiryTimer=setTimeout(forgetLink,600000);
+        messages.push('Nhập mã trên thiết bị nhận trong 2 phút để yêu cầu quyền '+accepted.map(r=>r.host.name).join(', ')+'.');
+        expiryTimer=setTimeout(forgetLink,120000);
       }
       for (const {host,error} of failed) {
-        if (error.status===403) messages.push('Để cấp quyền cho '+host.name+', dùng thiết bị quản lý ban đầu.');
-        else if (error.status===400 || error.status===404 || error.message==='unsupported') messages.push(host.name+' chưa hỗ trợ tạo liên kết từ web. Trong thư mục monitor của máy, chạy python3 central_auto.py link --host '+host.id+'.');
-        else messages.push(host.name+' chưa xác nhận cấp liên kết. Kiểm tra kết nối và quyền quản lý.');
+        if (error.status===403) messages.push('Thiết bị này chưa có quyền admin trên '+host.name+'.');
+        else if (error.status===400 || error.status===404 || error.message==='unsupported') messages.push(host.name+' cần cập nhật monitor để dùng mã 6 số.');
+        else messages.push(host.name+' chưa xác nhận mã. Kiểm tra kết nối và quyền admin.');
       }
       feedback.textContent=messages.join(' ');
     } finally {create.disabled=createAll.disabled=false;}
   }
-  create.addEventListener('click',()=>void createLink(visibleHosts()));
-  createAll.addEventListener('click',()=>void createLink(hosts,true));
+  create.addEventListener('click',()=>void createLink(workHost?[workHost]:hosts,!workHost));
+  createAll.addEventListener('click',()=>void createLink(workHost?[workHost]:hosts,!workHost));
   $('copy-access').addEventListener('click',async()=>{
     if (!output.value) return;
-    try {await navigator.clipboard.writeText(output.value); feedback.textContent='Đã sao chép liên kết điều khiển.';}
-    catch {output.focus();output.select();feedback.textContent='Liên kết đã được chọn. Hãy dùng Sao chép.';}
+    try {await navigator.clipboard.writeText(output.value); feedback.textContent='Đã sao chép mã 6 số.';}
+    catch {output.focus();output.select();feedback.textContent='Đã chọn mã để sao chép.';}
   });
 })();

@@ -9,7 +9,7 @@ const hosts = ['pc','truong'].map(id=>({id,name:id,url:`https://${id}.tail9fca90
 const requests = [];
 const context = {
   URL, TextEncoder, crypto:webcrypto, btoa, hosts, initialMachine:false,
-  location:{href:'https://ginhust.github.io/dft-central/?release=26.32',hash:''},
+  location:{href:'https://ginhust.github.io/dft-central/?release=26.34',hash:''},
   history:{replaceState(){}}, navigator:{onLine:true,locks:{request:async(_name,work)=>work()}},
   document:{hidden:false,getElementById:()=>({textContent:'',hidden:true}),addEventListener(){}},
   store:{get:key=>values.get(key),set:(key,value)=>values.set(key,value)},
@@ -37,5 +37,12 @@ vm.runInNewContext(fs.readFileSync(path.join(__dirname,'..','browser-access.js')
   for (const {options} of requests.filter(item=>item.options.method==='POST')) {
     assert.equal(JSON.parse(options.body).name,'Thiết bị kiểm thử');
   }
+  const batch='f'.repeat(32);
+  const combined='https://ginhust.github.io/dft-central/#manage='+
+    hosts.map(host=>host.id+'.'+'B'.repeat(43)).join('~')+'~b.'+batch;
+  const combinedResult=await context.DFTBrowser.importLink(combined,'iPhone mới');
+  assert.deepEqual(Array.from(combinedResult.ready),['pc','truong']);
+  const paired=requests.filter(item=>item.options.method==='POST').slice(-2).map(item=>JSON.parse(item.options.body));
+  assert.ok(paired.every(body=>body.batch===batch && body.name==='iPhone mới'));
   console.log('Browser access: immediate bootstrap links for both hosts passed');
 })().catch(error=>{console.error(error);process.exitCode=1;});

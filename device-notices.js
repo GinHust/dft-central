@@ -8,7 +8,7 @@ globalThis.DFTDeviceNotices = (() => {
   switches.className = 'notice-host-switches';
   switches.setAttribute('aria-label','Thông báo từ từng máy');
   document.querySelector('.device-notice-head').after(switches);
-  const hostEnabled = host => store.get('ui:notice-host:'+host.id) !== false;
+  const hostEnabled = host => host.consoleAllowed!==false && store.get('ui:notice-host:'+host.id) !== false;
   const privateRoute = '/api/central-push', publicRoute = '/api/central-overview-push';
   const supported = 'Notification' in window && 'serviceWorker' in navigator &&
     ('PushManager' in window || 'pushManager' in (globalThis.ServiceWorkerRegistration?.prototype || {}));
@@ -284,7 +284,7 @@ globalThis.DFTDeviceNotices = (() => {
         for (const item of fresh) {
           const info=DFTNotice.describe(item);
           await registration.showNotification(host.name+' · '+info.title,{
-          body: info.body,lang:'vi',icon:'./icon-192.png?v=26.32',
+          body: info.body,lang:'vi',icon:'./icon-192.png?v=26.34',
           data:{host:host.id},tag:'dft-'+host.id+'-'+item.history_id
           });
         }

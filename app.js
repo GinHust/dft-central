@@ -13,7 +13,7 @@ if (isIPad || /iPhone|iPod/.test(navigator.userAgent)) {
 const jobViews = ['tasks','queue','history'];
 const workViews = [...jobViews,'mpi'];
 let workHost = null; // A null scope shows all monitors. Actions always name a specific host.
-const visibleHosts = () => workHost ? [workHost] : hosts;
+const visibleHosts = () => (workHost ? [workHost] : hosts).filter(host=>host.consoleAllowed!==false);
 const includesHost = host => !!host && (!workHost || workHost === host);
 $('work-hosts').innerHTML = [{id:'',name:'Toàn hệ thống'},...hosts].map(host => {
   const id = host.id ? 'tab-'+host.id : 'system-scope';
@@ -265,6 +265,7 @@ function rememberReadings(station, sample, retainPrevious) {
   station.data = sample;
 }
 function saveReadings(host,station) {
+  if (host.consoleAllowed===false) return;
   station.ok = true;
   station.reason = '';
   station.receivedAt = Date.now();
@@ -424,9 +425,10 @@ function safelyApplyHistory(h,x){if(x&&Array.isArray(x.history)){const station=s
 const machinesPerPage = 2;
 let machinePage = 0;
 function renderMachines(changedHost) {
-  const pages = Math.ceil(hosts.length / machinesPerPage);
-  const first = machinePage * machinesPerPage;
-  const shown = hosts.slice(first,first+machinesPerPage);
+  const permitted=hosts.filter(host=>host.consoleAllowed!==false);
+  const pages = Math.ceil(permitted.length / machinesPerPage);
+  if (machinePage>=pages) machinePage=0;
+  const shown = permitted.slice(machinePage*machinesPerPage,machinePage*machinesPerPage+machinesPerPage);
   const list = $('machines');
   for (const [index,host] of shown.entries()) {
     const card = list.children[index];
@@ -444,18 +446,19 @@ function renderMachines(changedHost) {
   }
   while (list.children.length > shown.length) list.lastElementChild.remove();
   $('machine-pages').hidden = tab !== 'overview' || pages < 2;
-  $('page-number').textContent = (machinePage + 1) + ' / ' + pages;
+  $('page-number').textContent = (machinePage + 1) + ' / ' + Math.max(1,pages);
   $('prev-machines').disabled = machinePage === 0;
   $('next-machines').disabled = machinePage + 1 >= pages;
 }
 $('prev-machines').onclick = () => { if (machinePage > 0) { machinePage--; renderMachines(); } };
-$('next-machines').onclick = () => { if ((machinePage + 1) * machinesPerPage < hosts.length) { machinePage++; renderMachines(); } };
+$('next-machines').onclick = () => { if ((machinePage + 1) * machinesPerPage < hosts.filter(host=>host.consoleAllowed!==false).length) { machinePage++; renderMachines(); } };
 function render(changedHost){
- const unread=hosts.reduce((sum,host)=>sum+(Number((state[host.id].history || state[host.id].receipts)?.count)||0),0);
+ const permitted=hosts.filter(host=>host.consoleAllowed!==false);
+ const unread=permitted.reduce((sum,host)=>sum+(Number((state[host.id].history || state[host.id].receipts)?.count)||0),0);
  setText($('badge'),String(unread));$('badge').hidden=!unread;
  if(tab==='notifications')renderNotices();
  if (tab==='overview') renderMachines(changedHost);
- const latest=Math.max(0,...hosts.map(h=>state[h.id].receivedAt||0));
+ const latest=Math.max(0,...permitted.map(h=>state[h.id].receivedAt||0));
  $('connection-status').hidden = navigator.onLine;
  if (!navigator.onLine) patchMarkup($('connection-status'),statusBadge('offline','Thiết bị mất mạng'));
  setText($('updated'),latest?'Cập nhật '+new Date(latest).toLocaleTimeString('vi-VN'):'Chưa có dữ liệu');$('updated').title=latest?new Date(latest).toLocaleString('vi-VN'):'';
@@ -464,6 +467,7 @@ function render(changedHost){
 const pendingPolls = new Map();
 const pendingNotices = new Map();
 function refreshNotices(host, scheduled) {
+  if (host.consoleAllowed===false) return;
   if (pendingNotices.has(host.id)) return pendingNotices.get(host.id);
   const station = state[host.id];
   if (scheduled && Date.now() < station.nextNotices) return;
@@ -477,6 +481,7 @@ function refreshNotices(host, scheduled) {
   return pending;
 }
 function refreshHost(host, scheduled=false) {
+  if (host.consoleAllowed===false) return;
   if (pendingPolls.has(host.id)) return pendingPolls.get(host.id);
   const station = state[host.id];
   if (scheduled && Date.now() < station.nextRetry) return;
@@ -497,9 +502,10 @@ function refreshHost(host, scheduled=false) {
 function refresh(scheduled=false) {
   if (operating || !navigator.onLine || initialMachine) return Promise.resolve();
   globalThis.DFTDeviceNotices?.sync();
-  const work = hosts.map(host=>refreshNotices(host,scheduled));
+  const permitted=hosts.filter(host=>host.consoleAllowed!==false);
+  const work = permitted.map(host=>refreshNotices(host,scheduled));
   DFTSync.check();
-  work.push(...hosts.map(host=>refreshHost(host,scheduled)));
+  work.push(...permitted.map(host=>refreshHost(host,scheduled)));
   return Promise.allSettled(work);
 }
 function schedule() {
@@ -523,6 +529,7 @@ function select(section, keepFilter = false) {
   const menu = menus.find(([id]) => id === section) || menus[0];
   tab = menu[0];
   if (tab !== 'settings') $('management-access').open=false;
+  else if (!$('settings-permissions').hidden) $('management-access').open=true;
 
   const work = workViews.includes(tab);
   const scoped = work || tab === 'notifications' || tab === 'settings';

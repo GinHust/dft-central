@@ -6,6 +6,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from unittest.mock import patch
 import urllib.error
@@ -54,6 +55,24 @@ class NoticePresentationTests(unittest.TestCase):
             self.assertIsNotNone(access.lookup(child))
             self.assertTrue(access.revoke(device['code']))
             self.assertIsNone(access.lookup(child))
+
+    def test_paired_requests_and_old_pending_cleanup(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root=pathlib.Path(folder)
+            (root / '.central-admin.json').write_text('{"email":"linhnh.pt@gmail.com"}')
+            access=BrowserAccess(root)
+            admin_key='Bearer dftb1.'+'A'*43
+            child_key='Bearer dftb1.'+'B'*43
+            access.redeem(ORIGIN,access.invite(ORIGIN,'linhnh.pt@gmail.com'),admin_key,'Admin')
+            ticket=access.invite(ORIGIN,'linhnh.pt@gmail.com',access.digest(ORIGIN,admin_key),batch='f'*32)
+            self.assertEqual(access.redeem(ORIGIN,ticket,child_key,'iPhone mới','e'*32)[0],410)
+            self.assertEqual(access.redeem(ORIGIN,ticket,child_key,'iPhone mới','f'*32)[0],202)
+            row=next(device for device in access.devices() if device['name']=='iPhone mới')
+            self.assertEqual(row['batch'],'f'*32)
+            self.assertGreater(row['created'],0)
+            with patch('central_auto.time.time',return_value=time.time()+86401):
+                self.assertEqual(access.purge_pending(),1)
+            self.assertFalse(any(device['name']=='iPhone mới' for device in access.devices()))
 
 ORIGIN = 'https://example.github.io'
 
@@ -260,6 +279,35 @@ class AutoConnectionTests(unittest.TestCase):
         self.assertEqual(read(child),401)
         self.assertEqual(claim(pending,sibling)[0],410)
 
+    def test_six_digit_code_expires_and_coadmin_can_grant(self):
+        from central_auto import BrowserAccess
+        (self.root / '.central-admin.json').write_text('{"email":"linhnh.pt@gmail.com"}')
+        access=BrowserAccess(self.root)
+        owner='Bearer dftb1.'+'A'*43
+        child='Bearer dftb1.'+'B'*43
+        grandchild='Bearer dftb1.'+'C'*43
+        bootstrap=access.invite(ORIGIN,'linhnh.pt@gmail.com')
+        self.assertEqual(access.redeem(ORIGIN,bootstrap,owner,'Desktop')[0],200)
+        admin_digest=access.digest(ORIGIN,owner)
+        access.invite(ORIGIN,'linhnh.pt@gmail.com',admin_digest,batch='f'*32,code='003719')
+        self.assertEqual(access.redeem(ORIGIN,'003719',child,'iPad')[0],202)
+        row=next(item for item in access.devices() if item['name']=='iPad')
+        self.assertEqual(row['batch'],'f'*32)
+        self.assertFalse(row['admin'])
+        self.assertTrue(access.approve_device(row['code']))
+        self.assertTrue(access.set_admin(row['code'],True))
+        self.assertTrue(access.is_admin(access.digest(ORIGIN,child)))
+        access.invite(ORIGIN,'linhnh.pt@gmail.com',access.digest(ORIGIN,child),code='920145')
+        self.assertEqual(access.redeem(ORIGIN,'920145',grandchild,'iPhone')[0],202)
+        self.assertTrue(access.set_admin(row['code'],False))
+        with self.assertRaises(PermissionError):
+            access.invite(ORIGIN,'linhnh.pt@gmail.com',access.digest(ORIGIN,child),code='111222')
+        with access.connect() as db:
+            db.execute('UPDATE invitations SET expires=? WHERE digest=?',
+                       (int(time.time())-1,access.invitation_digest(ORIGIN,'920145')))
+        self.assertEqual(access.redeem(ORIGIN,'920145','Bearer dftb1.'+'D'*43,'New')[0],410)
+        self.assertEqual(access.redeem(ORIGIN,'003719',child,'iPad')[0],200)
+
     def test_local_owner_on_a_monitor_without_tailnet_logins(self):
         (self.root / '.central-users.json').write_text('[]')
         api='/api/central-browser'
@@ -304,7 +352,7 @@ class AutoConnectionTests(unittest.TestCase):
         self.assertEqual(self.request(route,user='',body={'action':'pair'})[0],400)
         self.assertEqual(self.request(route,user='',extra=auth,body={'action':'link','ticket':'X'*43})[0],410)
         self.assertEqual(self.request('/api/central-detail',user='',extra=auth)[0],401)
-        self.assertEqual(self.request(route,user='',extra=auth,body=body)[2],{'approved':True})
+        self.assertEqual(self.request(route,user='',extra=auth,body=body)[2],{'approved':True,'admin':False})
         self.assertEqual(self.request(route,user='',extra=auth,body=body)[0],200)
         self.assertEqual(self.request(route,user='',extra=other,body=body)[0],410)
         with access.connect() as db:
@@ -453,8 +501,20 @@ class AutoConnectionTests(unittest.TestCase):
         self.assertEqual(self.request('/api/central-devices',user='',extra={'Authorization':child_key},
                                       body={'action':'revoke','code':device['code']})[0],403)
         self.assertEqual(self.request('/api/central-devices',user='',extra={'Authorization':admin_key},
+                                      body={'action':'promote','code':device['code']})[0],200)
+        self.assertEqual(self.request('/api/central-devices',user='',extra={'Authorization':child_key})[0],200)
+        self.assertEqual(self.request('/api/central-devices',user='',extra={'Authorization':admin_key},
+                                      body={'action':'demote','code':device['code']})[0],200)
+        self.assertEqual(self.request('/api/central-devices',user='',extra={'Authorization':child_key})[0],403)
+        self.assertEqual(self.request('/api/central-devices',user='',extra={'Authorization':admin_key},
                                       body={'action':'revoke','code':device['code']})[0],200)
         self.assertEqual(self.request('/api/central-overview',user='',extra={'Authorization':child_key})[0],401)
+        second_ticket=access.invite(ORIGIN,'linhnh.pt@gmail.com',parent,batch='e'*32)
+        access.redeem(ORIGIN,second_ticket,child_key,'Yêu cầu cũ','e'*32)
+        with access.connect() as db:
+            db.execute('UPDATE devices SET created=0 WHERE name=?',('Yêu cầu cũ',))
+        self.assertEqual(self.request('/api/central-devices',user='',extra={'Authorization':admin_key},
+                                      body={'action':'purge'})[2],{'deleted':1})
 
     def test_framing_only_changes_original_document(self):
         handler = self.server.RequestHandlerClass

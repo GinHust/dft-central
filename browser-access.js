@@ -46,7 +46,7 @@ globalThis.DFTBrowser = (() => {
   function forget(key) {
     try {localStorage.removeItem(key);} catch {}
   }
-  async function stage(host,ticket,name) {
+  async function stage(host,ticket,name,batch='') {
     const bytes = new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(ticket)));
     const linkId = Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('');
     if (store.get(sessionKey(host))?.approved && store.get(sessionKey(host))?.linkId === linkId) return true;
@@ -54,7 +54,7 @@ globalThis.DFTBrowser = (() => {
     if (store.get(key)?.ticket === ticket) return;
     const secret = crypto.getRandomValues(new Uint8Array(32));
     const encoded = btoa(String.fromCharCode(...secret)).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,'');
-    save(key,{ticket,linkId,name,credential:'dftb1.'+encoded,until:Date.now()+86400000});
+    save(key,{ticket,linkId,name,batch,credential:'dftb1.'+encoded,until:Date.now()+(/^[0-9]{6}$/.test(ticket)?120000:86400000)});
   }
   async function exchange(host,entry,isInvite) {
     const controller = new AbortController(), timeout = setTimeout(()=>controller.abort(),7000);
@@ -62,7 +62,7 @@ globalThis.DFTBrowser = (() => {
       return await fetch(host.url+'/api/central-browser',{
         method:isInvite?'POST':'GET',credentials:'omit',redirect:'error',cache:'no-store',signal:controller.signal,
         headers:{Authorization:'Bearer '+entry.credential,...(isInvite?{'Content-Type':'application/json'}:{})},
-        body:isInvite ? JSON.stringify({action:'link',ticket:entry.ticket,name:entry.name}) : undefined
+        body:isInvite ? JSON.stringify({action:'link',ticket:entry.ticket,name:entry.name,batch:entry.batch||''}) : undefined
       }).then(async response=>{
         const data=response.status===200 ? await response.json() : {};
         return {status:response.status,approved:response.status===200 && data.approved===true,admin:data.admin===true};
@@ -91,6 +91,7 @@ globalThis.DFTBrowser = (() => {
         changed(host);
         return 'approved';
       } else if (pending && result.status===202) {
+        if (!entry.claimed) save(key,{...entry,claimed:true,until:Date.now()+86400000});
         setState(host,'Đã gửi yêu cầu; đang chờ admin duyệt.');
         report('Thiết bị đang chờ admin duyệt trên '+host.name+'.',host);
         return 'pending';
@@ -128,13 +129,16 @@ globalThis.DFTBrowser = (() => {
   }
   function parseTickets(fragment) {
     const tickets = fragment.split('~');
+    const matchBatch = /^b[.]([a-f0-9]{32})$/.exec(tickets.at(-1));
+    const batch = matchBatch ? matchBatch[1] : '';
+    if (matchBatch) tickets.pop();
     const seen = new Set();
     return tickets.map(value=>{
       const match = /^([a-z0-9_-]+)[.]([A-Za-z0-9_-]{43})$/.exec(value);
       const host = match && hosts.find(h=>h.id===match[1]);
       if (!host || seen.has(host.id)) throw Error('Liên kết điều khiển không hợp lệ.');
       seen.add(host.id);
-      return {host,ticket:match[2]};
+      return {host,ticket:match[2],batch};
     });
   }
   async function accept(fragment,name) {
@@ -143,8 +147,8 @@ globalThis.DFTBrowser = (() => {
     openedInvite = true;
     preparing = true;
     try {
-      for (const {host,ticket} of entries) {
-        const prepare = async()=>{const alreadyLinked=await stage(host,ticket,name);return alreadyLinked ? 'approved' : resume(host);};
+      for (const {host,ticket,batch} of entries) {
+        const prepare = async()=>{const alreadyLinked=await stage(host,ticket,name,batch);return alreadyLinked ? 'approved' : resume(host);};
         const result = navigator.locks ? await navigator.locks.request('dft-link:'+host.url,prepare) : await prepare();
         if (result==='invalid') throw Error('Liên kết '+host.name+' không được chấp nhận. Hãy tạo liên kết mới.');
         (result==='approved' ? ready : pending).push(host.name);
@@ -167,6 +171,21 @@ globalThis.DFTBrowser = (() => {
     if (url.origin!==home.origin || (url.pathname!==home.pathname && url.pathname!==home.pathname+'index.html') ||
         url.username || url.password || !/^#(manage|connect)=/.test(url.hash)) throw Error('Liên kết không thuộc DFT Console này.');
     return accept(url.hash.slice(url.hash.indexOf('=')+1),name);
+  }
+  async function importCode(code,name) {
+    if (!/^[0-9]{6}$/.test(code)) throw Error('Nhập mã gồm đúng 6 số.');
+    openedInvite=true;
+    const results=await Promise.allSettled(hosts.map(async host=>{
+      const work=async()=>{await stage(host,code,name);return resume(host);};
+      const result=navigator.locks ? await navigator.locks.request('dft-link:'+host.url,work) : await work();
+      nextTry.delete(host.id);
+      return {host,result};
+    }));
+    const valid=results.filter(item=>item.status==='fulfilled' && item.value.result!=='invalid');
+    if (!valid.length) throw Error('Mã không hợp lệ hoặc đã hết hạn. Hãy tạo mã mới trên máy admin.');
+    poll();
+    return {ready:valid.filter(item=>item.value.result==='approved').map(item=>item.value.host.name),
+      pending:valid.filter(item=>item.value.result!=='approved').map(item=>item.value.host.name)};
   }
   function start() {
     void applyInvite();
@@ -194,5 +213,5 @@ globalThis.DFTBrowser = (() => {
     }
     return result;
   }
-  return {start,credential,status,verify,pending:host=>!!store.get(pendingKey(host)),importLink,takeOffer(){const link=offer;offer=undefined;return link;},preparing:()=>preparing || invitation!==undefined};
+  return {start,credential,status,verify,pending:host=>!!store.get(pendingKey(host)),importLink,importCode,takeOffer(){const link=offer;offer=undefined;return link;},preparing:()=>preparing || invitation!==undefined};
 })();

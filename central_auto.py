@@ -68,7 +68,15 @@ class BrowserAccess:
                     db.execute('ALTER TABLE devices ADD COLUMN approved INTEGER NOT NULL DEFAULT 1')
                 if 'admin' not in columns:
                     db.execute('ALTER TABLE devices ADD COLUMN admin INTEGER NOT NULL DEFAULT 0')
+                if 'batch' not in columns:
+                    db.execute('ALTER TABLE devices ADD COLUMN batch TEXT')
+                if 'created' not in columns:
+                    db.execute('ALTER TABLE devices ADD COLUMN created INTEGER NOT NULL DEFAULT 0')
                 db.execute('CREATE TABLE IF NOT EXISTS invitations (digest TEXT PRIMARY KEY, login TEXT NOT NULL, expires INTEGER NOT NULL, claimed_by TEXT)')
+                invite_columns = {row[1] for row in db.execute('PRAGMA table_info(invitations)')}
+                if 'batch' not in invite_columns:
+                    db.execute('ALTER TABLE invitations ADD COLUMN batch TEXT')
+                db.execute('CREATE TABLE IF NOT EXISTS code_attempts (id INTEGER PRIMARY KEY CHECK (id=1), until INTEGER NOT NULL, failures INTEGER NOT NULL)')
                 db.execute('CREATE TABLE IF NOT EXISTS delegations (ticket TEXT PRIMARY KEY, parent TEXT NOT NULL, child TEXT UNIQUE)')
                 yield db
         finally:
@@ -84,42 +92,57 @@ class BrowserAccess:
     def invitation_digest(origin, ticket):
         return hashlib.sha256((origin + '\ninvite\n' + ticket).encode()).hexdigest()
 
-    def invite(self, origin, login, parent=None):
+    def invite(self, origin, login, parent=None, batch='', code=None):
         if login != LOCAL_OPERATOR and login != admin_email(self.root) and login not in allowed_users(self.root):
             raise ValueError('Tài khoản chưa được cấu hình trên monitor.')
-        ticket = secrets.token_urlsafe(32)
+        if not isinstance(batch,str) or (batch and not re.fullmatch(r'[a-f0-9]{32}',batch)):
+            raise ValueError('Nhóm cấp quyền không hợp lệ.')
+        if code is not None and (not isinstance(code,str) or not re.fullmatch(r'[0-9]{6}',code)):
+            raise ValueError('Mã cấp quyền phải có 6 số.')
+        ticket = code if code is not None else secrets.token_urlsafe(32)
         now = int(time.time())
         with self.connect() as db:
             db.execute('BEGIN IMMEDIATE')
             if parent:
-                owner = db.execute('SELECT login FROM devices WHERE digest=?', (parent,)).fetchone()
+                owner = db.execute('SELECT login,admin FROM devices WHERE digest=?', (parent,)).fetchone()
                 child = db.execute('SELECT 1 FROM delegations WHERE child=?', (parent,)).fetchone()
-                if not owner or owner[0] != login or child:
+                if not owner or owner[0] != login or (child and not owner[1]):
                     raise PermissionError()
             db.execute('DELETE FROM invitations WHERE expires<=? AND claimed_by IS NULL', (now,))
             db.execute('DELETE FROM delegations WHERE child IS NULL AND ticket NOT IN (SELECT digest FROM invitations)')
             digest = self.invitation_digest(origin, ticket)
-            db.execute('INSERT INTO invitations VALUES (?,?,?,NULL)', (digest, login, now+600))
+            db.execute('INSERT INTO invitations (digest,login,expires,claimed_by,batch) VALUES (?,?,?,NULL,?)', (digest, login, now+(120 if code is not None else 600),batch or None))
             if parent:
                 db.execute('INSERT INTO delegations VALUES (?,?,NULL)', (digest, parent))
         return ticket
 
-    def redeem(self, origin, ticket, authorization, name=''):
+    def redeem(self, origin, ticket, authorization, name='', batch=''):
         device = self.digest(origin, authorization)
         if not admin_email(self.root) and not name:
             name = 'Thiết bị'
-        if not device or not isinstance(ticket,str) or not re.fullmatch(r'[A-Za-z0-9_-]{43}', ticket) or not isinstance(name,str) or not 1 <= len(name.strip()) <= 64:
+        numeric=isinstance(ticket,str) and re.fullmatch(r'[0-9]{6}',ticket)
+        if not device or not isinstance(ticket,str) or not (numeric or re.fullmatch(r'[A-Za-z0-9_-]{43}', ticket)) or not isinstance(name,str) or not 1 <= len(name.strip()) <= 64 or not isinstance(batch,str) or (batch and not re.fullmatch(r'[a-f0-9]{32}',batch)):
             return 400, {'error':'Liên kết không hợp lệ.'}
         digest = self.invitation_digest(origin, ticket)
         unavailable = 410, {'error':'Liên kết đã hết hạn hoặc đã được sử dụng.'}
+        now = int(time.time())
         if not self.database.is_file():
             return unavailable
         with self.connect() as db:
             db.execute('BEGIN IMMEDIATE')
-            invite = db.execute('SELECT login,expires,claimed_by FROM invitations WHERE digest=?',(digest,)).fetchone()
-            if not invite or (invite[1]<=time.time() and invite[2] != device) or (invite[0] != LOCAL_OPERATOR and invite[0] != admin_email(self.root) and invite[0] not in allowed_users(self.root)):
+            if numeric:
+                attempts=db.execute('SELECT until,failures FROM code_attempts WHERE id=1').fetchone()
+                if attempts and attempts[0]>now and attempts[1]>=20:
+                    return 429, {'error':'Quá nhiều lần nhập sai. Thử lại sau.'}
+            invite = db.execute('SELECT login,expires,claimed_by,batch FROM invitations WHERE digest=?',(digest,)).fetchone()
+            if numeric and (not invite or invite[1]<=now):
+                count=attempts[1]+1 if attempts and attempts[0]>now else 1
+                db.execute('INSERT OR REPLACE INTO code_attempts VALUES (1,?,?)',(attempts[0] if attempts and attempts[0]>now else now+120,count))
+            if not invite or (not numeric and invite[3] != (batch or None)) or (invite[1]<=time.time() and invite[2] != device) or (invite[0] != LOCAL_OPERATOR and invite[0] != admin_email(self.root) and invite[0] not in allowed_users(self.root)):
                 return unavailable
-            login, _, claimed = invite
+            login, _, claimed, _ = invite
+            if numeric:
+                batch=invite[3] or ''
             parent = db.execute('SELECT parent FROM delegations WHERE ticket=?',(digest,)).fetchone()
             if parent and not db.execute('SELECT 1 FROM devices WHERE digest=? AND login=?',(parent[0],login)).fetchone():
                 return unavailable
@@ -137,8 +160,8 @@ class BrowserAccess:
                         break
                 approved = 0 if parent and admin_email(self.root) else 1
                 is_admin = int(bool(admin_email(self.root) and not parent and login == admin_email(self.root)))
-                db.execute('INSERT INTO devices (digest,code,expires,login,name,approved,admin) VALUES (?,?,0,?,?,?,?)',
-                           (device,code,login,name.strip(),approved,is_admin))
+                db.execute('INSERT INTO devices (digest,code,expires,login,name,approved,admin,batch,created) VALUES (?,?,0,?,?,?,?,?,?)',
+                           (device,code,login,name.strip(),approved,is_admin,batch or None,now))
                 db.execute('UPDATE delegations SET child=? WHERE ticket=?',(device,digest))
                 db.execute('UPDATE invitations SET claimed_by=? WHERE digest=?',(device,digest))
         return (202, {'approved':False}) if parent and admin_email(self.root) else (200, {'approved':True,'admin':bool(is_admin)})
@@ -168,9 +191,26 @@ class BrowserAccess:
 
     def devices(self):
         with self.connect() as db:
-            return [{'code':code,'name':name,'approved':bool(approved),'admin':bool(admin)}
-                    for code,name,approved,admin in db.execute(
-                        'SELECT code,name,approved,admin FROM devices ORDER BY approved,name')]
+            return [{'code':code,'name':name,'approved':bool(approved),'admin':bool(admin),'primary':bool(admin and not delegated),
+                     'batch':batch,'created':created}
+                    for code,name,approved,admin,batch,created,delegated in db.execute(
+                        'SELECT d.code,d.name,d.approved,d.admin,d.batch,d.created,EXISTS(SELECT 1 FROM delegations WHERE child=d.digest) FROM devices d ORDER BY d.approved,d.name,d.created DESC')]
+
+    def set_admin(self, code, enabled):
+        with self.connect() as db:
+            return db.execute('UPDATE devices SET admin=? WHERE code=? AND approved=1 AND digest IN (SELECT child FROM delegations)',
+                              (int(enabled),code)).rowcount == 1
+
+    def purge_pending(self, older_than=86400):
+        cutoff=int(time.time())-older_than
+        with self.connect() as db:
+            db.execute('BEGIN IMMEDIATE')
+            digests=[row[0] for row in db.execute('SELECT digest FROM devices WHERE approved=0 AND created<=?',(cutoff,))]
+            for digest in digests:
+                db.execute('DELETE FROM invitations WHERE digest IN (SELECT ticket FROM delegations WHERE child=?)',(digest,))
+                db.execute('DELETE FROM delegations WHERE child=?',(digest,))
+                db.execute('DELETE FROM devices WHERE digest=? AND approved=0',(digest,))
+            return len(digests)
 
     def approve_device(self, code):
         with self.connect() as db:
@@ -661,7 +701,7 @@ def install(handler, source_file, origin, snapshot, ui_version):
                 return reply(self, 403, {'error':'Origin denied'})
             try:
                 length = int(self.headers.get('Content-Length', '0'))
-                if self.headers.get_content_type() != 'application/json' or not 0 < length <= 256:
+                if self.headers.get_content_type() != 'application/json' or not 0 < length <= 512:
                     return reply(self, 400, {'error':'Yêu cầu liên kết không hợp lệ.'})
                 body = json.loads(self.rfile.read(length))
                 if isinstance(body,dict) and body.get('action') == 'invite':
@@ -682,13 +722,13 @@ def install(handler, source_file, origin, snapshot, ui_version):
                     if not login:
                         return reply(self, 401, {'error':'Chỉ phiên quản lý được cấp liên kết.'})
                     try:
-                        ticket = browsers.invite(origin, login, parent)
+                        ticket = browsers.invite(origin, login, parent, body.get('batch',''),body.get('code'))
                     except PermissionError:
                         return reply(self, 403, {'error':'Hãy tạo liên kết từ thiết bị quản lý ban đầu.'})
-                    return reply(self, 200, {'ticket':ticket,'expires_in':600})
+                    return reply(self, 200, {'ticket':ticket,'expires_in':120 if body.get('code') is not None else 600})
                 if not isinstance(body,dict) or body.get('action')!='link':
                     return reply(self, 400, {'error':'Hãy dùng liên kết kết nối từ chủ máy.'})
-                return reply(self, *browsers.redeem(origin,body.get('ticket'),self.headers.get('Authorization',''),body.get('name','')))
+                return reply(self, *browsers.redeem(origin,body.get('ticket'),self.headers.get('Authorization',''),body.get('name',''),body.get('batch','')))
             except (TypeError, ValueError):
                 return reply(self, 400, {'error':'Yêu cầu duyệt không hợp lệ.'})
             except (OSError, sqlite3.Error):
@@ -701,13 +741,20 @@ def install(handler, source_file, origin, snapshot, ui_version):
                 if not 0 < length <= 256:
                     raise ValueError()
                 body = json.loads(self.rfile.read(length))
+                if not isinstance(body,dict):
+                    raise ValueError()
+                if body.get('action') == 'purge':
+                    return reply(self, 200, {'deleted':browsers.purge_pending()})
                 code, action = body['code'], body['action']
                 if not isinstance(code,str) or not re.fullmatch(r'[A-HJ-NP-Z2-9]{8}',code):
                     raise ValueError()
                 row = next((item for item in browsers.devices() if item['code']==code),None)
-                if not row or row['admin'] or action not in ('approve','revoke'):
+                if not row or row['primary'] or action not in ('approve','revoke','promote','demote'):
                     return reply(self, 403, {'error':'Thiết bị không thể thay đổi.'})
-                changed = browsers.approve_device(code) if action=='approve' else browsers.revoke(code)
+                changed = (browsers.approve_device(code) if action=='approve' else
+                           browsers.set_admin(code,True) if action=='promote' and not row['admin'] else
+                           browsers.set_admin(code,False) if action=='demote' and row['admin'] else
+                           browsers.revoke(code) if action=='revoke' else False)
                 return reply(self, 200 if changed else 409, {'updated':changed})
             except (ValueError, TypeError, KeyError):
                 return reply(self, 400, {'error':'Yêu cầu thiết bị không hợp lệ.'})
