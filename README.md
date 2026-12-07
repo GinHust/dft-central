@@ -1,4 +1,4 @@
-DFT Console v26.37
+DFT Console v26.38
 
 Chạm tên **PC** hoặc **truong** trên thẻ Tổng quan để mở trực tiếp ứng dụng gốc trong cùng cửa sổ. Các lối tắt đã lưu [PC](https://ginhust.github.io/dft-central/?may=pc) và [truong](https://ginhust.github.io/dft-central/?may=truong) cũng chuyển đến ứng dụng tương ứng.
 
@@ -13,7 +13,7 @@ Trung tâm điều khiển đa máy chủ:
 - Quản lý tác vụ, Hàng đợi TSP, Lịch sử tính toán và Tiến trình MPI cùng với Thông báo và Cài đặt có ba phạm vi: Toàn hệ thống, PC và truong. Ở phạm vi tổng hợp, tên máy xuất hiện cạnh mã tác vụ; mỗi lệnh và mỗi lần xóa lịch sử đều nhắm đến một máy cụ thể. Khi chuyển mục, Console giữ máy đang chọn. Nút **Xóa lịch sử** yêu cầu xác nhận tên máy và số bản ghi đã kết thúc. Tệp kết quả vẫn nằm trên máy. Hộp thư chung tiếp tục nhận tin mọi máy khi đang xem một máy riêng.
 - Trên Tổng quan, nhấn tên máy để mở ứng dụng gốc. Tên thư mục đang chạy và thư mục đầu hàng đợi hiển thị bằng Arial nét thường, tự ngắt dòng trên điện thoại. Nhấn vào số **Đang chờ** để xem hàng đợi của máy trong Console.
 - Điều khiển tác vụ tái sử dụng `/api/central-control`: dừng/xóa, giữ, tiếp tục, chạy lại, đổi thứ tự và hoán đổi. MPI được đọc từ `/api/central-detail`; nút dừng MPI điều khiển tác vụ DFT tương ứng, không tự thêm API kill PID chưa có trên máy chủ. Hàng đợi gửi kèm thứ tự dự kiến để giữ nguyên cơ chế kiểm tra xung đột của backend.
-- Monitor nhận diện thêm script chạy trực tiếp bằng `python3 script.py` hoặc `python3 -m module` của cùng tài khoản từ `/proc`. Console hiển thị tên script/module, thư mục làm việc, thời gian và số tiến trình cùng script. Các dòng này là **chỉ xem**; nút điều khiển TSP không áp dụng cho chúng. Không thể suy ra tên script từ `python3 -c` hoặc từ tiến trình thuộc tài khoản khác.
+- Monitor nhận diện thêm script chạy trực tiếp bằng `python3 script.py` hoặc `python3 -m module` của cùng tài khoản từ `/proc`. Console hiển thị tên script/module, thư mục làm việc, thời gian và số tiến trình cùng script. PC bỏ qua tiến trình nền `autowifi.py`. Các dòng này là **chỉ xem**; nút điều khiển TSP không áp dụng cho chúng. Không thể suy ra tên script từ `python3 -c` hoặc từ tiến trình thuộc tài khoản khác.
 - Giao diện riêng của máy dùng địa chỉ HTTPS gốc và chức năng do máy chủ cung cấp. Nút Quay lại của trình duyệt đưa về Console. Console giữ màn hình nhập liệu khi cài bản cập nhật ứng dụng.
 - Một máy mất kết nối không chặn kết quả của máy khác. Trang Tổng quan đánh dấu dữ liệu cũ và chỉ cộng số liệu của máy trực tuyến.
 - Desktop từ 1101 px sử dụng Grid/Flex với `100dvh`, không cuộn toàn trang. Bảng tác vụ, MPI, danh sách thông báo và vùng nội dung dài có cuộn riêng. Điện thoại/máy tính bảng tiếp tục cuộn trang. Font thống nhất `Arial, "Segoe UI", sans-serif`, bao gồm SVG và hộp thoại xác nhận.

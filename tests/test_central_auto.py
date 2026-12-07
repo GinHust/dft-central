@@ -27,7 +27,8 @@ class NoticePresentationTests(unittest.TestCase):
             work=proc / 'calculation'
             work.mkdir()
             uid=proc.stat().st_uid
-            for pid,script in [('999001','strain.py'),('999002','strain.py'),('999003','monitor.py')]:
+            for pid,script in [('999001','strain.py'),('999002','strain.py'),('999003','monitor.py'),
+                               ('999004','autowifi.py')]:
                 process=proc / pid
                 process.mkdir()
                 (process / 'cmdline').write_bytes(('python3\0'+script+'\0').encode())
@@ -36,7 +37,8 @@ class NoticePresentationTests(unittest.TestCase):
                 (process / 'stat').write_text(pid+' (python3) '+ ' '.join(fields))
             with patch('central_auto.os.readlink',return_value=str(work)),\
                  patch('central_auto.os.sysconf',return_value=100,create=True):
-                jobs=python_process_jobs(proc,uid=uid)
+                self.assertEqual(len(python_process_jobs(proc,uid=uid)),2)
+                jobs=python_process_jobs(proc,uid=uid,exclude_names={'autowifi.py'})
             self.assertEqual(len(jobs),1)
             self.assertEqual(jobs[0]['command'],'python3 strain.py')
             self.assertEqual(jobs[0]['process_count'],2)

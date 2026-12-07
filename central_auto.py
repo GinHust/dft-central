@@ -366,7 +366,7 @@ def shared_job_rows(sample):
     return rows
 
 
-def python_process_jobs(proc=pathlib.Path('/proc'), monitor_file=None, uid=None):
+def python_process_jobs(proc=pathlib.Path('/proc'), monitor_file=None, uid=None, exclude_names=()):
     """List current user's real Python scripts without inventing TSP control IDs."""
     try:
         if uid is None:
@@ -402,6 +402,8 @@ def python_process_jobs(proc=pathlib.Path('/proc'), monitor_file=None, uid=None)
                 if script.suffix.lower() not in ('.py','.pyw','.pyz'):
                     continue
                 script=(cwd / script).resolve() if not script.is_absolute() else script.resolve()
+                if script.name.casefold() in exclude_names:
+                    continue
                 if monitor_file and script==pathlib.Path(monitor_file).resolve():
                     continue
                 if script.name.startswith('.monitor-') or script.name in ('monitor.py','central_auto.py','upgrade_auto.py'):
@@ -470,7 +472,8 @@ def install(handler, source_file, origin, snapshot, ui_version):
             return sample
         with process_lock:
             if time.monotonic()>=process_cache['until']:
-                process_cache['jobs']=python_process_jobs(monitor_file=source_file)
+                process_cache['jobs']=python_process_jobs(monitor_file=source_file,
+                    exclude_names={'autowifi.py'} if pc_host else ())
                 process_cache['until']=time.monotonic()+1
             detected=list(process_cache['jobs'])
         existing=sample.get('jobs')
@@ -505,6 +508,7 @@ def install(handler, source_file, origin, snapshot, ui_version):
     browsers = BrowserAccess(root)
     monitor = vars(sys.modules[handler.__module__])
     machine_id = (urlsplit(monitor.get('PUSH_ORIGIN') or '').hostname or '').split('.')[0]
+    pc_host = machine_id.casefold()=='pc' or root.parent.name.casefold()=='pc'
     machine = {'pc':'PC', 'truong':'truong'}.get(machine_id.casefold(),machine_id.upper())
     deliver = monitor.get('delivery_payload')
     native_payload = monitor.get('make_push_payload')
