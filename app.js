@@ -164,7 +164,7 @@ addEventListener('dft-browser-change',event=>{
   refreshAccess(hosts.find(item=>item.id===event.detail));
 });
 async function fetchHost(host,origin,path,body,timeoutMs=8000) {
-  const signed = origin === host.url && path !== '/api/central-overview-push';
+  const signed = origin === host.url && path !== '/api/central-overview-push' && path !== '/api/central-gate';
   const browserKey = signed ? DFTBrowser.credential(host) : null;
   const legacy = signed && !host.consoleLocked && path !== '/api/central-preferences' ? store.get('token:'+host.id) : null;
   const useLegacy = legacy && legacyFirst.has(host.id);
