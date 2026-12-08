@@ -726,6 +726,24 @@ renderDisk=function(disk){
   $('disk').closest('.resource').title=folder==='—'?'Chưa xác định được thư mục tính toán':folder;
 };
 let terminalSubmitRows=[],terminalSubmitBusy=false,terminalSubmitSignature='';
+const renderTspCurrent=renderCurrent;
+renderCurrent=function(snapshot){
+  renderTspCurrent(snapshot);
+  const running=terminalSubmitRows.filter(job=>job.state==='running');
+  if(!running.length)return;
+  const target=$('current-folders');
+  target.querySelector('.current-empty')?.remove();
+  const shown=new Set((snapshot.active_directories||[]).map(item=>String(item.job_id)));
+  for(const job of running){
+    if(shown.has(String(job.id)))continue;
+    const box=el('div',undefined,'current-item terminal-current-item');
+    const folder=el('div',job.directory||'Chưa xác định được thư mục','current-path terminal-current-path');
+    folder.title=job.directory||'';
+    box.append(el('div','Ngoài TSP · '+(job.command||'Lệnh terminal'),'current-meta terminal-current-command'));
+    box.append(folder);
+    target.append(box);
+  }
+};
 async function removeTerminalHistory(rows){
   if(!rows.length||!await confirmAction('Xóa '+rows.length+' bản ghi submit ngoài TSP? Tệp tính toán vẫn được giữ trên máy.'))return;
   const keys=rows.map(j=>j.history_key);
@@ -742,6 +760,7 @@ async function refreshTerminalSubmits(){
     terminalSubmitSignature=signature;terminalSubmitRows=rows;
     put('terminal-submit-count',rows.length);
     if(data&&!data.queue_error)put('running',data.jobs.filter(j=>state(j)==='running').length+rows.filter(j=>j.state==='running').length);
+    if(data)renderCurrent(data);
     if(!editing&&!moving)renderJobs();
   }catch(e){$('terminal-submits').title='Chưa đọc được lệnh submit ngoài TSP: '+e.message}
   finally{terminalSubmitBusy=false}
@@ -753,6 +772,8 @@ async function refreshTerminalSubmits(){
              '#terminal-submits{display:inline-flex;gap:4px;align-items:center;white-space:nowrap;color:#185b50;font:600 13px Arial,"Segoe UI",sans-serif}'
              '.terminal-source{color:#167365;font:700 11px Arial,"Segoe UI",sans-serif;white-space:nowrap}'
              '.terminal-submit-remove{font:600 12px Arial,"Segoe UI",sans-serif;padding:4px 7px}'
+             '.terminal-current-path{font-weight:500;letter-spacing:0;font-size:clamp(16px,1.65vw,24px)}'
+             '.terminal-current-command{font:500 13px Arial,"Segoe UI",sans-serif;color:#e9fffb;overflow-wrap:anywhere}'
              '#disk-usage-detail{display:block;text-align:center;font:500 13px Arial,"Segoe UI",sans-serif;color:#3b5c66;padding:0 5px 5px}'
              '</style>')
     page=page.replace('</head>',style+'</head>',1)

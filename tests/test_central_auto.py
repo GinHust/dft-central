@@ -90,6 +90,8 @@ class NoticePresentationTests(unittest.TestCase):
         self.assertIn('/api/central-submits',updated)
         self.assertIn("const matching=[...terminalSubmitRows,...data.jobs].map(",updated)
         self.assertIn("j.source!=='process'&&['running','queued'",updated)
+        self.assertIn('const renderTspCurrent=renderCurrent;',updated)
+        self.assertIn("target.querySelector('.current-empty')?.remove()",updated)
         self.assertIn("diskLabel.textContent='Dung lượng'",updated)
         self.assertIn("renderGauge('temperature',sensor?.celsius,'°C',100)",updated)
         self.assertIn("renderGauge('disk',valid?100*used/total:null)",updated)
