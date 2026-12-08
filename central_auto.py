@@ -677,6 +677,7 @@ def patch_native_page(page):
     if not isinstance(page,str):
         return None
     footer = '<details><summary>Dữ liệu gốc Task Spooler</summary><pre id="raw" tabindex="0"></pre></details></div></section>'
+    header_bell = '<button id="push-bell" class="refresh" type="button"'
     update = 'if(!editing&&!moving&&revision===orderRevision)render(payload)'
     script = 'async function update(){'
     queue_changes = (
@@ -697,8 +698,14 @@ def patch_native_page(page):
         ("d.jobs.filter(j=>state(j)===s).length);",
          "d.jobs.filter(j=>state(j)===s).length+(s==='running'?terminalSubmitRows.filter(j=>j.state==='running').length:0));"),
     )
-    if any(page.count(anchor)!=1 for anchor in (footer,update,script,*[old for old,_ in queue_changes])):
+    if any(page.count(anchor)!=1 for anchor in (footer,header_bell,update,script,*[old for old,_ in queue_changes])):
         return None
+    home = ('<a id="dft-console-home" class="refresh" href="https://ginhust.github.io/dft-central/"'
+            ' title="Về Tổng quan DFT Console" aria-label="Về Tổng quan DFT Console">'
+            '<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor"'
+            ' stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
+            '<path d="M3 10 12 3l9 7v11h-7v-7h-4v7H3z"/></svg></a>')
+    page=page.replace(header_bell,home+header_bell,1)
     panel = '<span id="terminal-submits">Ngoài TSP: <b id="terminal-submit-count">0</b></span>'
     page=page.replace(footer,footer.replace('</div></section>',panel+'</div></section>'))
     for old,new in queue_changes:
@@ -727,8 +734,15 @@ renderDisk=function(disk){
 };
 let terminalSubmitRows=[],terminalSubmitBusy=false,terminalSubmitSignature='';
 const renderTspCurrent=renderCurrent;
+function compactCurrentPath(path){
+  const full=String(path||'');
+  return full.replace(/^\/home\/[^/]+(?:\/|$)/,'')||'.';
+}
 renderCurrent=function(snapshot){
   renderTspCurrent(snapshot);
+  for(const path of $('current-folders').querySelectorAll('.current-path')){
+    path.textContent=compactCurrentPath(path.title||path.textContent);
+  }
   const running=terminalSubmitRows.filter(job=>job.state==='running');
   if(!running.length)return;
   const target=$('current-folders');
@@ -737,9 +751,8 @@ renderCurrent=function(snapshot){
   for(const job of running){
     if(shown.has(String(job.id)))continue;
     const box=el('div',undefined,'current-item terminal-current-item');
-    const folder=el('div',job.directory||'Chưa xác định được thư mục','current-path terminal-current-path');
+    const folder=el('div',job.directory?compactCurrentPath(job.directory):'Chưa xác định được thư mục','current-path terminal-current-path');
     folder.title=job.directory||'';
-    box.append(el('div','Ngoài TSP · '+(job.command||'Lệnh terminal'),'current-meta terminal-current-command'));
     box.append(folder);
     target.append(box);
   }
@@ -773,7 +786,6 @@ async function refreshTerminalSubmits(){
              '.terminal-source{color:#167365;font:700 11px Arial,"Segoe UI",sans-serif;white-space:nowrap}'
              '.terminal-submit-remove{font:600 12px Arial,"Segoe UI",sans-serif;padding:4px 7px}'
              '.terminal-current-path{font-weight:500;letter-spacing:0;font-size:clamp(16px,1.65vw,24px)}'
-             '.terminal-current-command{font:500 13px Arial,"Segoe UI",sans-serif;color:#e9fffb;overflow-wrap:anywhere}'
              '#disk-usage-detail{display:block;text-align:center;font:500 13px Arial,"Segoe UI",sans-serif;color:#3b5c66;padding:0 5px 5px}'
              '</style>')
     page=page.replace('</head>',style+'</head>',1)

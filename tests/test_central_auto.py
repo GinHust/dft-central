@@ -72,6 +72,7 @@ class NoticePresentationTests(unittest.TestCase):
     def test_native_monitor_preserves_tsp_controls_and_separates_submits(self):
         controls="const canBulk=j=>['queued','finished','held'].includes(j.state);"
         page=('<html><head></head><body>'
+              '<button id="push-bell" class="refresh" type="button"></button>'
               '<details><summary>Dữ liệu gốc Task Spooler</summary><pre id="raw" tabindex="0"></pre></details></div></section>'
               "const matching=data.jobs.map("
               "visibleBulk=rows.filter(canBulk)"
@@ -87,11 +88,14 @@ class NoticePresentationTests(unittest.TestCase):
         self.assertIsNotNone(updated)
         self.assertIn(controls,updated)
         self.assertIn('id="terminal-submits"',updated)
+        self.assertIn('id="dft-console-home"',updated)
+        self.assertLess(updated.index('id="dft-console-home"'),updated.index('id="push-bell"'))
         self.assertIn('/api/central-submits',updated)
         self.assertIn("const matching=[...terminalSubmitRows,...data.jobs].map(",updated)
         self.assertIn("j.source!=='process'&&['running','queued'",updated)
         self.assertIn('const renderTspCurrent=renderCurrent;',updated)
         self.assertIn("target.querySelector('.current-empty')?.remove()",updated)
+        self.assertIn("full.replace(/^\\/home\\/[^/]+",updated)
         self.assertIn("diskLabel.textContent='Dung lượng'",updated)
         self.assertIn("renderGauge('temperature',sensor?.celsius,'°C',100)",updated)
         self.assertIn("renderGauge('disk',valid?100*used/total:null)",updated)

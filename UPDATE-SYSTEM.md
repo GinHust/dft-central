@@ -1,8 +1,12 @@
 # Cập nhật toàn bộ DFT Console
 
+## Nút Home và đường dẫn đang chạy (v26.49)
+
+Console và web gốc PC/truong có nút Home cạnh chuông thông báo. Trên web gốc, nút mở Tổng quan của DFT Console. Thẻ tác vụ đang thực thi chỉ hiện đường dẫn thư mục, lược bỏ tiền tố `/home/<tên người dùng>/` và không hiện dòng lệnh ngoài TSP. Gói monitor v26.49 tự kích hoạt cơ chế nạp lại mã nguồn của monitor khi cài; nếu máy không tự nạp, xác định đúng tiến trình phục vụ cổng 8080 trước khi khởi động lại.
+
 ## Lệnh ngoài TSP trên thẻ tác vụ đang chạy (v26.48)
 
-Web gốc PC và truong lấy lệnh ngoài TSP đang chạy từ cùng nguồn với bảng tác vụ, rồi hiển thị thư mục và lệnh trên thẻ **Tác vụ đang được thực thi**. Khi không còn tiến trình, thẻ trở lại trạng thái trống; nếu TSP và terminal cùng chạy, các mục được hiển thị riêng. Cài gói v26.48 và khởi động lại đúng tiến trình monitor trên từng máy. GitHub Pages không tự khởi động lại monitor ở PC hoặc truong.
+Web gốc PC và truong lấy lệnh ngoài TSP đang chạy từ cùng nguồn với bảng tác vụ, rồi hiển thị thư mục trên thẻ **Tác vụ đang được thực thi**. Từ v26.49, lệnh chỉ hiện trong bảng tác vụ. Khi không còn tiến trình, thẻ trở lại trạng thái trống; nếu TSP và terminal cùng chạy, các mục được hiển thị riêng. Cài gói v26.48 và khởi động lại đúng tiến trình monitor trên từng máy. GitHub Pages không tự khởi động lại monitor ở PC hoặc truong.
 
 ## Hàng đợi chung và nút Tổng quan (v26.47)
 
@@ -24,7 +28,7 @@ PC:
 
 ```sh
 cd "$(mktemp -d)"
-curl -fsSLo dft-monitor-update.pyz 'https://ginhust.github.io/dft-central/dft-monitor-update.pyz?v=26.48'
+curl -fsSLo dft-monitor-update.pyz 'https://ginhust.github.io/dft-central/dft-monitor-update.pyz?v=26.49'
 python3 dft-monitor-update.pyz --file /home/pc/JobMonitor/monitor.py
 systemctl --user restart qe-monitor.service
 ```
@@ -33,7 +37,7 @@ truong:
 
 ```sh
 cd "$(mktemp -d)"
-curl -fsSLo dft-monitor-update.pyz 'https://ginhust.github.io/dft-central/dft-monitor-update.pyz?v=26.48'
+curl -fsSLo dft-monitor-update.pyz 'https://ginhust.github.io/dft-central/dft-monitor-update.pyz?v=26.49'
 python3 dft-monitor-update.pyz --file /home/truong/JobMonitor/monitor.py
 systemctl --user list-units --type=service --all | grep -Ei 'monitor|dft|qe'
 ```
@@ -48,7 +52,7 @@ PC:
 
 ```sh
 cd "$(mktemp -d)"
-curl -fsSLo dft-monitor-update.pyz 'https://ginhust.github.io/dft-central/dft-monitor-update.pyz?v=26.48'
+curl -fsSLo dft-monitor-update.pyz 'https://ginhust.github.io/dft-central/dft-monitor-update.pyz?v=26.49'
 python3 dft-monitor-update.pyz --file /home/pc/JobMonitor/monitor.py
 systemctl --user restart qe-monitor.service
 ```
@@ -57,7 +61,7 @@ truong:
 
 ```sh
 cd "$(mktemp -d)"
-curl -fsSLo dft-monitor-update.pyz 'https://ginhust.github.io/dft-central/dft-monitor-update.pyz?v=26.48'
+curl -fsSLo dft-monitor-update.pyz 'https://ginhust.github.io/dft-central/dft-monitor-update.pyz?v=26.49'
 python3 dft-monitor-update.pyz --file /home/truong/JobMonitor/monitor.py
 systemctl --user list-units --type=service --all | grep -Ei 'monitor|dft|qe'
 ```
@@ -72,7 +76,7 @@ Mở Terminal trên PC bằng tài khoản `pc`:
 
 ```sh
 cd "$(mktemp -d)"
-curl -fsSLo dft-monitor-update.pyz 'https://ginhust.github.io/dft-central/dft-monitor-update.pyz?v=26.48'
+curl -fsSLo dft-monitor-update.pyz 'https://ginhust.github.io/dft-central/dft-monitor-update.pyz?v=26.49'
 python3 dft-monitor-update.pyz --file /home/pc/JobMonitor/monitor.py
 curl -fsS http://127.0.0.1:8080/ | grep -q 'central-process-history' && echo 'PC: đã có nút xóa lịch sử ngoài TSP'
 ```
@@ -83,7 +87,7 @@ Mở Terminal trên truong bằng tài khoản `truong`:
 
 ```sh
 cd "$(mktemp -d)"
-curl -fsSLo dft-monitor-update.pyz 'https://ginhust.github.io/dft-central/dft-monitor-update.pyz?v=26.48'
+curl -fsSLo dft-monitor-update.pyz 'https://ginhust.github.io/dft-central/dft-monitor-update.pyz?v=26.49'
 python3 dft-monitor-update.pyz --file /home/truong/JobMonitor/monitor.py
 curl -fsS http://127.0.0.1:8080/ | grep -q 'central-process-history' && echo 'truong: đã có nút xóa lịch sử ngoài TSP'
 ```
