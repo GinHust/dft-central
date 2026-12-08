@@ -6,7 +6,7 @@
   --cyan: #57d9f5;
   --shell:radial-gradient(ellipse at 2% 100%,#a6dff5,transparent 57%),linear-gradient(110deg,#e4f6ff,#f6fcff 42%,#bfe9fa 78%,#a9e8f3);
   --canvas:var(--lotus) right 12px bottom 6px / clamp(210px,23vw,415px) auto no-repeat,radial-gradient(ellipse at 99% 0%,#d2f4fd,transparent 55%),linear-gradient(142deg,#f3fbff,#fafdff 54%,#e9f7ff);
-  --lotus:url('./lotus.svg?v=26.46');
+  --lotus:url('./lotus.svg?v=26.47');
   --ink:#102947;
   --secondary:#304d68;
   --muted:#405c74;
@@ -223,6 +223,7 @@ button.job-heading:hover:not(:disabled) { color:#754204; background:transparent;
 .job-arrow { color:#175c9f; font-size:18px; line-height:1; }
 .job-name { margin-top:3px; overflow-wrap:anywhere; color:#15344d; font-size:clamp(16px,.94vw,18px); font-weight:400; line-height:1.35; }
 .job-name.missing-folder { color:var(--muted); font-size:15px; }
+.job-source { display:inline-block; margin-left:7px; padding:2px 6px; border-radius:6px; background:#dff5f0; color:#115d53; font-size:12px; font-weight:700; white-space:nowrap; }
 .last-job, .time { color:#334e68; font-size:14px; }
 .time { display:inline-flex; align-items:center; gap:4px; font-weight:600; white-space:nowrap; font-variant-numeric:tabular-nums; }
 .time .ico { width:14px; height:14px; }

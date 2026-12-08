@@ -70,10 +70,16 @@ class NoticePresentationTests(unittest.TestCase):
                              ('M999123',999001,'/home/pc/calc'))
 
     def test_native_monitor_preserves_tsp_controls_and_separates_submits(self):
-        controls=("const canBulk=j=>['queued','finished','held'].includes(j.state);"
-                  "if(['running','queued','finished','held','hold_review'].includes(j.state)){makeCancel(o,j);")
+        controls="const canBulk=j=>['queued','finished','held'].includes(j.state);"
         page=('<html><head></head><body>'
               '<details><summary>Dữ liệu gốc Task Spooler</summary><pre id="raw" tabindex="0"></pre></details></div></section>'
+              "const matching=data.jobs.map("
+              "visibleBulk=rows.filter(canBulk)"
+              "data.jobs.length+' tác vụ · Tạm giữ: '"
+              "addBulk(cell(tr,'Mã tác vụ',j.original_id?'#'+j.original_id:'#'+j.id,'id'),j);"
+              "if(['running','queued','finished','held','hold_review'].includes(j.state)){makeCancel(o,j);"
+              "else o.append(el('span','—','muted'));body.append(tr)"
+              "d.jobs.filter(j=>state(j)===s).length);"
               +controls+
               'if(!editing&&!moving&&revision===orderRevision)render(payload)'
               'async function update(){}</body></html>')
@@ -82,6 +88,8 @@ class NoticePresentationTests(unittest.TestCase):
         self.assertIn(controls,updated)
         self.assertIn('id="terminal-submits"',updated)
         self.assertIn('/api/central-submits',updated)
+        self.assertIn("const matching=[...terminalSubmitRows,...data.jobs].map(",updated)
+        self.assertIn("j.source!=='process'&&['running','queued'",updated)
         self.assertIn("diskLabel.textContent='Dung lượng'",updated)
         self.assertIn("renderGauge('temperature',sensor?.celsius,'°C',100)",updated)
         self.assertIn("renderGauge('disk',valid?100*used/total:null)",updated)

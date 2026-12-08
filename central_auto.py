@@ -673,18 +673,36 @@ def manual_gate_step(queue_data, run, root, busy, python=sys.executable):
 
 
 def patch_native_page(page):
-    """Add a separate read-only terminal list without touching TSP controls."""
+    """Show terminal work in the native queue without giving it TSP controls."""
     if not isinstance(page,str):
         return None
     footer = '<details><summary>Dữ liệu gốc Task Spooler</summary><pre id="raw" tabindex="0"></pre></details></div></section>'
     update = 'if(!editing&&!moving&&revision===orderRevision)render(payload)'
     script = 'async function update(){'
-    if any(page.count(anchor)!=1 for anchor in (footer,update,script)):
+    queue_changes = (
+        ("const matching=data.jobs.map(", "const matching=[...terminalSubmitRows,...data.jobs].map("),
+        ("visibleBulk=rows.filter(canBulk)", "visibleBulk=rows.filter(j=>j.source!=='process'&&canBulk(j))"),
+        ("data.jobs.length+' tác vụ · Tạm giữ: '",
+         "(data.jobs.length+terminalSubmitRows.length)+' tác vụ · Tạm giữ: '"),
+        ("addBulk(cell(tr,'Mã tác vụ',j.original_id?'#'+j.original_id:'#'+j.id,'id'),j);",
+         "const idCell=cell(tr,'Mã tác vụ',j.original_id?'#'+j.original_id:'#'+j.id,'id');"
+         "if(j.source==='process')idCell.append(el('small',' · Ngoài TSP','terminal-source'));else addBulk(idCell,j);"),
+        ("if(['running','queued','finished','held','hold_review'].includes(j.state)){makeCancel(o,j);",
+         "if(j.source!=='process'&&['running','queued','finished','held','hold_review'].includes(j.state)){makeCancel(o,j);"),
+        ("else o.append(el('span','—','muted'));body.append(tr)",
+         "else if(j.source==='process'&&j.state==='finished'&&j.history_key){"
+         "const remove=el('button','Xóa lịch sử','terminal-submit-remove');remove.type='button';"
+         "remove.addEventListener('click',()=>removeTerminalHistory([j]));o.append(remove)}"
+         "else o.append(el('span','Chỉ xem','muted'));body.append(tr)"),
+        ("d.jobs.filter(j=>state(j)===s).length);",
+         "d.jobs.filter(j=>state(j)===s).length+(s==='running'?terminalSubmitRows.filter(j=>j.state==='running').length:0));"),
+    )
+    if any(page.count(anchor)!=1 for anchor in (footer,update,script,*[old for old,_ in queue_changes])):
         return None
-    panel = ('<section id="terminal-submits" aria-label="Lệnh submit ngoài TSP">'
-             '<h3>Lệnh submit ngoài TSP · <span id="terminal-submit-count">0</span></h3>'
-             '<div id="terminal-submit-list" class="terminal-submit-list"></div></section>')
+    panel = '<span id="terminal-submits">Ngoài TSP: <b id="terminal-submit-count">0</b></span>'
     page=page.replace(footer,footer.replace('</div></section>',panel+'</div></section>'))
+    for old,new in queue_changes:
+        page=page.replace(old,new,1)
     extra = r'''const thermalScale=document.querySelectorAll('#temperature-labels text');
 thermalScale.forEach((label,index)=>{if(index<5)label.textContent=String(index*25)});
 const diskLabel=document.querySelector('.disk-meter .meter-label > span');
@@ -719,38 +737,22 @@ async function removeTerminalHistory(rows){
 async function refreshTerminalSubmits(){
   if(terminalSubmitBusy)return;terminalSubmitBusy=true;
   try{const r=await fetch('/api/central-submits',{cache:'no-store'});if(!r.ok)throw Error('HTTP '+r.status);
-    const payload=await r.json(),rows=Array.isArray(payload.jobs)?payload.jobs:[];
+    const payload=await r.json(),rows=Array.isArray(payload.jobs)?payload.jobs.map(j=>({...j,code:j.code??null})):[];
     const signature=JSON.stringify(rows.map(j=>[j.id,j.state,j.command,j.directory,j.history_key]));if(signature===terminalSubmitSignature)return;
     terminalSubmitSignature=signature;terminalSubmitRows=rows;
     put('terminal-submit-count',rows.length);
-    const list=$('terminal-submit-list');list.replaceChildren();
-    const finished=rows.filter(j=>j.state==='finished'&&j.history_key);
-    if(finished.length){const clear=el('button','Xóa lịch sử ngoài TSP','terminal-submit-clear');
-      clear.type='button';clear.addEventListener('click',()=>removeTerminalHistory(finished));list.append(clear)}
-    if(!rows.length){list.append(el('p','Chưa có lệnh submit ngoài TSP.','muted'));return}
-    for(const j of rows){const row=el('div',undefined,'terminal-submit-row');
-      row.append(el('span',j.state==='running'?'Đang chạy':'Đã kết thúc','terminal-submit-state'));
-      row.append(el('span',j.command||'Không rõ lệnh','terminal-submit-command'));
-      if(j.directory)row.append(el('span',j.directory,'terminal-submit-directory'));
-      if(j.state==='finished'&&j.history_key){const remove=el('button','Xóa','terminal-submit-remove');
-        remove.type='button';remove.addEventListener('click',()=>removeTerminalHistory([j]));row.append(remove)}
-      list.append(row)}
-  }catch(e){if(!terminalSubmitRows.length)$('terminal-submit-list').replaceChildren(el('p','Chưa đọc được lệnh submit.','muted'))}
+    if(data&&!data.queue_error)put('running',data.jobs.filter(j=>state(j)==='running').length+rows.filter(j=>j.state==='running').length);
+    if(!editing&&!moving)renderJobs();
+  }catch(e){$('terminal-submits').title='Chưa đọc được lệnh submit ngoài TSP: '+e.message}
   finally{terminalSubmitBusy=false}
 }
 '''
     page=page.replace(script,extra+script)
     page=page.replace(update,'if(!editing&&!moving&&revision===orderRevision){render(payload);void refreshTerminalSubmits()}')
     style = ('<style id="terminal-submit-style">'
-             '#terminal-submits{flex:1 0 100%;min-width:0;border-top:1px solid #dce8e0;padding-top:4px}'
-             '#terminal-submits h3{font-size:14px;margin:0 12px 5px;color:#185b50}'
-             '#terminal-submit-list{max-height:170px;overflow:auto;padding:0 12px 8px}'
-             '.terminal-submit-row{display:flex;align-items:center;flex-wrap:wrap;gap:4px 10px;padding:5px 0;border-top:1px solid #e2e7df;font-size:13px}'
-             '.terminal-submit-state{color:#146b5a;font-weight:650;white-space:nowrap}'
-             '.terminal-submit-command{font-weight:500;overflow-wrap:anywhere}'
-             '.terminal-submit-directory{color:#5b6e69;overflow-wrap:anywhere}'
-             '.terminal-submit-clear,.terminal-submit-remove{font-size:12px;padding:3px 8px}'
-             '.terminal-submit-clear{margin:3px 0 8px}'
+             '#terminal-submits{display:inline-flex;gap:4px;align-items:center;white-space:nowrap;color:#185b50;font:600 13px Arial,"Segoe UI",sans-serif}'
+             '.terminal-source{color:#167365;font:700 11px Arial,"Segoe UI",sans-serif;white-space:nowrap}'
+             '.terminal-submit-remove{font:600 12px Arial,"Segoe UI",sans-serif;padding:4px 7px}'
              '#disk-usage-detail{display:block;text-align:center;font:500 13px Arial,"Segoe UI",sans-serif;color:#3b5c66;padding:0 5px 5px}'
              '</style>')
     page=page.replace('</head>',style+'</head>',1)

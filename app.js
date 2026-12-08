@@ -112,23 +112,21 @@ function jobRow(host, stateKey, job, count) {
   const folder = count > 0 ? snapshot.data?.folders?.[stateKey] : null;
   const reported = typeof folder === 'string' && !!folder;
   const fresh = snapshot.ok && !snapshot.data?.queue_error && (snapshot.detail || reported);
-  const canOpen = !running && snapshot.ok && (snapshot.detail || snapshot.data?.shared_work) && !snapshot.data?.queue_error && count > 0;
+  const canOpen = snapshot.ok && (snapshot.detail || snapshot.data?.shared_work) && !snapshot.data?.queue_error && count > 0;
   const title = job?.source==='process' ? job.command+(folderLabel(job.directory)?' · '+folderLabel(job.directory):'') :
     reported ? folder : job && (folderLabel(job.directory) || job.command || 'Tác vụ #' + job.id);
   const badge = `<span class="job-icon">${icon(running ? 'play' : 'hourglass')}</span>`;
   const heading = `<span class="job-label">${label}</span><b class="job-count">${fmt(count)}</b>`;
   const head = canOpen
-    ? `<button type="button" class="job-heading" data-job-list="queued" data-host="${esc(host.id)}" aria-label="Xem hàng đợi của ${esc(host.name)}">${heading}<span class="job-arrow" aria-hidden="true">›</span></button>`
+    ? `<button type="button" class="job-heading" data-job-list="${stateKey}" data-host="${esc(host.id)}" aria-label="Xem tác vụ ${label.toLowerCase()} của ${esc(host.name)}">${heading}<span class="job-arrow" aria-hidden="true">›</span></button>`
     : `<span class="job-heading">${heading}</span>`;
   const time = running && job?.elapsed != null && job.elapsed !== ''
     ? `<span class="time">${icon('clock')}${elapsed(job.elapsed)}</span>` : '';
   const folderLine = title
     ? `<div class="job-name" title="${esc(title)}"${title.length > 80 ? ' tabindex="0"' : ''}>${esc(title).replaceAll('/','/<wbr>')}</div>`
     : count > 0 ? '<div class="job-name missing-folder">Máy chưa gửi tên thư mục</div>' : '';
-  const tag = running ? 'a' : 'div';
-  const destination = running ? ` href="${esc(host.url)}/" rel="noreferrer" aria-label="Mở tác vụ đang chạy trên ${esc(host.name)}"` : '';
-  return `<${tag} class="job-row ${stateKey}"${destination}>${badge}<div class="job-body"><div class="job-top">${head}${time}</div>
-    ${folderLine}${title && !fresh ? '<span class="last-job">Ghi nhận gần nhất</span>' : ''}</div></${tag}>`;
+  return `<div class="job-row ${stateKey}">${badge}<div class="job-body"><div class="job-top">${head}${time}</div>
+    ${folderLine}${title && !fresh ? '<span class="last-job">Ghi nhận gần nhất</span>' : ''}</div></div>`;
 }
 function machine(host) {
   const snapshot = state[host.id];
@@ -733,12 +731,16 @@ function renderJobs() {
   const managed = readable.some(host=>!!state[host.id].detail);
   const jobs = readable.flatMap(host=>visibleJobs(host).map(job=>({host,job}))).filter(({job}) => {
     if (tab === 'history' && job.state !== 'finished') return false;
-    if (tab === 'queue' && !['held','queued','hold_review'].includes(job.state)) return false;
+    if (tab === 'queue' && !['running','held','queued','hold_review'].includes(job.state)) return false;
     if (tab === 'tasks' && filter !== 'all' && job.state !== filter) return false;
     return !query || [job.id,job.command,job.directory].some(value=>String(value ?? '').toLowerCase().includes(query));
   });
-  const titles = {tasks:'Danh sách tác vụ',queue:'Tác vụ trong hàng đợi',history:'Tác vụ đã kết thúc'};
+  const titles = {tasks:'Danh sách tác vụ',queue:'Đang chạy và hàng đợi',history:'Tác vụ đã kết thúc'};
   setText($('work-title'),titles[tab]+' · '+(readable.length ? jobs.length : '—'));
+  if (tab === 'queue') jobs.sort((a,b) => {
+    const rank = job => job.state === 'running' ? 0 : job.state === 'queued' ? 1 : 2;
+    return rank(a.job)-rank(b.job);
+  });
   const body = jobs.map(({host,job}) => {
     const label = job.state === 'finished' && job.code != null
       ? (resultKind(job.code) === 'success' ? 'Hoàn thành' : 'Lỗi '+job.code) : jobLabels[job.state] || job.state;
@@ -749,8 +751,9 @@ function renderJobs() {
     if (state[host.id].detail && job.directory) actions.push(jobButton(host,job,'copy','Sao chép đường dẫn'));
     const folder = job.directory || (editable ? '' : 'Máy chưa ghi thư mục');
     const id = job.id == null ? '—' : '#'+esc(job.id);
+    const source = job.source === 'process' ? '<span class="job-source">Ngoài TSP</span>' : '';
     const controls = managed ? `<td><div class="row-actions">${actions.length ? actions.join('') : 'Chỉ xem'}</div></td>` : '';
-    return `<tr><td>${sourceName(host)}${id}</td><td>${esc(job.command)}<div class="path">${esc(folder)}</div></td><td>${statusBadge(job.state === 'finished' ? resultKind(job.code) : job.state,label)}</td><td>${elapsed(job.elapsed)}</td>${controls}</tr>`;
+    return `<tr><td>${sourceName(host)}${id}${source}</td><td>${esc(job.command)}<div class="path">${esc(folder)}</div></td><td>${statusBadge(job.state === 'finished' ? resultKind(job.code) : job.state,label)}</td><td>${elapsed(job.elapsed)}</td>${controls}</tr>`;
   }).join('');
   let empty = !readable.length ? 'Chưa nhận được danh sách từ máy.' : query || (tab==='tasks' && filter!=='all') ? 'Không có tác vụ phù hợp.' :
     tab==='queue' ? 'Không có tác vụ đang chờ hoặc tạm giữ.' : tab==='history' ? 'Chưa có tác vụ đã kết thúc.' : 'Danh sách tác vụ trống.';
@@ -907,7 +910,11 @@ document.addEventListener('click', async event => {
   if (button.dataset.jobList) {
     workHost = hosts.find(host=>host.id === button.dataset.host);
     if (workHost) {
-      select('queue');
+      select(button.dataset.jobList === 'running' ? 'tasks' : 'queue');
+      if (button.dataset.jobList === 'running') {
+        $('jobfilter').value = 'running';
+        renderJobs();
+      }
       $('work-hosts').querySelector('[aria-selected="true"]').focus();
     }
   }
