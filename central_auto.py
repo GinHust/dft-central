@@ -590,6 +590,17 @@ MANUAL_GATE_SCRIPT = ('import pathlib,sys,time; p=pathlib.Path(sys.argv[1]); '
                       'exec("while not p.exists(): time.sleep(0.2)")')
 
 
+def visible_queued_ids(native_ids, queue_data):
+    """Match the native control UI while keeping the internal manual gate in TSP."""
+    current = native_ids()
+    jobs, _, _, error = queue_data()
+    if error:
+        raise ValueError('Không xác nhận được hàng đợi TSP: ' + error)
+    gates = {str(job['id']) for job in jobs
+             if str(job.get('label', '')).startswith(MANUAL_GATE_PREFIX)}
+    return [job_id for job_id in current if str(job_id) not in gates]
+
+
 def manual_gate_step(queue_data, run, root, busy, python=sys.executable):
     """Keep a real TSP slot occupied ahead of queued work while a terminal job runs.
 
@@ -670,9 +681,9 @@ def patch_native_page(page):
     script = 'async function update(){'
     if any(page.count(anchor)!=1 for anchor in (footer,update,script)):
         return None
-    panel = ('<details id="terminal-submits"><summary>Lệnh submit ngoài TSP · '
-             '<span id="terminal-submit-count">0</span></summary>'
-             '<div id="terminal-submit-list" class="terminal-submit-list"></div></details>')
+    panel = ('<section id="terminal-submits" aria-label="Lệnh submit ngoài TSP">'
+             '<h3>Lệnh submit ngoài TSP · <span id="terminal-submit-count">0</span></h3>'
+             '<div id="terminal-submit-list" class="terminal-submit-list"></div></section>')
     page=page.replace(footer,footer.replace('</div></section>',panel+'</div></section>'))
     extra = r'''const thermalScale=document.querySelectorAll('#temperature-labels text');
 thermalScale.forEach((label,index)=>{if(index<5)label.textContent=String(index*25)});
@@ -731,6 +742,8 @@ async function refreshTerminalSubmits(){
     page=page.replace(script,extra+script)
     page=page.replace(update,'if(!editing&&!moving&&revision===orderRevision){render(payload);void refreshTerminalSubmits()}')
     style = ('<style id="terminal-submit-style">'
+             '#terminal-submits{flex:1 0 100%;min-width:0;border-top:1px solid #dce8e0;padding-top:4px}'
+             '#terminal-submits h3{font-size:14px;margin:0 12px 5px;color:#185b50}'
              '#terminal-submit-list{max-height:170px;overflow:auto;padding:0 12px 8px}'
              '.terminal-submit-row{display:flex;align-items:center;flex-wrap:wrap;gap:4px 10px;padding:5px 0;border-top:1px solid #e2e7df;font-size:13px}'
              '.terminal-submit-state{color:#146b5a;font-weight:650;white-space:nowrap}'
@@ -941,6 +954,11 @@ def install(handler, source_file, origin, snapshot, ui_version):
             rows, warning = native_visible_queue(jobs)
             return [job for job in rows if not str(job.get('label', '')).startswith(MANUAL_GATE_PREFIX)], warning
         monitor['visible_queue'] = visible_queue_without_manual_gate
+    native_queued_ids = monitor.get('queued_ids')
+    if callable(native_queued_ids) and callable(monitor.get('queue_data')):
+        def queued_ids_without_manual_gate():
+            return visible_queued_ids(native_queued_ids, monitor['queue_data'])
+        monitor['queued_ids'] = queued_ids_without_manual_gate
     if pathlib.Path('/proc/uptime').exists():
         def history_watch():
             last_manual_seen = -1e9

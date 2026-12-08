@@ -5,7 +5,7 @@ import unittest
 from types import SimpleNamespace
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
-from central_auto import MANUAL_GATE_PREFIX, manual_gate_step
+from central_auto import MANUAL_GATE_PREFIX, manual_gate_step, visible_queued_ids
 
 
 class Queue:
@@ -40,6 +40,22 @@ class Queue:
 
 
 class ManualGateTests(unittest.TestCase):
+    def test_reordering_uses_only_visible_tsp_jobs(self):
+        queue = Queue([{'id': '1', 'state': 'running', 'label': 'first'},
+                       {'id': '101', 'state': 'queued', 'label': MANUAL_GATE_PREFIX + 'a' * 16},
+                       {'id': '2', 'state': 'queued', 'label': 'second'},
+                       {'id': '3', 'state': 'queued', 'label': 'third'}])
+        def ids():
+            return [job['id'] for job in queue.jobs if job['state'] == 'queued']
+        self.assertEqual(visible_queued_ids(ids, queue.data), ['2', '3'])
+        queue.run('tsp', '-U', '2-3')
+        self.assertEqual(visible_queued_ids(ids, queue.data), ['3', '2'])
+        self.assertEqual(queue.jobs[1]['id'], '101')
+
+    def test_reordering_stops_if_tsp_queue_cannot_be_read(self):
+        with self.assertRaisesRegex(ValueError, 'Không xác nhận được hàng đợi TSP'):
+            visible_queued_ids(lambda: ['2'], lambda: ([], '', '', 'tsp unavailable'))
+
     def test_busy_machine_holds_new_tsp_jobs_until_manual_process_ends(self):
         queue = Queue()
         with tempfile.TemporaryDirectory() as folder:
