@@ -396,6 +396,17 @@ def shared_job_rows(sample):
     return rows
 
 
+def shared_mpi_rows(sample):
+    """Share live MPI details only with the existing work-sharing feed."""
+    rows=[]
+    for item in sample.get('mpi') or []:
+        if not isinstance(item,dict):
+            continue
+        rows.append({key:item.get(key) for key in ('job_id','pid','ranks','elapsed','command','kind')}
+                    | {'directory':folder_label(item.get('directory'))})
+    return rows
+
+
 def python_process_jobs(proc=pathlib.Path('/proc'), monitor_file=None, uid=None, exclude_names=()):
     """List current user's real Python scripts without inventing TSP control IDs."""
     try:
@@ -583,6 +594,50 @@ def terminal_process_jobs(jobs, proc=pathlib.Path('/proc')):
              'mpi_related':inherited}
         visible.append(row)
     return visible
+
+
+def mpi_process_rows(detected, visible, native_mpi, proc=pathlib.Path('/proc')):
+    """Link MPI launchers to the outer terminal command without making extra jobs."""
+    owners={int(instance['id'][1:]):job for job in visible
+            for instance in (job.get('instances') or [job])
+            if re.fullmatch(r'[PM][0-9]+',str(instance.get('id','')))}
+    known={str(row.get('pid')) for row in native_mpi if isinstance(row,dict)}
+    rows=[]
+    linked={str(row.get('job_id')) for row in native_mpi if isinstance(row,dict)}
+    for launcher in detected:
+        if not str(launcher.get('id','')).startswith('M') or launcher['id'][1:] in known:
+            continue
+        parent=int(launcher.get('parent_pid') or 0)
+        owner=owners.get(int(launcher['id'][1:]))
+        seen=set()
+        for _ in range(64):
+            if owner or parent<=1 or parent in seen:
+                break
+            seen.add(parent)
+            owner=owners.get(parent)
+            if owner:
+                break
+            try:
+                stat=(proc/str(parent)/'stat').read_text()
+                parent=int(stat[stat.rfind(')')+2:].split()[1])
+            except (OSError,ValueError,IndexError):
+                break
+        if not owner:
+            continue
+        linked.add(str(owner['id']))
+        ranks=re.search(r'(?:^|\s)(?:-np|-n|--np)(?:\s+|=)(\d+)',launcher['command'])
+        rows.append({'pid':launcher['id'][1:],'job_id':owner['id'],
+                     'directory':launcher['directory'],'elapsed':str(launcher['elapsed']),
+                     'job_elapsed':str(owner.get('elapsed') or launcher['elapsed']),
+                     'command':launcher['command'],'ranks':int(ranks[1]) if ranks else None,
+                     'kind':'launcher'})
+    for job in visible:
+        if (str(job.get('id','')).startswith('P') and job.get('state')=='running' and
+                job.get('mpi_related') and str(job['id']) not in linked):
+            rows.append({'pid':job['id'][1:],'job_id':job['id'],
+                         'directory':job.get('directory'),'elapsed':str(job.get('elapsed') or 0),
+                         'command':job.get('command'),'ranks':None,'kind':'script'})
+    return rows
 
 
 MANUAL_GATE_PREFIX = 'DFT-MANUAL-GATE-'
@@ -924,14 +979,7 @@ def install(handler, source_file, origin, snapshot, ui_version):
             native_rows.append({**job,'label':'','pid':job['id'][1:] if job['state']=='running' else ''}
                                if native_page is not None else job)
         mpi=list(sample.get('mpi') or [])
-        for launcher in unmanaged:
-            if not str(launcher.get('id','')).startswith('M'):
-                continue
-            owner=launcher['id']
-            ranks=re.search(r'(?:^|\s)(?:-np|-n|--np)(?:\s+|=)(\d+)',launcher['command'])
-            mpi.append({'pid':launcher['id'][1:],'job_id':owner,'directory':launcher['directory'],
-                        'elapsed':str(launcher['elapsed']),'job_elapsed':str(launcher['elapsed']),
-                        'command':launcher['command'],'ranks':int(ranks[1]) if ranks else None})
+        mpi.extend(mpi_process_rows(detected,unmanaged,mpi))
         active=list(sample.get('active_directories') or [])
         display=monitor.get('display_active_path')
         for job in unmanaged:
@@ -959,6 +1007,7 @@ def install(handler, source_file, origin, snapshot, ui_version):
     overview_until = 0.0
     overview_result = None
     work_rows = None
+    mpi_rows = None
     sharing_active = False
     push_route = '/api/central-push'
     public_push_route = '/api/central-overview-push'
@@ -1255,7 +1304,7 @@ def install(handler, source_file, origin, snapshot, ui_version):
         return reply(self, status, {'registered': True} if status == 200 else {'error': result.get('error')})
 
     def overview(self):
-        nonlocal overview_result, overview_until, work_rows, sharing_active
+        nonlocal overview_result, overview_until, work_rows, mpi_rows, sharing_active
         if self.headers.get('Origin') not in (None, origin):
             return reply(self, 403, {'error': 'Origin denied'})
         if admin_locked(root) and not auth(self):
@@ -1265,17 +1314,19 @@ def install(handler, source_file, origin, snapshot, ui_version):
             if time.monotonic() >= overview_until or shared != sharing_active:
                 sharing_active = shared
                 work_rows = None
+                mpi_rows = None
                 try:
                     sample = monitored_sample()
                     overview_result = (200, {**public_overview(sample), 'shared_work':shared, 'management_links':True})
                     if shared:
                         work_rows = shared_job_rows(sample)
+                        mpi_rows = shared_mpi_rows(sample)
                 except Exception:
                     overview_result = (503, {'error': 'Monitor unavailable'})
                 overview_until = time.monotonic() + 1
             status, data = overview_result
             if self.path == work_route and shared and status == 200:
-                data = {**data, 'work':work_rows}
+                data = {**data, 'work':work_rows, 'mpi':mpi_rows}
         return reply(self, status, data)
 
     def get(self):

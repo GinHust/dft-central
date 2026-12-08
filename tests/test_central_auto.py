@@ -15,11 +15,29 @@ import ast
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
-from central_auto import BrowserAccess, MpiProcessHistory, console_notice, install, measured_disk_usage, mpi_launcher_jobs, patch_native_page, public_overview, python_process_jobs, script_uses_mpi, terminal_process_jobs
+from central_auto import BrowserAccess, MpiProcessHistory, console_notice, install, measured_disk_usage, mpi_launcher_jobs, mpi_process_rows, patch_native_page, public_overview, python_process_jobs, script_uses_mpi, shared_mpi_rows, terminal_process_jobs
 from upgrade_auto import shorten_push_scan
 
 
 class NoticePresentationTests(unittest.TestCase):
+    def test_python_mpi_script_and_child_launcher_share_one_job(self):
+        script={'id':'P100','source':'process','state':'running','command':'python3 run.py',
+                'directory':'/home/user/calc','elapsed':20,'mpi_related':True}
+        with tempfile.TemporaryDirectory() as folder:
+            proc=pathlib.Path(folder)
+            (proc/'200').mkdir()
+            (proc/'200'/'stat').write_text('200 (bash) S 100 0 0')
+            launcher={'id':'M300','parent_pid':200,'command':'mpirun -np 8 pw.x',
+                      'directory':'/home/user/calc','elapsed':8}
+            rows=mpi_process_rows([script,launcher],[script],[],proc)
+        self.assertEqual(len(rows),1)
+        self.assertEqual((rows[0]['job_id'],rows[0]['pid'],rows[0]['ranks'],rows[0]['kind']),
+                         ('P100','300',8,'launcher'))
+        waiting=mpi_process_rows([script],[script],[])
+        self.assertEqual((waiting[0]['job_id'],waiting[0]['ranks'],waiting[0]['kind']),
+                         ('P100',None,'script'))
+        self.assertEqual(shared_mpi_rows({'mpi':rows})[0]['directory'],'calc')
+
     def test_disk_used_excludes_reserved_blocks_and_reaches_overview(self):
         class Fs:
             f_frsize = 1024
@@ -274,8 +292,10 @@ class AutoConnectionTests(unittest.TestCase):
             binding = patch.object(sys.modules[__name__], name, value, create=True)
             binding.start()
             self.addCleanup(binding.stop)
-        install(Handler, self.root / 'monitor.py', ORIGIN,
-                lambda: {'cpu': 48.2, 'threads': 96, 'disk': {'total_bytes': 1000, 'available_bytes': 400}, 'jobs': [{'state': 'running'}]}, 'test')
+        self.sample={'cpu': 48.2, 'threads': 96,
+                     'disk': {'total_bytes': 1000, 'available_bytes': 400},
+                     'jobs': [{'state': 'running'}]}
+        install(Handler, self.root / 'monitor.py', ORIGIN,lambda: self.sample, 'test')
         self.server = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
         self.thread.start()
@@ -351,7 +371,11 @@ class AutoConnectionTests(unittest.TestCase):
     def test_opt_in_work_feed_preserves_order_and_revocation(self):
         from central_auto import shared_job_rows
         path = '/api/central-overview?work=1'
+        self.sample['mpi']=[{'job_id':'P100','pid':'300','ranks':8,'elapsed':'12',
+                             'command':'mpirun -np 8 pw.x','directory':'/home/private/calc',
+                             'kind':'launcher'}]
         self.assertNotIn('work',self.request(path,user='')[2])
+        self.assertNotIn('mpi',self.request(path,user='')[2])
         marker = self.root / '.central-share-work'
         marker.touch()
         self.assertTrue(self.request('/api/central-overview',user='')[2]['shared_work'])
@@ -359,11 +383,14 @@ class AutoConnectionTests(unittest.TestCase):
         status, headers, result = self.request(path,user='')
         self.assertEqual((status, headers['Cache-Control']), (200,'no-store'))
         self.assertEqual(result['work'][0]['state'],'running')
+        self.assertEqual((result['mpi'][0]['job_id'],result['mpi'][0]['ranks'],result['mpi'][0]['directory']),
+                         ('P100',8,'calc'))
         self.assertEqual(self.request(path,user='',body={'action':'cancel'})[0],405)
         self.assertEqual(self.request(path,user='',origin='https://another.example')[0],403)
         self.assertEqual(self.request('/api/central-control',user='')[0],401)
         marker.unlink()
         self.assertNotIn('work',self.request(path,user='')[2])
+        self.assertNotIn('mpi',self.request(path,user='')[2])
         jobs = [{'id':'0','state':'finished','code':0,'elapsed':0,'directory':'/home/private/dự án/Si'},
                 {'id':'12','state':'queued','command':'private command','label':'private'},
                 {'id':'internal key','original_id':'4','state':'held','pid':18,'hold_key':'private'},

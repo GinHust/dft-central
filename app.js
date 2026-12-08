@@ -281,7 +281,7 @@ async function readOverview(host,station) {
   if (Date.now() < station.nextOverview) return null;
   const controller = new AbortController(), timeout = setTimeout(()=>controller.abort(),3500);
   try {
-    const wantsList = jobViews.includes(tab) && includesHost(host);
+    const wantsList = workViews.includes(tab) && includesHost(host);
     const query = wantsList && station.data?.shared_work === true ? '?work=1' : '';
     const response = await fetch(host.url+'/api/central-overview'+query,{
       credentials:'omit',redirect:'error',cache:'no-store',signal:controller.signal
@@ -304,8 +304,9 @@ function useOverview(host,station,sample) {
   station.detail = station.activity = station.nextQueued = null;
   station.accessStatus = null;
   station.publicView = true;
-  const {work,...summary} = sample;
+  const {work,mpi,...summary} = sample;
   station.sharedJobs = !sample.queue_error && sample.shared_work === true && Array.isArray(work) ? work : null;
+  station.sharedMpi = sample.shared_work === true && Array.isArray(mpi) ? mpi : null;
   rememberReadings(station,summary,false);
   saveReadings(host,station);
 }
@@ -319,7 +320,7 @@ async function poll(host) {
     const wantsTasks = workViews.includes(tab) && includesHost(host);
     // A fresh device first discovers sharing on the lightweight overview.
     // Render the list immediately, even if an optional management probe is slow.
-    if (wantsTasks && jobViews.includes(tab) && overview.shared_work && !Object.hasOwn(overview,'work')) {
+    if (wantsTasks && overview.shared_work && !Object.hasOwn(overview,tab==='mpi'?'mpi':'work')) {
       const listed = await readOverview(host,station);
       if (listed) useOverview(host,station,listed);
     }
@@ -342,6 +343,7 @@ async function poll(host) {
     const {jobs, mpi, raw, active_directories, ...summary} = detail;
     station.detail = detail;
     station.sharedJobs = null;
+    station.sharedMpi = null;
     if (!detail.queue_error) {
       station.activity = jobs.find(job=>job.state==='running') || null;
       station.nextQueued = jobs.find(job=>job.state==='queued') || null;
@@ -389,6 +391,7 @@ async function poll(host) {
   }
   station.publicView = false;
   station.sharedJobs = null;
+  station.sharedMpi = null;
   saveReadings(host,station);
 }
 async function loadReceipts(host) {
@@ -630,7 +633,7 @@ function updateWorkBar() {
   }
   const notes = chosen.flatMap(host=>{
     const s = state[host.id];
-    const rows = tab === 'mpi' ? null : visibleJobs(host);
+    const rows = tab === 'mpi' ? (s.detail?.mpi || s.sharedMpi) : visibleJobs(host);
     if (s.ok && s.detail && !s.detail.queue_error) return [];
     let label, kind='info';
     if (!s.ok) {
@@ -639,8 +642,8 @@ function updateWorkBar() {
     } else if (s.data?.queue_error) {
       label='Monitor chưa đọc được hàng đợi TSP'; kind='hold_review';
     } else if (rows) label='Đang đồng bộ · Chỉ xem';
-    else if (tab !== 'mpi' && s.publicView && !s.data?.shared_work) label='Monitor chưa chia sẻ danh sách tác vụ';
-    else if (tab !== 'mpi' && s.data?.shared_work) label='Đang tải danh sách';
+    else if (s.publicView && !s.data?.shared_work) label='Monitor chưa chia sẻ dữ liệu tác vụ';
+    else if (s.data?.shared_work) label='Đang tải danh sách';
     else label='Xem chi tiết trong ứng dụng máy';
     const access = s.ok && !s.detail ? `<button type="button" class="access-link" data-manage-host="${esc(host.id)}">Kích hoạt điều khiển</button>` : '';
     return '<div>'+hostNameLink(host)+' '+statusBadge(kind,label)+' '+access+'</div>';
@@ -693,16 +696,18 @@ async function clearJobHistory(host) {
 }
 function renderMPI() {
   updateWorkBar();
-  const rows = visibleHosts().flatMap(host=>(state[host.id].detail?.mpi || []).map(m=>({host,m})));
+  const rows = visibleHosts().flatMap(host=>((state[host.id].detail?.mpi || state[host.id].sharedMpi) || []).map(m=>({host,m})));
   setText($('work-title'),'Nhóm tiến trình');
-  setText($('mpi-count'), rows.length+' tiến trình / nhóm MPI');
+  setText($('mpi-count'), rows.length+' tiến trình / lệnh MPI');
   const body = rows.map(({host,m}) => {
     const station = state[host.id];
-    const job = station.detail.jobs.find(j=>String(j.id) === String(m.job_id));
+    const job = station.detail?.jobs?.find(j=>String(j.id) === String(m.job_id));
     const cmd = esc(m.command || job?.command || '—'), dir = esc(m.directory || job?.directory || '');
     const action = job?.state === 'running' && job.source !== 'process'
       ? jobButton(host,job,'cancel','Dừng tác vụ #'+esc(job.id)) : '—';
-    return `<tr><td>${sourceName(host)}#${esc(m.job_id ?? '—')}</td><td>${esc(m.pid ?? m.pids?.join?.(', ') ?? '—')}</td><td>${fmt(m.ranks)}</td><td>${cmd}<div class="path">${dir}</div>${statusBadge(station.ok ? 'running' : 'cached',station.ok ? 'Đang chạy' : 'Đã lưu')}</td><td>${elapsed(m.elapsed ?? job?.elapsed)}</td><td>${action}</td></tr>`;
+    const waiting = m.kind === 'script';
+    const label = waiting ? 'Script có MPI · chưa thấy tiến trình MPI' : station.ok ? 'Đang chạy' : 'Đã lưu';
+    return `<tr><td>${sourceName(host)}#${esc(m.job_id ?? '—')}</td><td>${esc(m.pid ?? m.pids?.join?.(', ') ?? '—')}</td><td>${fmt(m.ranks)}</td><td>${cmd}<div class="path">${dir}</div>${statusBadge(waiting ? 'queued' : station.ok ? 'running' : 'cached',label)}</td><td>${elapsed(m.elapsed ?? job?.elapsed)}</td><td>${action}</td></tr>`;
   }).join('');
   patchMarkup($('mpi-table'),'<table><thead><tr><th>Tác vụ</th><th>PID</th><th>MPI ranks</th><th>Lệnh / thư mục</th><th>Thời gian</th><th>Thao tác</th></tr></thead><tbody>'+ (body || '<tr><td colspan="6">Chưa có tiến trình MPI.</td></tr>')+'</tbody></table>');
 }
