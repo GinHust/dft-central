@@ -519,14 +519,17 @@ th { background:#edf5fd; }
 
 /* Four instruments in one row on portrait phones. */
 @media (max-width:600px) and (orientation:portrait) {
-  body.overview-active .machines { grid-template-rows:repeat(2,minmax(0,clamp(215px,28dvh,260px))); align-content:space-evenly; }
-  body.overview-active .machine { grid-template-rows:27px minmax(0,66px) minmax(0,1fr); }
+  body.overview-active .machines { display:flex; flex:0 0 auto; flex-direction:column; align-self:flex-start; width:100%; gap:8px; }
+  body.overview-active .machine { flex:none; grid-template-rows:29px 76px 128px; gap:4px; padding:6px; }
+  body.overview-active .job-tile { height:76px; }
+  body.overview-active .job-row { min-height:0; padding:3px 1px; }
+  body.overview-active .job-name { margin-top:1px; line-height:1.15; }
   body.overview-active #overview .instrument-grid { grid-template-columns:repeat(4,minmax(0,1fr)); grid-template-rows:minmax(0,1fr); gap:3px; }
-  body.overview-active #overview .metric-dial { min-height:0; padding:5px 2px 7px; grid-template-rows:auto minmax(0,1fr) auto; }
+  body.overview-active #overview .metric-dial { min-height:0; padding:3px 2px 4px; grid-template-rows:35px 60px minmax(0,1fr); align-content:stretch; gap:0; }
   body.overview-active #overview .metric-head { flex-direction:column; gap:0; }
   body.overview-active #overview .metric-label { font-size:clamp(10px,2.7vw,12px); line-height:1.1; }
   body.overview-active .metric-icon { width:13px; height:13px; }
   body.overview-active #overview .metric-reading { font-size:clamp(15px,4vw,18px); line-height:1.1; }
-  body.overview-active #overview .gauge-face { width:min(100%,clamp(64px,17vw,82px)); max-height:86px; }
+  body.overview-active #overview .gauge-face { align-self:center; width:min(100%,clamp(64px,17vw,82px)); max-height:60px; }
   body.overview-active #overview .metric-detail { min-height:0; font-size:clamp(10px,2.6vw,11px); line-height:1.12; white-space:normal; overflow:visible; text-overflow:clip; overflow-wrap:anywhere; }
 }
