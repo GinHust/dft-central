@@ -1105,24 +1105,42 @@ def install(handler, source_file, origin, snapshot, ui_version):
     process_cache={'until':0.0,'jobs':[]}
     history_store=MpiProcessHistory(root)
     observed_mpi_roots=set()
+    suppressed_tsp_roots=set()
+    classification_lock=threading.Lock()
     def unmanaged_processes(detected,existing):
         running=[job for job in existing if isinstance(job,dict) and job.get('state')=='running']
-        detected=terminal_process_jobs(detected)
-        live={job['id']+':'+str(job.get('start_ticks')) for job in detected}
-        observed_mpi_roots.intersection_update(live)
-        observed_mpi_roots.update(job['id']+':'+str(job.get('start_ticks')) for job in detected if job.get('mpi_related'))
-        for job in detected:
-            if job['id']+':'+str(job.get('start_ticks')) in observed_mpi_roots:
-                job['mpi_related']=True
-        def managed(job):
-            if str(job.get('id','')).startswith('M') and any(
-                    str(other.get('directory') or '')==job['directory'] and
-                    _mpi_command.search(str(other.get('command') or '')) for other in running):
-                return True
-            script=job['command'].split()[-1]
-            return any(str(other.get('directory') or '')==job['directory'] and
-                       script in str(other.get('command') or '') for other in running)
-        return [job for job in detected if not managed(job)]
+        free,managed=partition_tsp_processes(detected,existing)
+        # When TSP has not yet reported its PID, retain the original exact-command fallback.
+        unresolved=[job for job in running if not str(job.get('pid','')).isdecimal()]
+        if unresolved:
+            still_free=[]
+            for job in free:
+                script=str(job.get('command') or '').split()[-1]
+                if any(str(other.get('directory') or '')==job.get('directory') and
+                       script in str(other.get('command') or '') for other in unresolved):
+                    managed.append(job)
+                else:
+                    still_free.append(job)
+            free=still_free
+        with classification_lock:
+            for job in managed:
+                if not job.get('mpi_related'):
+                    continue
+                keys={str(item['id'])+':'+str(item.get('start_ticks')) for item in (job.get('instances') or [job])}
+                if keys-suppressed_tsp_roots:
+                    try:
+                        history_store.suppress_running(job)
+                        suppressed_tsp_roots.update(keys)
+                    except (OSError,sqlite3.Error) as error:
+                        print('TSP child history cleanup unavailable:',error,flush=True)
+            visible=terminal_process_jobs(free)
+            live={job['id']+':'+str(job.get('start_ticks')) for job in visible}
+            observed_mpi_roots.intersection_update(live)
+            observed_mpi_roots.update(job['id']+':'+str(job.get('start_ticks')) for job in visible if job.get('mpi_related'))
+            for job in visible:
+                if job['id']+':'+str(job.get('start_ticks')) in observed_mpi_roots:
+                    job['mpi_related']=True
+        return visible
     def monitored_sample():
         sample=snapshot()
         if not isinstance(sample,dict):
