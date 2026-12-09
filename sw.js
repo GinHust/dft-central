@@ -1,8 +1,8 @@
-const VERSION = '26.58';
+const VERSION = '26.59';
 importScripts('./notify-worker.js?v=' + VERSION);
 const CACHE = 'dft-central-v' + VERSION;
 const FILES = ['./', './index.html', './styles.css?v=' + VERSION,
-  './heritage.css?v=' + VERSION, './approved-design.png', './dong-son-drum.png',
+  './heritage.css?v=' + VERSION,
   './hosts.js?v=' + VERSION, './telemetry.js?v=' + VERSION, './device-sync.js?v=' + VERSION,
   './browser-access.js?v=' + VERSION, './notice-data.js?v=' + VERSION, './app.js?v=' + VERSION, './updates.js?v=' + VERSION, './management-access.js?v=' + VERSION, './device-notices.js?v=' + VERSION, './notify-worker.js?v=' + VERSION,
   './manifest.webmanifest?v=' + VERSION, './icon.svg?v=' + VERSION, './icon-192.png?v=' + VERSION, './icon-512.png?v=' + VERSION, './icon-180.png?v=' + VERSION, './lotus.svg?v=' + VERSION, './banner.webp', './waves.webp', './pc.webp', './truong.webp'];

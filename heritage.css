@@ -413,7 +413,7 @@ th { background:#eff8ef; }
   body.overview-active .metric-label-compact { display:inline; }
   body.overview-active .metric-reading { font-size:clamp(17px,2.4dvh,23px); }
   body.overview-active .metric-icon { width:14px; height:14px; }
-  body.overview-active .gauge-face { align-self:center; width:min(100%,clamp(68px,11dvh,112px)); max-height:100%; }
+  body.overview-active .gauge-face { align-self:center; width:min(100%,clamp(62px,8.3dvh,84px)); max-height:100%; }
   body.overview-active .metric-detail { min-height:0; max-width:100%; font-size:clamp(11px,1.3dvh,13px); line-height:1.05; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   body.overview-active .scale-labels { font-size:16px; }
 }
@@ -468,4 +468,82 @@ th { background:#eff8ef; }
     html { height:-webkit-fill-available; }
     body.overview-active { height:-webkit-fill-available; }
   }
+}
+
+/* White and blue visual system; layout and control bindings above remain intact. */
+:root {
+  --ink:#10233e;
+  --secondary:#405773;
+  --muted:#526780;
+  --line:#dfe8f2;
+  --accent-blue:#1769c8;
+  --host-surface:#fff;
+  --activity-surface:#f9fcff;
+  --activity-ink:#10233e;
+  --shell:#fff;
+  --canvas:#fff;
+}
+html,body { background:#fff; }
+body > header { color:#102b50; background:#fff; border-bottom:1px solid #e1eaf4; }
+body > header::before,.drum-window { display:none !important; }
+body > aside { color:#1769c8; background:#fff; border-right:1px solid #e1eaf4; }
+body > aside::after,body::after,main::after { display:none !important; }
+main { background:#fff; }
+.brand-title { color:#0f2c51; }
+.brand-subtitle { color:#53708d; }
+.header-slogan { border-left-color:#3686dc; color:#29496a; }
+.header-slogan span:last-child { color:#536d85; }
+.header-meta { border-color:#dce7f2; background:#fff; box-shadow:none; }
+#updated { color:#346080; }
+.header-icon { color:#1769c8; border-color:#d8e5f2; background:#fff; box-shadow:0 2px 5px #174e8712; }
+.header-icon:hover:not(:disabled) { background:#eff6ff; }
+#rail-toggle { color:#1769c8; }
+#nav button,#nav button .ico { color:#1769c8; }
+#nav button.active { color:#fff; background:linear-gradient(150deg,#408fea,#1766c4); box-shadow:0 3px 8px #1766c433; }
+#nav button.active .ico { color:#fff; }
+#nav button:hover:not(.active) { background:#edf5ff; }
+.heading h1 { color:#102d52; }
+.heading h1 .ico { color:#1769c8; }
+.heading h1::after { background:#1769c8; }
+.machine,.panel { background:#fff; border-color:#dce6f0; box-shadow:0 3px 10px #173f6810; }
+.host-title { color:#132b4b; }
+.host-title .ico { color:#5381a8; }
+.host-symbol { color:#1769c8; }
+.overview-notice-toggle { color:#6c8fb2; background:#f3f8fe; }
+.overview-notice-toggle[aria-pressed="true"] { color:#1769c8; background:#e7f2ff; }
+.overview-notice-toggle[aria-pressed="false"]::after { box-shadow:0 0 0 2px #f3f8fe; }
+.job-tile { color:#122a48; background:#f9fcff; border-color:#dce8f4; box-shadow:none; }
+.job-row + .job-row { border-color:#dce8f4; }
+.job-heading,.queued .job-heading,.queued .job-arrow { color:#15375d; }
+.job-name,.metric-detail { color:#203c5a; }
+.job-icon { background:linear-gradient(150deg,#318ce5,#1766bd); }
+.queued .job-icon { color:#a46b0a; background:#fff0c7; }
+.job-count { color:#14508e; background:#e0f0ff; }
+.metric-dial { background:#fff; border-color:#e0e9f2 !important; box-shadow:0 2px 5px #173f6810; }
+.metric-label,.metric-reading { color:#10233e; }
+.metric-icon { stroke:#1769c8; }
+.scale-labels { fill:#183653; }
+.work-bar { background:#f7faff; }
+th { background:#edf5fd; }
+#work-hosts button[aria-selected="true"],#settings-tabs button[aria-selected="true"] { color:#fff; background:linear-gradient(140deg,#408fea,#1766c4); border-color:#1766c4; }
+.tablewrap button[data-action] { color:#155a9b; background:#f2f8ff; border-color:#c8def1; }
+.notice-host-switch[aria-pressed="true"] { color:#165da8; background:#e9f4ff; border-color:#9ec9ef; }
+.notice-host-switch[aria-pressed="true"] strong { color:#165da8; }
+#settings-tabs { background:#eef6ff; border-color:#d4e5f5; }
+#settings-tabs button { color:#245c91; }
+#management-access { background:#fff; }
+.device-card { background:#fff; border-color:#d8e5f2; }
+
+/* Four instruments in one row on portrait phones. */
+@media (max-width:600px) and (orientation:portrait) {
+  body.overview-active .machines { grid-template-rows:repeat(2,minmax(0,clamp(215px,28dvh,260px))); align-content:space-evenly; }
+  body.overview-active .machine { grid-template-rows:27px minmax(0,66px) minmax(0,1fr); }
+  body.overview-active #overview .instrument-grid { grid-template-columns:repeat(4,minmax(0,1fr)); grid-template-rows:minmax(0,1fr); gap:3px; }
+  body.overview-active #overview .metric-dial { min-height:0; padding:5px 2px 7px; grid-template-rows:auto minmax(0,1fr) auto; }
+  body.overview-active #overview .metric-head { flex-direction:column; gap:0; }
+  body.overview-active #overview .metric-label { font-size:clamp(10px,2.7vw,12px); line-height:1.1; }
+  body.overview-active .metric-icon { width:13px; height:13px; }
+  body.overview-active #overview .metric-reading { font-size:clamp(15px,4vw,18px); line-height:1.1; }
+  body.overview-active #overview .gauge-face { width:min(100%,clamp(64px,17vw,82px)); max-height:86px; }
+  body.overview-active #overview .metric-detail { min-height:0; font-size:clamp(10px,2.6vw,11px); line-height:1.12; white-space:normal; overflow:visible; text-overflow:clip; overflow-wrap:anywhere; }
 }
