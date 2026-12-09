@@ -942,36 +942,7 @@ async function updateLocalNotices(button) {
 document.addEventListener('click',async e=>{let b=e.target.closest('button');if(!b)return;if(b.dataset.tab)select(b.dataset.tab);if(b.dataset.action)await jobAction(b);if(b.dataset.local){await updateLocalNotices(b);return}if(b.dataset.push){let h=hosts.find(h=>h.id===b.dataset.host),x=h && state[h.id].history;if(tab!=='notifications'||!includesHost(h)||!x||state[h.id].historyError||operating)return;if(!b.dataset.history&&!await ui.ask(b.textContent+' trên '+h.name+'?'))return;if(tab!=='notifications'||!includesHost(h)||operating)return;let through=Math.max(0,...(x.history||[]).map(i=>Number(i.history_id)||0));if(!Number.isInteger(through)){await ui.alert('Không xác định được mốc thông báo. Hãy tải lại dữ liệu trước khi thử lại.');return}operating=true;try{safelyApplyHistory(h,await control(h,'push/'+b.dataset.push,b.dataset.history?{history:true,history_id:Number(b.dataset.history)}:{history:true,through_id:through}))}catch(e){if(refused(e))await ui.alert(h.name+' chưa cấp quyền thay đổi thông báo cho Console.');else await ui.alert(e.message)}finally{await pendingNotices.get(h.id);operating=false;await refreshNotices(h,false)}}});for(let id of ['jobfilter','search'])$(id).addEventListener(id==='search'?'input':'change',renderJobs);
 function setArt(off){document.body.classList.toggle('art-off',off);$('art-toggle').textContent=off?'Hiện ảnh máy chủ':'Ẩn ảnh máy chủ';$('art-toggle').setAttribute('aria-label',off?'Hiện ảnh máy chủ':'Ẩn ảnh máy chủ');$('art-toggle').title=off?'Hiện ảnh máy chủ':'Ẩn ảnh máy chủ';$('art-toggle').setAttribute('aria-pressed',String(off));store.set('ui:art-off',off);DFTSync.change('artOff',off)}
 setArt(store.get('ui:art-off')??matchMedia('(max-width:1100px)').matches);$('art-toggle').onclick=()=>setArt(!document.body.classList.contains('art-off'));
-// One navigation state for desktop rail and mobile drawer.
-// Move a measured copy in CSS pixels. Keep the same phase through dashboard
-// renders, resizes and a return from another app on iPad.
-(() => {
-  const track = document.querySelector('.slogan-track'), copy = track.firstElementChild;
-  const reduced = matchMedia('(prefers-reduced-motion:reduce)');
-  let frame = 0, previous = 0, offset = 0, width = 0;
-  function measure() {
-    const space = track.parentElement.clientWidth;
-    for (const group of track.children) group.style.minWidth = space+'px';
-    width = copy.getBoundingClientRect().width;
-  }
-  function move(time) {
-    if (previous && width) offset = (offset + Math.min(100,time-previous)*(reduced.matches ? .0135 : .036)) % width;
-    previous = time;
-    track.style.transform = 'translate3d('+(-offset)+'px,0,0)';
-    frame = requestAnimationFrame(move);
-  }
-  function resume() {
-    cancelAnimationFrame(frame);
-    previous=0;
-    measure();
-    if (!document.hidden) frame=requestAnimationFrame(move);
-  }
-  addEventListener('resize',measure);
-  addEventListener('pageshow',resume);
-  document.addEventListener('visibilitychange',resume);
-  document.fonts?.ready.then(measure);
-  resume();
-})();
+// The approved design uses a fixed two-line slogan. No animation loop is needed.
 const shellHeader = document.querySelector('header');
 new ResizeObserver(() => {
   document.documentElement.style.setProperty('--header-edge',shellHeader.getBoundingClientRect().height+'px');
