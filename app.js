@@ -530,6 +530,7 @@ function select(section, keepFilter = false) {
   setMenu(false);
   const menu = menus.find(([id]) => id === section) || menus[0];
   tab = menu[0];
+  document.body.classList.toggle('overview-active',tab === 'overview');
 
   const work = workViews.includes(tab);
   const scoped = work || tab === 'notifications' || tab === 'settings';

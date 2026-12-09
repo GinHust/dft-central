@@ -153,13 +153,13 @@ th { background:#eff8ef; }
   body { grid-template:"head head" 92px "rail content" minmax(0,1fr) / 80px minmax(0,1fr); }
   body::after {
     content:""; position:fixed; z-index:2; inset:auto 0 0;
-    height:clamp(198px,21vh,480px); pointer-events:none;
+    height:min(480px,11.8421vw); pointer-events:none;
     background:url('./approved-design.png') center bottom / 100% auto no-repeat;
   }
   body > header { grid-area:head; }
   body > aside { grid-area:rail; z-index:1; }
   body > aside::after {
-    content:""; position:absolute; left:0; bottom:clamp(198px,21vh,480px); width:80px; height:50px;
+    content:""; position:absolute; left:0; bottom:min(480px,11.8421vw); width:80px; height:50px;
     pointer-events:none; background:url('./approved-design.png') 0 -693px / 1672px 941px no-repeat;
   }
   main { grid-area:content; position:relative; padding:8px clamp(16px,1vw,28px) 0; }
@@ -308,4 +308,164 @@ th { background:#eff8ef; }
 @media (display-mode:standalone) and (max-width:1100px) {
   body > header { padding-top:max(8px,env(safe-area-inset-top)); }
   main { padding-bottom:max(130px,calc(130px + env(safe-area-inset-bottom))); }
+}
+/* Desktop controls use eighty percent of the former visual scale. */
+@media (min-width:1101px) and (max-width:2499px) {
+  :root { --rail:64px; --rail-collapsed:64px; --header:74px; --gap:10px; --dial-size:125px; --nav-row:42px; }
+  body { grid-template:"head head" 74px "rail content" minmax(0,1fr) / 64px minmax(0,1fr); }
+  body > header { min-height:74px; grid-template-columns:minmax(250px,312px) minmax(280px,1fr) auto; gap:16px; padding:6px 16px 6px 32px; }
+  .brand-block { gap:12px; }
+  .brand-logo { width:48px; height:48px; }
+  .brand-title { font-size:clamp(18px,1.34vw,23px); }
+  .brand-subtitle { font-size:16px; }
+  .header-slogan { padding-left:21px; }
+  .header-slogan span:first-child { font-size:clamp(13px,.96vw,16px); }
+  .header-slogan span:last-child { font-size:clamp(12px,.88vw,15px); }
+  .hero-actions { gap:8px; }
+  .header-meta { padding:7px 11px; }
+  #updated { font-size:clamp(12px,.78vw,15px); }
+  .header-icon { width:42px; height:42px; border-radius:13px; }
+  .header-icon .ico { width:22px; height:22px; }
+  .drum-window { left:54.5%; width:208px; height:123px; }
+  .drum-window img { width:208px; height:208px; }
+  body > aside { padding:6px 9px; }
+  body.rail-collapsed aside { width:64px; }
+  #rail-toggle { width:44px; height:39px; }
+  #nav button { width:45px; height:42px; border-radius:11px; }
+  #nav button .ico { width:23px; height:23px; }
+  body > aside::after { width:64px; }
+  main { padding:6px clamp(12px,1vw,22px) 0; }
+  .heading { min-height:39px; margin-bottom:5px; }
+  .heading h1 { font-size:clamp(22px,1.66vw,29px); }
+  .heading h1::after { left:44px; width:139px; }
+  .machine { min-height:clamp(170px,24vh,560px); grid-template-rows:30px minmax(0,1fr); gap:8px 10px; padding:13px; border-radius:20px; }
+  .hardware { min-height:30px; gap:7px; }
+  .hardware h3 { font-size:clamp(18px,1.24vw,22px); }
+  .host-symbol,.host-symbol .ico { width:26px; height:26px; }
+  .hardware .pill { padding:3px 10px; font-size:13px; }
+  .overview-notice-toggle { width:34px; height:34px; }
+  .job-tile { padding:0 10px; border-radius:13px; }
+  .job-row { gap:9px; padding:6px 5px; }
+  .job-icon { width:35px; height:35px; border-radius:11px; }
+  .job-icon .ico { width:20px; height:20px; }
+  .job-heading { font-size:clamp(14px,.96vw,17px); }
+  .job-name { font-size:clamp(13px,.88vw,16px); }
+  .time { font-size:clamp(12px,.83vw,15px); }
+  .time .ico { width:17px; height:17px; }
+  .instrument-grid { gap:6px; }
+  .metric-dial { padding:6px 4px 7px; border-radius:12px; }
+  .metric-label { font-size:clamp(13px,.94vw,17px); }
+  .metric-reading { font-size:clamp(18px,1.38vw,25px); }
+  .metric-detail { font-size:clamp(12px,.9vw,16px); }
+  .gauge-face { max-height:clamp(64px,10.4vh,240px); }
+}
+@media (min-width:2500px) {
+  :root { --rail:clamp(96px,3.2vw,120px); --rail-collapsed:var(--rail); --header:clamp(100px,3.36vw,128px); --dial-size:clamp(176px,6.4vw,248px); --nav-row:clamp(52px,3.36vw,76px); --gap:clamp(16px,.8vw,30px); }
+  body { grid-template:"head head" var(--header) "rail content" minmax(0,1fr) / var(--rail) minmax(0,1fr); }
+  body > header { min-height:var(--header); }
+  .machine { min-height:clamp(280px,24vh,560px); }
+  .gauge-face { max-height:clamp(128px,10.4vh,240px); }
+}
+@media (max-width:600px) and (orientation:portrait) {
+  body.overview-active { height:100vh; height:100dvh; overflow:hidden; }
+  body.overview-active > header { flex:none; min-height:0; gap:1px 5px; padding:5px max(8px,env(safe-area-inset-right)) 4px max(8px,env(safe-area-inset-left)); }
+  .brand-block { gap:4px; }
+  .brand-logo { width:30px; height:30px; }
+  .brand-title { font-size:14px; line-height:1; }
+  .brand-subtitle { font-size:11px; }
+  #menu-toggle,.header-icon { width:32px; height:32px; }
+  .action-buttons { gap:2px; }
+  .header-slogan { padding:2px 0 0; line-height:1.08; }
+  .header-slogan span:first-child { font-size:12px; }
+  .header-slogan span:last-child { font-size:11px; }
+  .header-meta { min-height:13px; font-size:11px; }
+  #updated { font-size:11px; line-height:1; }
+  body.overview-active main { display:flex; flex-direction:column; flex:1; min-height:0; overflow:hidden; padding:3px max(7px,env(safe-area-inset-right)) max(3px,env(safe-area-inset-bottom)) max(7px,env(safe-area-inset-left)) !important; }
+  body.overview-active main::after { height:28px; opacity:.5; z-index:0; }
+  body.overview-active .heading { flex:none; min-height:25px; margin:0 0 2px; }
+  body.overview-active .heading h1 { font-size:21px; }
+  body.overview-active .heading h1::after { left:33px; width:105px; bottom:-3px; height:2px; }
+  body.overview-active #overview { position:relative; z-index:1; display:flex; flex:1; min-height:0; overflow:hidden; }
+  body.overview-active .machines { display:grid; flex:1; min-height:0; grid-template-columns:minmax(0,1fr); grid-template-rows:repeat(2,minmax(0,1fr)); gap:4px; }
+  body.overview-active .machine { min-height:0; overflow:hidden; display:grid; grid-template-columns:minmax(0,1fr); grid-template-areas:"hardware" "job" "instruments"; grid-template-rows:27px minmax(0,70px) minmax(0,1fr); gap:3px; padding:5px; border-radius:12px; }
+  body.overview-active .hardware { min-height:0; height:27px; flex-wrap:nowrap; gap:4px; overflow:hidden; }
+  body.overview-active .hardware h3 { font-size:18px; }
+  body.overview-active .host-symbol,body.overview-active .host-symbol .ico { width:22px; height:22px; }
+  body.overview-active .overview-notice-toggle { width:27px; height:27px; border-radius:7px; }
+  body.overview-active .overview-notice-toggle .ico { width:17px; height:17px; }
+  body.overview-active .hardware .pill { padding:2px 5px; font-size:12px; white-space:nowrap; }
+  body.overview-active .sample-note { display:none; }
+  body.overview-active .job-tile { min-height:0; padding:0 5px; border-radius:9px; grid-template-rows:repeat(2,minmax(0,1fr)); }
+  body.overview-active .job-row { min-height:0; padding:1px; gap:5px; }
+  body.overview-active .job-icon { width:25px; height:25px; border-radius:7px; }
+  body.overview-active .job-icon .ico { width:16px; height:16px; }
+  body.overview-active .job-heading { gap:4px; font-size:clamp(13px,1.8dvh,16px); white-space:nowrap; }
+  body.overview-active .job-count { padding:0 3px; }
+  body.overview-active .job-name { margin:0; font-size:clamp(11px,1.55dvh,13px); line-height:1.05; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  body.overview-active .time { font-size:11px; gap:2px; }
+  body.overview-active .time .ico { width:13px; height:13px; }
+  body.overview-active .instruments { min-height:0; }
+  body.overview-active .instrument-grid { height:100%; min-height:0; grid-template-columns:repeat(2,minmax(0,1fr)); grid-template-rows:repeat(2,minmax(0,1fr)); gap:3px; }
+  body.overview-active .metric-dial { min-height:0; overflow:hidden; padding:2px 3px; grid-template-rows:auto minmax(0,1fr) auto; gap:0; }
+  body.overview-active .metric-head { flex-direction:row; flex-wrap:nowrap; align-items:center; justify-content:center; gap:2px; }
+  body.overview-active .metric-label { gap:2px; font-size:clamp(12px,1.8dvh,16px); }
+  body.overview-active .metric-label-full { display:none; }
+  body.overview-active .metric-label-compact { display:inline; }
+  body.overview-active .metric-reading { font-size:clamp(17px,2.4dvh,23px); }
+  body.overview-active .metric-icon { width:14px; height:14px; }
+  body.overview-active .gauge-face { align-self:center; width:min(100%,clamp(68px,11dvh,112px)); max-height:100%; }
+  body.overview-active .metric-detail { min-height:0; max-width:100%; font-size:clamp(11px,1.3dvh,13px); line-height:1.05; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  body.overview-active .scale-labels { font-size:16px; }
+}
+@media (max-width:1100px) and (orientation:landscape) and (max-height:600px) {
+  body.overview-active { height:100vh; height:100dvh; overflow:hidden; }
+  body.overview-active > header { min-height:0; grid-template-columns:minmax(0,1fr) auto; grid-template-rows:35px auto; gap:1px 6px; padding:3px max(8px,env(safe-area-inset-right)) 3px max(8px,env(safe-area-inset-left)); }
+  body.overview-active .brand-logo { width:32px; height:32px; }
+  body.overview-active .brand-title { font-size:16px; }
+  body.overview-active .brand-subtitle { font-size:11px; }
+  body.overview-active .header-icon,body.overview-active #menu-toggle { width:32px; height:32px; }
+  body.overview-active .header-slogan { grid-area:2/1/3/-1; padding:0; line-height:1.05; }
+  body.overview-active .header-slogan span:first-child { font-size:12px; }
+  body.overview-active .header-slogan span:last-child { font-size:11px; }
+  body.overview-active .hero-actions { grid-area:1/2; }
+  body.overview-active .header-meta { padding:2px 5px; font-size:11px; }
+  body.overview-active #updated { font-size:11px; }
+  body.overview-active main { display:flex; flex-direction:column; flex:1; min-height:0; overflow:hidden; padding:2px max(7px,env(safe-area-inset-right)) max(2px,env(safe-area-inset-bottom)) max(7px,env(safe-area-inset-left)) !important; }
+  body.overview-active main::after { height:20px; opacity:.45; }
+  body.overview-active .heading { flex:none; min-height:25px; margin:0 0 2px; }
+  body.overview-active .heading h1 { font-size:21px; }
+  body.overview-active #overview { position:relative; z-index:1; display:flex; flex:1; min-height:0; overflow:hidden; }
+  body.overview-active .machines { display:grid; flex:1; min-height:0; grid-template-columns:minmax(0,1fr); grid-template-rows:repeat(2,minmax(0,1fr)); gap:4px; }
+  body.overview-active .machine { min-height:0; overflow:hidden; display:grid; grid-template-columns:minmax(0,30%) minmax(0,1fr); grid-template-areas:"hardware hardware" "job instruments"; grid-template-rows:25px minmax(0,1fr); gap:3px; padding:4px; border-radius:12px; }
+  body.overview-active .hardware { flex-wrap:nowrap; min-height:0; height:25px; gap:5px; }
+  body.overview-active .hardware h3 { font-size:18px; }
+  body.overview-active .host-symbol,body.overview-active .host-symbol .ico { width:21px; height:21px; }
+  body.overview-active .overview-notice-toggle { width:25px; height:25px; }
+  body.overview-active .hardware .pill { font-size:12px; padding:2px 6px; }
+  body.overview-active .sample-note { display:none; }
+  body.overview-active .job-tile { min-height:0; padding:0 4px; grid-template-rows:repeat(2,minmax(0,1fr)); }
+  body.overview-active .job-row { min-height:0; gap:4px; padding:1px; }
+  body.overview-active .job-icon { width:24px; height:24px; border-radius:6px; }
+  body.overview-active .job-icon .ico { width:15px; height:15px; }
+  body.overview-active .job-heading { font-size:13px; gap:2px; }
+  body.overview-active .job-name { font-size:11px; line-height:1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  body.overview-active .time { font-size:10px; gap:2px; }
+  body.overview-active .time .ico { width:11px; height:11px; }
+  body.overview-active .instruments { min-height:0; }
+  body.overview-active .instrument-grid { height:100%; min-height:0; grid-template-columns:repeat(4,minmax(0,1fr)); grid-template-rows:minmax(0,1fr); gap:3px; }
+  body.overview-active .metric-dial { min-height:0; overflow:hidden; padding:2px; grid-template-rows:auto minmax(0,1fr) auto; gap:0; }
+  body.overview-active .metric-head { flex-direction:row; flex-wrap:nowrap; gap:1px; }
+  body.overview-active .metric-label { font-size:11px; gap:1px; }
+  body.overview-active .metric-label-full { display:none; }
+  body.overview-active .metric-label-compact { display:inline; }
+  body.overview-active .metric-reading { font-size:16px; }
+  body.overview-active .metric-icon { width:12px; height:12px; }
+  body.overview-active .gauge-face { align-self:center; width:min(100%,70px); max-height:100%; }
+  body.overview-active .metric-detail { font-size:10px; line-height:1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+}
+@supports not (height:100dvh) {
+  @media (max-width:1100px) {
+    html { height:-webkit-fill-available; }
+    body.overview-active { height:-webkit-fill-available; }
+  }
 }
