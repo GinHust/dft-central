@@ -1,6 +1,8 @@
-DFT Console v26.51
+DFT Console v26.52
 
-**Web gốc: bảng tác vụ thống nhất (v26.51):** Trên PC và truong, lệnh ngoài TSP nằm trong cùng bảng với job TSP. Có thể lọc trạng thái, sắp xếp để đưa Đang chạy/Đang chờ/Hoàn thành lên trước, chọn chung rồi xóa hàng loạt job TSP có thể xóa và lịch sử MPI ngoài TSP đã kết thúc. Job ngoài TSP đang chạy chỉ theo dõi; nút giữ, chạy lại và hoán đổi vẫn dành cho TSP. Cập nhật gói monitor trên từng máy để dùng giao diện mới.
+**Dừng lệnh ngoài TSP (v26.52):** Job ngoài TSP đang chạy có nút **Dừng** và ô chọn để thao tác cùng các job khác. Sau xác nhận, monitor chỉ gửi SIGTERM tới lệnh đã đối chiếu đúng PID, thời điểm khởi chạy và tài khoản sở hữu, cùng các tiến trình con của lệnh đó. Lượt chạy đã dừng không quay lại lịch sử; tệp tính toán vẫn được giữ. Job TSP đang chạy tiếp tục dùng nút dừng riêng của TSP. Cập nhật monitor trên từng máy.
+
+**Web gốc: bảng tác vụ thống nhất (v26.51):** Trên PC và truong, lệnh ngoài TSP nằm trong cùng bảng với job TSP. Có thể lọc trạng thái, sắp xếp để đưa Đang chạy/Đang chờ/Hoàn thành lên trước, chọn chung rồi xóa hàng loạt job TSP có thể xóa và lịch sử MPI ngoài TSP đã kết thúc. Job ngoài TSP đang chạy có thể dừng từ v26.52; nút giữ, chạy lại và hoán đổi vẫn dành cho TSP. Cập nhật gói monitor trên từng máy để dùng giao diện mới.
 
 **Tiến trình MPI (v26.50):** Tab MPI của Console đọc danh sách MPI từ monitor cả khi thiết bị chỉ có quyền xem danh sách tác vụ. Monitor gắn tiến trình `mpirun` con vào lệnh Python ngoài TSP đã sinh ra nó; một script được nhận diện là có MPI nhưng chưa thấy tiến trình MPI sẽ hiện trạng thái riêng với số ranks để trống. Dữ liệu được cập nhật trên từng máy, giữ quyền điều khiển TSP như trước. Cài gói monitor mới trên PC và truong để hai máy cung cấp dữ liệu này.
 
@@ -25,7 +27,7 @@ Một lệnh nhập ở terminal chỉ tạo một dòng đại diện. Nếu `p
 Để cập nhật monitor gốc trên mỗi máy, tải lại gói và chạy bằng tài khoản sở hữu monitor. Dùng đường dẫn `/home/pc/JobMonitor/monitor.py` trên PC, `/home/truong/JobMonitor/monitor.py` trên truong; sau đó khởi động lại dịch vụ monitor của máy. Ví dụ trên PC:
 
 ```sh
-cd "$(mktemp -d)" && curl -fsSLo dft-monitor-update.pyz 'https://ginhust.github.io/dft-central/dft-monitor-update.pyz?v=26.51' && python3 dft-monitor-update.pyz --file /home/pc/JobMonitor/monitor.py
+cd "$(mktemp -d)" && curl -fsSLo dft-monitor-update.pyz 'https://ginhust.github.io/dft-central/dft-monitor-update.pyz?v=26.52' && python3 dft-monitor-update.pyz --file /home/pc/JobMonitor/monitor.py
 systemctl --user restart qe-monitor.service
 ```
 
@@ -34,7 +36,7 @@ systemctl --user restart qe-monitor.service
 Để kích hoạt lịch sử trên PC và truong, chạy trên **mỗi máy** bằng tài khoản đang chạy monitor (đổi đường dẫn `/home/pc/JobMonitor/monitor.py` thành `/home/truong/JobMonitor/monitor.py` trên truong):
 
 ```sh
-cd "$(mktemp -d)" && curl -fsSLo dft-monitor-update.pyz 'https://ginhust.github.io/dft-central/dft-monitor-update.pyz?v=26.51' && python3 dft-monitor-update.pyz --file /home/pc/JobMonitor/monitor.py
+cd "$(mktemp -d)" && curl -fsSLo dft-monitor-update.pyz 'https://ginhust.github.io/dft-central/dft-monitor-update.pyz?v=26.52' && python3 dft-monitor-update.pyz --file /home/pc/JobMonitor/monitor.py
 ```
 
 Khởi động lại dịch vụ monitor sau khi cập nhật. Trên PC: `systemctl --user restart qe-monitor.service`. Lịch sử nằm trên từng máy, nên iPhone, iPad và desktop đọc cùng bản ghi sau khi được cấp quyền. Monitor chỉ nhận diện lượt chạy đang tồn tại khi nó quét `/proc`; tác vụ quá ngắn kết thúc giữa hai lần quét một giây có thể không được ghi.
@@ -82,7 +84,7 @@ Gói tìm monitor V2 của tài khoản đang chạy và sao lưu trước khi c
 Để đồng bộ hàng đợi và lịch sử TSP giữa desktop, iPhone và iPad ngoài mạng riêng, chủ máy có thể bật chế độ chỉ xem bằng lệnh sau trên **từng máy Ubuntu**. Khi bật, người truy cập được URL HTTPS của monitor có thể xem ID, thứ tự, thư mục dự án, trạng thái, mã kết quả và thời lượng của tác vụ. Lệnh chạy, đường dẫn tuyệt đối và thao tác thay đổi hàng đợi tiếp tục dùng phiên quản lý.
 
 ```sh
-cd "$(mktemp -d)" && curl -fsSLo dft-monitor-update.pyz 'https://ginhust.github.io/dft-central/dft-monitor-update.pyz?v=26.51' && python3 dft-monitor-update.pyz --discover --share-work
+cd "$(mktemp -d)" && curl -fsSLo dft-monitor-update.pyz 'https://ginhust.github.io/dft-central/dft-monitor-update.pyz?v=26.52' && python3 dft-monitor-update.pyz --discover --share-work
 ```
 
 Cài gói bình thường giữ nguyên lựa chọn chia sẻ của máy. Dùng `--discover --private-work` khi muốn thu hồi chế độ chỉ xem. Khi tab đang mở hoặc thiết bị quay lại ứng dụng, Console lấy danh sách mới từ cùng monitor phục vụ desktop. Hàng đợi phản ánh thứ tự TSP hiện tại. Lịch sử hiển thị các tác vụ đã kết thúc còn trong TSP và cập nhật khi bản ghi bị xóa trên máy.

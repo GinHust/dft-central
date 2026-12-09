@@ -13,6 +13,7 @@ import os
 import pathlib
 import re
 import secrets
+import signal
 import shutil
 import sqlite3
 import subprocess
@@ -738,16 +739,22 @@ def patch_native_page(page):
     toolbar = '<select id="filter" aria-label="Lọc trạng thái">'
     queue_changes = (
         ("const canBulk=j=>['queued','finished','held'].includes(j.state);",
-         "const canBulk=j=>j.source==='process'?j.state==='finished'&&!!j.history_key:['queued','finished','held'].includes(j.state);"),
+         "const canBulk=j=>j.source==='process'?(j.state==='running'&&Number.isInteger(j.start_ticks))||(j.state==='finished'&&!!j.history_key):['queued','finished','held'].includes(j.state);"),
         ("const bulkKey=j=>JSON.stringify([j.id,j.state,j.command,j.code,j.directory,j.label]);",
          "const bulkKey=j=>JSON.stringify([j.id,j.state,j.command,j.code,j.directory,j.label,j.source,j.history_key]);"),
         ("!data?.jobs.some(canBulk)", "![...(data?.jobs||[]),...terminalSubmitRows].some(canBulk)"),
         ("const tasks=(all?data.jobs.filter(canBulk):[...selectedJobs.values()])",
          "const tasks=(all?[...data.jobs,...terminalSubmitRows].filter(canBulk):[...selectedJobs.values()])"),
+        ("if(!tasks.length||!await confirmAction('Xóa '+tasks.length+(all?' tác vụ không chạy trên mọi trang?':' tác vụ đã chọn?')))return;",
+         "const live=tasks.filter(j=>j.source==='process'&&j.state==='running').length;"
+         "if(!tasks.length||!await confirmAction('Xóa '+tasks.length+(all?' tác vụ trên mọi trang?':' tác vụ đã chọn?')+"
+         "(live?' Sẽ dừng '+live+' lệnh ngoài TSP đang chạy và các tiến trình con.':'')+' Tệp tính toán vẫn được giữ.'))return;"),
         ("try{for(const j of tasks){controlMessage('Đang xóa '+(removed+errors.length+1)+' / '+tasks.length+'…');try{\n const r=await fetch('/api/cancel',{method:'POST'",
          "try{for(const j of tasks){controlMessage('Đang xóa '+(removed+errors.length+1)+' / '+tasks.length+'…');try{\n"
-         " if(j.source==='process'){const r=await fetch('/api/central-process-history',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({keys:[j.history_key]})});"
-         "const reply=await r.json();if(!r.ok||reply.action!=='remove'||reply.deleted!==1)throw Error(reply.error||'Không xác nhận được xóa lịch sử');"
+         " if(j.source==='process'){const running=j.state==='running';"
+         "const r=await fetch(running?'/api/central-process-control':'/api/central-process-history',{method:'POST',headers:{'Content-Type':'application/json'},"
+         "body:JSON.stringify(running?{id:j.id,start_ticks:j.start_ticks}:{keys:[j.history_key]})});"
+         "const reply=await r.json();if(!r.ok||reply.action!==(running?'stop':'remove')||(!running&&reply.deleted!==1))throw Error(reply.error||'Không xác nhận được thao tác');"
          "selectedJobs.delete(j.id);terminalSubmitRows=terminalSubmitRows.filter(x=>x.id!==j.id);terminalSubmitSignature='';removed++;continue;}"
          "const r=await fetch('/api/cancel',{method:'POST'"),
         ("const matching=data.jobs.map(", "const matching=[...terminalSubmitRows,...data.jobs].map("),
@@ -770,6 +777,9 @@ def patch_native_page(page):
          "else if(j.source==='process'&&j.state==='finished'&&j.history_key){"
          "const remove=el('button','Xóa lịch sử','terminal-submit-remove');remove.type='button';"
          "remove.addEventListener('click',()=>removeTerminalHistory([j]));o.append(remove)}"
+         "else if(j.source==='process'&&j.state==='running'&&Number.isInteger(j.start_ticks)){"
+         "const stop=el('button','Dừng','terminal-submit-stop');stop.type='button';"
+         "stop.addEventListener('click',()=>stopTerminalJob(j));o.append(stop)}"
          "else o.append(el('span','Chỉ xem','muted'));body.append(tr)"),
         ("d.jobs.filter(j=>state(j)===s).length);",
          "d.jobs.filter(j=>state(j)===s).length+(s==='running'?terminalSubmitRows.filter(j=>j.state==='running').length:0));"),
@@ -789,6 +799,8 @@ def patch_native_page(page):
                     '<option value="queued">Đang chờ trước</option>'
                     '<option value="finished">Hoàn thành trước</option></select>')
     page=page.replace(toolbar,sort_control+toolbar,1)
+    page=page.replace('title="Xóa tất cả tác vụ không chạy (mọi trang)" aria-label="Xóa tất cả tác vụ không chạy"',
+                      'title="Xóa tác vụ có thể chọn trên mọi trang; dừng lệnh ngoài TSP đang chạy" aria-label="Xóa tất cả tác vụ có thể chọn"',1)
     for old,new in queue_changes:
         page=page.replace(old,new,1)
     extra = r'''const thermalScale=document.querySelectorAll('#temperature-labels text');
@@ -854,6 +866,14 @@ async function removeTerminalHistory(rows){
     controlMessage('Đã xóa '+result.deleted+' bản ghi ngoài TSP.');terminalSubmitSignature='';await refreshTerminalSubmits();}
   catch(e){controlMessage(e.message,true)}
 }
+async function stopTerminalJob(job){
+  if(!await confirmAction('Dừng lệnh '+job.command+' và các tiến trình con? Phép tính sẽ bị ngắt.'))return;
+  try{const r=await fetch('/api/central-process-control',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({id:job.id,start_ticks:job.start_ticks})});
+    const result=await r.json();if(!r.ok||result.action!=='stop')throw Error(result.error||'Chưa xác nhận dừng tiến trình');
+    controlMessage('Đã gửi lệnh dừng '+job.command+'.');terminalSubmitSignature='';await refreshTerminalSubmits();}
+  catch(e){controlMessage(e.message,true)}
+}
 async function refreshTerminalSubmits(){
   if(terminalSubmitBusy)return;terminalSubmitBusy=true;
   try{const r=await fetch('/api/central-submits',{cache:'no-store'});if(!r.ok)throw Error('HTTP '+r.status);
@@ -876,6 +896,7 @@ async function refreshTerminalSubmits(){
              '#job-sort{border-color:#b7d5dc;background:#edf8fb;color:#103d54;font-weight:600}'
              '#jobs tr:has(.terminal-source){background:#f4fbfd}'
              '.terminal-submit-remove{font:600 12px Arial,"Segoe UI",sans-serif;padding:4px 7px}'
+             '.terminal-submit-stop{font:600 12px Arial,"Segoe UI",sans-serif;padding:4px 7px;color:#ad3d3d}'
              '.terminal-current-path{font-weight:500;letter-spacing:0;font-size:clamp(16px,1.65vw,24px)}'
              '#disk-usage-detail{display:block;text-align:center;font:500 13px Arial,"Segoe UI",sans-serif;color:#3b5c66;padding:0 5px 5px}'
              '</style>')
@@ -936,6 +957,86 @@ class MpiProcessHistory:
                         db.execute('INSERT OR REPLACE INTO deleted VALUES (?,?)',(key,now))
                         removed+=db.execute('DELETE FROM runs WHERE key=? AND finished IS NOT NULL',(key,)).rowcount
         return removed
+
+    def suppress_running(self,job):
+        """Hide a stopped terminal command and its future completed-history rows."""
+        now=int(time.time())
+        instances=job.get('instances') or [job]
+        with self.lock:
+            self.folder.mkdir(mode=0o700,exist_ok=True)
+            with closing(sqlite3.connect(self.database,timeout=3)) as db, db:
+                db.execute('CREATE TABLE IF NOT EXISTS runs (key TEXT PRIMARY KEY, payload TEXT NOT NULL, last_seen INTEGER NOT NULL, finished INTEGER)')
+                db.execute('CREATE TABLE IF NOT EXISTS deleted (key TEXT PRIMARY KEY, removed INTEGER NOT NULL)')
+                for instance in instances:
+                    key=str(instance['id'])+':'+str(instance['start_ticks'])+':'+str(job['directory'])
+                    db.execute('INSERT OR REPLACE INTO deleted VALUES (?,?)',(key,now))
+                    db.execute('DELETE FROM runs WHERE key=?',(key,))
+
+
+def stop_terminal_process(job, excluded_pids=(), proc=pathlib.Path('/proc'), uid=None):
+    """Signal only the verified, current user's terminal command and children."""
+    if uid is None:
+        uid=os.getuid()
+    if job.get('source')!='process' or job.get('state')!='running':
+        raise ValueError('Tác vụ không còn chạy ngoài TSP.')
+    instances=job.get('instances') or [job]
+    roots={}
+    for item in instances:
+        identifier=str(item.get('id',''))
+        if not re.fullmatch(r'[PM][0-9]+',identifier) or not isinstance(item.get('start_ticks'),int):
+            raise ValueError('Thiếu mã tiến trình chính xác.')
+        roots[int(identifier[1:])]=item['start_ticks']
+    excluded={int(pid) for pid in excluded_pids if str(pid).isdecimal()}
+    if not roots or any(pid in excluded or pid in (0,1,os.getpid()) for pid in roots):
+        raise ValueError('Tiến trình thuộc hàng đợi TSP hoặc monitor.')
+
+    def inspect(pid):
+        folder=proc/str(pid)
+        if folder.stat().st_uid!=uid:
+            raise PermissionError('Tiến trình không thuộc người dùng monitor.')
+        stat=(folder/'stat').read_text()
+        fields=stat[stat.rfind(')')+2:].split()
+        if len(fields)<20 or fields[0] in ('Z','X'):
+            raise ProcessLookupError(pid)
+        return int(fields[1]),int(fields[19])
+
+    for pid,ticks in roots.items():
+        if inspect(pid)[1]!=ticks:
+            raise ProcessLookupError('Tiến trình đã thay đổi; hãy tải lại danh sách.')
+    children={}
+    for folder in proc.iterdir():
+        if not folder.name.isdecimal():
+            continue
+        pid=int(folder.name)
+        if pid in roots or pid in excluded or pid in (0,1,os.getpid()):
+            continue
+        try:
+            parent,ticks=inspect(pid)
+            children[pid]=(parent,ticks)
+        except (OSError,ValueError):
+            continue
+    selected=[]
+    for pid,(parent,ticks) in children.items():
+        visited={pid}
+        while parent in children and parent not in visited:
+            visited.add(parent)
+            parent=children[parent][0]
+        if parent in roots:
+            selected.append((pid,ticks))
+    if len(selected)>512:
+        raise ValueError('Quá nhiều tiến trình con; cần kiểm tra trực tiếp trên máy.')
+    sent=0
+    for pid,ticks in [*roots.items(),*selected]:
+        try:
+            if inspect(pid)[1]!=ticks:
+                continue
+            os.kill(pid,signal.SIGTERM)
+            sent+=1
+        except ProcessLookupError:
+            continue
+    if not sent:
+        raise ProcessLookupError('Tiến trình đã kết thúc; hãy tải lại danh sách.')
+    return sent
 
 
 def overview_subscription(sub, origin):
@@ -1050,8 +1151,9 @@ def install(handler, source_file, origin, snapshot, ui_version):
     browser_route = '/api/central-browser'
     devices_route = '/api/central-devices'
     process_history_route = '/api/central-process-history'
+    process_control_route = '/api/central-process-control'
     routes = ('/api/central-session', '/api/central-preferences', push_route, public_push_route,
-              browser_route, devices_route, process_history_route)
+              browser_route, devices_route, process_history_route, process_control_route)
     browsers = BrowserAccess(root)
     monitor = vars(sys.modules[handler.__module__])
     machine_id = (urlsplit(monitor.get('PUSH_ORIGIN') or '').hostname or '').split('.')[0]
@@ -1409,6 +1511,42 @@ def install(handler, source_file, origin, snapshot, ui_version):
     def post(self):
         if self.path in (overview_route, work_route):
             return reply(self, 405, {'error': 'Read only'})
+        if self.path == process_control_route:
+            caller=self.headers.get('Origin','')
+            parsed=urlsplit(caller)
+            same_origin=(parsed.scheme in ('http','https') and parsed.netloc.casefold()==self.headers.get('Host','').casefold()
+                         and not parsed.path and not parsed.query and not parsed.fragment)
+            if not ((caller==origin and auth(self)) or same_origin):
+                return reply(self, 403, {'error':'Chưa được cấp quyền dừng tác vụ.'})
+            try:
+                length=int(self.headers.get('Content-Length','0'))
+                if self.headers.get_content_type()!='application/json' or not 0<length<=512:
+                    raise ValueError()
+                body=json.loads(self.rfile.read(length))
+                identifier=body.get('id') if isinstance(body,dict) else None
+                ticks=body.get('start_ticks') if isinstance(body,dict) else None
+                if not isinstance(identifier,str) or not re.fullmatch(r'[PM][0-9]+',identifier) or type(ticks) is not int:
+                    raise ValueError()
+                sample=monitored_sample()
+                jobs=sample.get('jobs') or []
+                job=next((item for item in jobs if item.get('id')==identifier and
+                          item.get('source')=='process' and item.get('state')=='running' and
+                          item.get('start_ticks')==ticks),None)
+                if job is None:
+                    return reply(self, 409, {'error':'Tác vụ đã thay đổi; hãy tải lại danh sách.'})
+                count=stop_terminal_process(job,(item.get('pid') for item in jobs if item.get('source')!='process'))
+                history_store.suppress_running(job)
+                with process_lock:
+                    process_cache['until']=0
+                return reply(self, 200, {'action':'stop','signalled':count})
+            except (ValueError,TypeError):
+                return reply(self, 400, {'error':'Tác vụ không hợp lệ.'})
+            except ProcessLookupError:
+                return reply(self, 409, {'error':'Tiến trình đã kết thúc; hãy tải lại danh sách.'})
+            except PermissionError:
+                return reply(self, 403, {'error':'Không có quyền dừng tiến trình.'})
+            except (OSError,sqlite3.Error):
+                return reply(self, 503, {'error':'Chưa dừng được tiến trình trên máy.'})
         if self.path == process_history_route:
             caller=self.headers.get('Origin','')
             parsed=urlsplit(caller)

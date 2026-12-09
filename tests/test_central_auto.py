@@ -15,7 +15,7 @@ import ast
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
-from central_auto import BrowserAccess, MpiProcessHistory, console_notice, install, measured_disk_usage, mpi_launcher_jobs, mpi_process_rows, patch_native_page, public_overview, python_process_jobs, script_uses_mpi, shared_mpi_rows, terminal_process_jobs
+from central_auto import BrowserAccess, MpiProcessHistory, console_notice, install, measured_disk_usage, mpi_launcher_jobs, mpi_process_rows, patch_native_page, public_overview, python_process_jobs, script_uses_mpi, shared_mpi_rows, stop_terminal_process, terminal_process_jobs
 from upgrade_auto import shorten_push_scan
 
 
@@ -96,6 +96,7 @@ class NoticePresentationTests(unittest.TestCase):
               "const bulkKey=j=>JSON.stringify([j.id,j.state,j.command,j.code,j.directory,j.label]);"
               "!data?.jobs.some(canBulk)"
               "const tasks=(all?data.jobs.filter(canBulk):[...selectedJobs.values()])"
+              "if(!tasks.length||!await confirmAction('Xóa '+tasks.length+(all?' tác vụ không chạy trên mọi trang?':' tác vụ đã chọn?')))return;"
               "try{for(const j of tasks){controlMessage('Đang xóa '+(removed+errors.length+1)+' / '+tasks.length+'…');try{\n const r=await fetch('/api/cancel',{method:'POST'"
               "const matching=data.jobs.map("
               "visibleBulk=rows.filter(canBulk)"
@@ -154,6 +155,24 @@ class NoticePresentationTests(unittest.TestCase):
             store.observe([grouped],now=1004)
             self.assertEqual(len(store.observe([],now=1005)),2)
             self.assertEqual(MpiProcessHistory(root).observe([],now=1005+14*86400+1),[])
+
+    def test_stop_terminal_process_checks_identity_and_children(self):
+        with tempfile.TemporaryDirectory() as folder:
+            proc=pathlib.Path(folder)
+            for pid,parent,ticks in ((100,1,111),(101,100,222),(102,1,333)):
+                entry=proc/str(pid)
+                entry.mkdir()
+                fields=['S',str(parent)]+['0']*17+[str(ticks)]
+                (entry/'stat').write_text(f'{pid} (python3) '+' '.join(fields))
+            job={'id':'P100','source':'process','state':'running','start_ticks':111}
+            with patch('central_auto.os.kill') as kill:
+                self.assertEqual(stop_terminal_process(job,proc=proc,uid=proc.stat().st_uid),2)
+                self.assertEqual([call.args[0] for call in kill.call_args_list],[100,101])
+                with self.assertRaises(ProcessLookupError):
+                    stop_terminal_process({**job,'start_ticks':999},proc=proc,uid=proc.stat().st_uid)
+                with self.assertRaises(ValueError):
+                    stop_terminal_process(job,excluded_pids=['100'],proc=proc,uid=proc.stat().st_uid)
+                self.assertEqual(len(kill.call_args_list),2)
 
     def test_direct_python_jobs_are_named_and_grouped(self):
         with tempfile.TemporaryDirectory() as folder:
