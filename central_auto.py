@@ -728,21 +728,42 @@ def manual_gate_step(queue_data, run, root, busy, python=sys.executable):
 
 
 def patch_native_page(page):
-    """Show terminal work in the native queue without giving it TSP controls."""
+    """Merge terminal work into the native task table while preserving TSP controls."""
     if not isinstance(page,str):
         return None
     footer = '<details><summary>Dữ liệu gốc Task Spooler</summary><pre id="raw" tabindex="0"></pre></details></div></section>'
     header_bell = '<button id="push-bell" class="refresh" type="button"'
     update = 'if(!editing&&!moving&&revision===orderRevision)render(payload)'
     script = 'async function update(){'
+    toolbar = '<select id="filter" aria-label="Lọc trạng thái">'
     queue_changes = (
+        ("const canBulk=j=>['queued','finished','held'].includes(j.state);",
+         "const canBulk=j=>j.source==='process'?j.state==='finished'&&!!j.history_key:['queued','finished','held'].includes(j.state);"),
+        ("const bulkKey=j=>JSON.stringify([j.id,j.state,j.command,j.code,j.directory,j.label]);",
+         "const bulkKey=j=>JSON.stringify([j.id,j.state,j.command,j.code,j.directory,j.label,j.source,j.history_key]);"),
+        ("!data?.jobs.some(canBulk)", "![...(data?.jobs||[]),...terminalSubmitRows].some(canBulk)"),
+        ("const tasks=(all?data.jobs.filter(canBulk):[...selectedJobs.values()])",
+         "const tasks=(all?[...data.jobs,...terminalSubmitRows].filter(canBulk):[...selectedJobs.values()])"),
+        ("try{for(const j of tasks){controlMessage('Đang xóa '+(removed+errors.length+1)+' / '+tasks.length+'…');try{\n const r=await fetch('/api/cancel',{method:'POST'",
+         "try{for(const j of tasks){controlMessage('Đang xóa '+(removed+errors.length+1)+' / '+tasks.length+'…');try{\n"
+         " if(j.source==='process'){const r=await fetch('/api/central-process-history',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({keys:[j.history_key]})});"
+         "const reply=await r.json();if(!r.ok||reply.action!=='remove'||reply.deleted!==1)throw Error(reply.error||'Không xác nhận được xóa lịch sử');"
+         "selectedJobs.delete(j.id);terminalSubmitRows=terminalSubmitRows.filter(x=>x.id!==j.id);terminalSubmitSignature='';removed++;continue;}"
+         "const r=await fetch('/api/cancel',{method:'POST'"),
         ("const matching=data.jobs.map(", "const matching=[...terminalSubmitRows,...data.jobs].map("),
-        ("visibleBulk=rows.filter(canBulk)", "visibleBulk=rows.filter(j=>j.source!=='process'&&canBulk(j))"),
+        ("const priority=j=>j.state==='running'?0:(j.state==='queued'||j.hold_key)?1:j.state==='held'||j.state==='hold_review'?2:3;",
+         "const priority=j=>queueSortPriority(j);"),
+        ("const current=new Map(data.jobs.map(j=>[j.id,j]));",
+         "const current=new Map([...terminalSubmitRows,...data.jobs].map(j=>[j.id,j]));"),
+        ("({running:'Đang chạy',queued:'Đang chờ',held:'Tạm giữ',hold_review:'Cần kiểm tra',finished:'Hoàn thành',failed:'Có lỗi'})[s]||s,'tag '+s",
+         "(j.source==='process'&&s==='finished'?'Đã kết thúc':({running:'Đang chạy',queued:'Đang chờ',held:'Tạm giữ',hold_review:'Cần kiểm tra',finished:'Hoàn thành',failed:'Có lỗi'})[s]||s),'tag '+s"),
+        ("const signature=JSON.stringify([data.jobs,data.queue_error,",
+         "const signature=JSON.stringify([data.jobs,terminalSubmitRows,$('job-sort').value,data.queue_error,"),
         ("data.jobs.length+' tác vụ · Tạm giữ: '",
          "(data.jobs.length+terminalSubmitRows.length)+' tác vụ · Tạm giữ: '"),
         ("addBulk(cell(tr,'Mã tác vụ',j.original_id?'#'+j.original_id:'#'+j.id,'id'),j);",
          "const idCell=cell(tr,'Mã tác vụ',j.original_id?'#'+j.original_id:'#'+j.id,'id');"
-         "if(j.source==='process')idCell.append(el('small',' · Ngoài TSP','terminal-source'));else addBulk(idCell,j);"),
+         "if(j.source==='process')idCell.append(el('small',' · Ngoài TSP','terminal-source'));addBulk(idCell,j);"),
         ("if(['running','queued','finished','held','hold_review'].includes(j.state)){makeCancel(o,j);",
          "if(j.source!=='process'&&['running','queued','finished','held','hold_review'].includes(j.state)){makeCancel(o,j);"),
         ("else o.append(el('span','—','muted'));body.append(tr)",
@@ -753,7 +774,7 @@ def patch_native_page(page):
         ("d.jobs.filter(j=>state(j)===s).length);",
          "d.jobs.filter(j=>state(j)===s).length+(s==='running'?terminalSubmitRows.filter(j=>j.state==='running').length:0));"),
     )
-    if any(page.count(anchor)!=1 for anchor in (footer,header_bell,update,script,*[old for old,_ in queue_changes])):
+    if any(page.count(anchor)!=1 for anchor in (footer,header_bell,update,script,toolbar,*[old for old,_ in queue_changes])):
         return None
     home = ('<a id="dft-console-home" class="refresh" href="https://ginhust.github.io/dft-central/"'
             ' title="Về Tổng quan DFT Console" aria-label="Về Tổng quan DFT Console">'
@@ -763,6 +784,11 @@ def patch_native_page(page):
     page=page.replace(header_bell,home+header_bell,1)
     panel = '<span id="terminal-submits">Ngoài TSP: <b id="terminal-submit-count">0</b></span>'
     page=page.replace(footer,footer.replace('</div></section>',panel+'</div></section>'))
+    sort_control = ('<select id="job-sort" aria-label="Sắp xếp tác vụ" title="Sắp xếp tác vụ">'
+                    '<option value="running">Đang chạy trước</option>'
+                    '<option value="queued">Đang chờ trước</option>'
+                    '<option value="finished">Hoàn thành trước</option></select>')
+    page=page.replace(toolbar,sort_control+toolbar,1)
     for old,new in queue_changes:
         page=page.replace(old,new,1)
     extra = r'''const thermalScale=document.querySelectorAll('#temperature-labels text');
@@ -788,6 +814,14 @@ renderDisk=function(disk){
   $('disk').closest('.resource').title=folder==='—'?'Chưa xác định được thư mục tính toán':folder;
 };
 let terminalSubmitRows=[],terminalSubmitBusy=false,terminalSubmitSignature='';
+function queueSortPriority(job){
+  const selected=$('job-sort').value, status=state(job);
+  const groups=selected==='queued'?['queued','running','held','hold_review','finished','failed']:
+    selected==='finished'?['finished','failed','running','queued','held','hold_review']:
+    ['running','queued','held','hold_review','finished','failed'];
+  const index=groups.indexOf(status);return index<0?groups.length:index;
+}
+$('job-sort').addEventListener('change',resetPage);
 const renderTspCurrent=renderCurrent;
 function compactCurrentPath(path){
   const full=String(path||'');
@@ -839,6 +873,8 @@ async function refreshTerminalSubmits(){
     style = ('<style id="terminal-submit-style">'
              '#terminal-submits{display:inline-flex;gap:4px;align-items:center;white-space:nowrap;color:#185b50;font:600 13px Arial,"Segoe UI",sans-serif}'
              '.terminal-source{color:#167365;font:700 11px Arial,"Segoe UI",sans-serif;white-space:nowrap}'
+             '#job-sort{border-color:#b7d5dc;background:#edf8fb;color:#103d54;font-weight:600}'
+             '#jobs tr:has(.terminal-source){background:#f4fbfd}'
              '.terminal-submit-remove{font:600 12px Arial,"Segoe UI",sans-serif;padding:4px 7px}'
              '.terminal-current-path{font-weight:500;letter-spacing:0;font-size:clamp(16px,1.65vw,24px)}'
              '#disk-usage-detail{display:block;text-align:center;font:500 13px Arial,"Segoe UI",sans-serif;color:#3b5c66;padding:0 5px 5px}'

@@ -92,8 +92,17 @@ class NoticePresentationTests(unittest.TestCase):
         page=('<html><head></head><body>'
               '<button id="push-bell" class="refresh" type="button"></button>'
               '<details><summary>Dữ liệu gốc Task Spooler</summary><pre id="raw" tabindex="0"></pre></details></div></section>'
+              '<select id="filter" aria-label="Lọc trạng thái">'
+              "const bulkKey=j=>JSON.stringify([j.id,j.state,j.command,j.code,j.directory,j.label]);"
+              "!data?.jobs.some(canBulk)"
+              "const tasks=(all?data.jobs.filter(canBulk):[...selectedJobs.values()])"
+              "try{for(const j of tasks){controlMessage('Đang xóa '+(removed+errors.length+1)+' / '+tasks.length+'…');try{\n const r=await fetch('/api/cancel',{method:'POST'"
               "const matching=data.jobs.map("
               "visibleBulk=rows.filter(canBulk)"
+              "const priority=j=>j.state==='running'?0:(j.state==='queued'||j.hold_key)?1:j.state==='held'||j.state==='hold_review'?2:3;"
+              "const current=new Map(data.jobs.map(j=>[j.id,j]));"
+              "({running:'Đang chạy',queued:'Đang chờ',held:'Tạm giữ',hold_review:'Cần kiểm tra',finished:'Hoàn thành',failed:'Có lỗi'})[s]||s,'tag '+s"
+              "const signature=JSON.stringify([data.jobs,data.queue_error,"
               "data.jobs.length+' tác vụ · Tạm giữ: '"
               "addBulk(cell(tr,'Mã tác vụ',j.original_id?'#'+j.original_id:'#'+j.id,'id'),j);"
               "if(['running','queued','finished','held','hold_review'].includes(j.state)){makeCancel(o,j);"
@@ -104,7 +113,9 @@ class NoticePresentationTests(unittest.TestCase):
               'async function update(){}</body></html>')
         updated=patch_native_page(page)
         self.assertIsNotNone(updated)
-        self.assertIn(controls,updated)
+        self.assertIn("const canBulk=j=>j.source==='process'?",updated)
+        self.assertIn('id="job-sort"',updated)
+        self.assertIn('/api/central-process-history',updated)
         self.assertIn('id="terminal-submits"',updated)
         self.assertIn('id="dft-console-home"',updated)
         self.assertLess(updated.index('id="dft-console-home"'),updated.index('id="push-bell"'))
