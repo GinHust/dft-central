@@ -1,4 +1,4 @@
-const VERSION = '26.53';
+const VERSION = '26.54';
 importScripts('./notify-worker.js?v=' + VERSION);
 const CACHE = 'dft-central-v' + VERSION;
 const FILES = ['./', './index.html', './styles.css?v=' + VERSION,

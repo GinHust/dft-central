@@ -60,7 +60,7 @@ Tải gói v26.42 được phát hành cùng Console và chạy trên **bản sa
 
 ```bash
 cd "$(mktemp -d)"
-curl -fsSLo dft-monitor-update.pyz 'https://ginhust.github.io/dft-central/dft-monitor-update.pyz?v=26.53'
+curl -fsSLo dft-monitor-update.pyz 'https://ginhust.github.io/dft-central/dft-monitor-update.pyz?v=26.54'
 python3 dft-monitor-update.pyz \
   --file "$HOME/JobMonitor/monitor.py" \
   --admin-email 'linhnh.pt@gmail.com' \

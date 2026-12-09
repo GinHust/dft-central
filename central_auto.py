@@ -788,7 +788,6 @@ def patch_native_page(page):
     header_bell = '<button id="push-bell" class="refresh" type="button"'
     update = 'if(!editing&&!moving&&revision===orderRevision)render(payload)'
     script = 'async function update(){'
-    toolbar = '<select id="filter" aria-label="Lọc trạng thái">'
     queue_changes = (
         ("const canBulk=j=>['queued','finished','held'].includes(j.state);",
          "const canBulk=j=>j.source==='process'?(j.state==='running'&&Number.isInteger(j.start_ticks))||(j.state==='finished'&&!!j.history_key):!data?.queue_error&&['queued','finished','held'].includes(j.state);"),
@@ -819,16 +818,12 @@ def patch_native_page(page):
          "selectedJobs.delete(j.id);terminalSubmitRows=terminalSubmitRows.filter(x=>x.id!==j.id);terminalSubmitSignature='';removed++;continue;}"
          "const r=await fetch('/api/cancel',{method:'POST'"),
         ("const matching=data.jobs.map(", "const matching=[...terminalSubmitRows,...data.jobs].map("),
-        ("const priority=j=>j.state==='running'?0:(j.state==='queued'||j.hold_key)?1:j.state==='held'||j.state==='hold_review'?2:3;",
-         "const priority=j=>queueSortPriority(j);"),
         ("const current=new Map(data.jobs.map(j=>[j.id,j]));",
          "const current=new Map([...terminalSubmitRows,...data.jobs].map(j=>[j.id,j]));"),
         ("if(!data.queue_error){const current=new Map(",
          "{const current=new Map("),
-        ("({running:'Đang chạy',queued:'Đang chờ',held:'Tạm giữ',hold_review:'Cần kiểm tra',finished:'Hoàn thành',failed:'Có lỗi'})[s]||s,'tag '+s",
-         "(j.source==='process'&&s==='finished'?'Đã kết thúc':({running:'Đang chạy',queued:'Đang chờ',held:'Tạm giữ',hold_review:'Cần kiểm tra',finished:'Hoàn thành',failed:'Có lỗi'})[s]||s),'tag '+s"),
         ("const signature=JSON.stringify([data.jobs,data.queue_error,",
-         "const signature=JSON.stringify([data.jobs,terminalSubmitRows,$('job-sort').value,data.queue_error,"),
+         "const signature=JSON.stringify([data.jobs,terminalSubmitRows,data.queue_error,"),
         ("data.jobs.length+' tác vụ · Tạm giữ: '",
          "(data.jobs.length+terminalSubmitRows.length)+' tác vụ · Tạm giữ: '"),
         ("addBulk(cell(tr,'Mã tác vụ',j.original_id?'#'+j.original_id:'#'+j.id,'id'),j);",
@@ -840,14 +835,11 @@ def patch_native_page(page):
          "else if(j.source==='process'&&j.state==='finished'&&j.history_key){"
          "const remove=el('button','Xóa lịch sử','terminal-submit-remove');remove.type='button';"
          "remove.addEventListener('click',()=>removeTerminalHistory([j]));o.append(remove)}"
-         "else if(j.source==='process'&&j.state==='running'&&Number.isInteger(j.start_ticks)){"
-         "const stop=el('button','Dừng','terminal-submit-stop');stop.type='button';"
-         "stop.addEventListener('click',()=>stopTerminalJob(j));o.append(stop)}"
-         "else o.append(el('span','Chỉ xem','muted'));body.append(tr)"),
+         "else o.append(el('span',canBulk(j)?'—':'Chỉ xem','muted'));body.append(tr)"),
         ("d.jobs.filter(j=>state(j)===s).length);",
          "d.jobs.filter(j=>state(j)===s).length+(s==='running'?terminalSubmitRows.filter(j=>j.state==='running').length:0));"),
     )
-    if any(page.count(anchor)!=1 for anchor in (footer,header_bell,update,script,toolbar,*[old for old,_ in queue_changes])):
+    if any(page.count(anchor)!=1 for anchor in (footer,header_bell,update,script,*[old for old,_ in queue_changes])):
         return None
     home = ('<a id="dft-console-home" class="refresh" href="https://ginhust.github.io/dft-central/"'
             ' title="Về Tổng quan DFT Console" aria-label="Về Tổng quan DFT Console">'
@@ -857,11 +849,6 @@ def patch_native_page(page):
     page=page.replace(header_bell,home+header_bell,1)
     panel = '<span id="terminal-submits">Ngoài TSP: <b id="terminal-submit-count">0</b></span>'
     page=page.replace(footer,footer.replace('</div></section>',panel+'</div></section>'))
-    sort_control = ('<select id="job-sort" aria-label="Sắp xếp tác vụ" title="Sắp xếp tác vụ">'
-                    '<option value="running">Đang chạy trước</option>'
-                    '<option value="queued">Đang chờ trước</option>'
-                    '<option value="finished">Hoàn thành trước</option></select>')
-    page=page.replace(toolbar,sort_control+toolbar,1)
     page=page.replace('title="Xóa tất cả tác vụ không chạy (mọi trang)" aria-label="Xóa tất cả tác vụ không chạy"',
                       'title="Xóa tác vụ có thể chọn trên mọi trang; dừng lệnh ngoài TSP đang chạy" aria-label="Xóa tất cả tác vụ có thể chọn"',1)
     for old,new in queue_changes:
@@ -889,14 +876,6 @@ renderDisk=function(disk){
   $('disk').closest('.resource').title=folder==='—'?'Chưa xác định được thư mục tính toán':folder;
 };
 let terminalSubmitRows=[],terminalSubmitBusy=false,terminalSubmitSignature='';
-function queueSortPriority(job){
-  const selected=$('job-sort').value, status=state(job);
-  const groups=selected==='queued'?['queued','running','held','hold_review','finished','failed']:
-    selected==='finished'?['finished','failed','running','queued','held','hold_review']:
-    ['running','queued','held','hold_review','finished','failed'];
-  const index=groups.indexOf(status);return index<0?groups.length:index;
-}
-$('job-sort').addEventListener('change',resetPage);
 const renderTspCurrent=renderCurrent;
 function compactCurrentPath(path){
   const full=String(path||'');
@@ -929,14 +908,6 @@ async function removeTerminalHistory(rows){
     controlMessage('Đã xóa '+result.deleted+' bản ghi ngoài TSP.');terminalSubmitSignature='';await refreshTerminalSubmits();}
   catch(e){controlMessage(e.message,true)}
 }
-async function stopTerminalJob(job){
-  if(!await confirmAction('Dừng lệnh '+job.command+' và các tiến trình con? Phép tính sẽ bị ngắt.'))return;
-  try{const r=await fetch('/api/central-process-control',{method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({id:job.id,start_ticks:job.start_ticks})});
-    const result=await r.json();if(!r.ok||result.action!=='stop')throw Error(result.error||'Chưa xác nhận dừng tiến trình');
-    controlMessage('Đã gửi lệnh dừng '+job.command+'.');terminalSubmitSignature='';await refreshTerminalSubmits();}
-  catch(e){controlMessage(e.message,true)}
-}
 async function refreshTerminalSubmits(){
   if(terminalSubmitBusy)return;terminalSubmitBusy=true;
   try{const r=await fetch('/api/central-submits',{cache:'no-store'});if(!r.ok)throw Error('HTTP '+r.status);
@@ -956,10 +927,7 @@ async function refreshTerminalSubmits(){
     style = ('<style id="terminal-submit-style">'
              '#terminal-submits{display:inline-flex;gap:4px;align-items:center;white-space:nowrap;color:#185b50;font:600 13px Arial,"Segoe UI",sans-serif}'
              '.terminal-source{color:#167365;font:700 11px Arial,"Segoe UI",sans-serif;white-space:nowrap}'
-             '#job-sort{border-color:#b7d5dc;background:#edf8fb;color:#103d54;font-weight:600}'
-             '#jobs tr:has(.terminal-source){background:#f4fbfd}'
              '.terminal-submit-remove{font:600 12px Arial,"Segoe UI",sans-serif;padding:4px 7px}'
-             '.terminal-submit-stop{font:600 12px Arial,"Segoe UI",sans-serif;padding:4px 7px;color:#ad3d3d}'
              '.terminal-current-path{font-weight:500;letter-spacing:0;font-size:clamp(16px,1.65vw,24px)}'
              '#disk-usage-detail{display:block;text-align:center;font:500 13px Arial,"Segoe UI",sans-serif;color:#3b5c66;padding:0 5px 5px}'
              '</style>')
@@ -1137,42 +1105,24 @@ def install(handler, source_file, origin, snapshot, ui_version):
     process_cache={'until':0.0,'jobs':[]}
     history_store=MpiProcessHistory(root)
     observed_mpi_roots=set()
-    suppressed_tsp_roots=set()
-    classification_lock=threading.Lock()
     def unmanaged_processes(detected,existing):
         running=[job for job in existing if isinstance(job,dict) and job.get('state')=='running']
-        free,managed=partition_tsp_processes(detected,existing)
-        # When TSP has not yet reported its PID, retain the original exact-command fallback.
-        unresolved=[job for job in running if not str(job.get('pid','')).isdecimal()]
-        if unresolved:
-            still_free=[]
-            for job in free:
-                script=str(job.get('command') or '').split()[-1]
-                if any(str(other.get('directory') or '')==job.get('directory') and
-                       script in str(other.get('command') or '') for other in unresolved):
-                    managed.append(job)
-                else:
-                    still_free.append(job)
-            free=still_free
-        with classification_lock:
-            for job in managed:
-                if not job.get('mpi_related'):
-                    continue
-                keys={str(item['id'])+':'+str(item.get('start_ticks')) for item in (job.get('instances') or [job])}
-                if keys-suppressed_tsp_roots:
-                    try:
-                        history_store.suppress_running(job)
-                        suppressed_tsp_roots.update(keys)
-                    except (OSError,sqlite3.Error) as error:
-                        print('TSP child history cleanup unavailable:',error,flush=True)
-            visible=terminal_process_jobs(free)
-            live={job['id']+':'+str(job.get('start_ticks')) for job in visible}
-            observed_mpi_roots.intersection_update(live)
-            observed_mpi_roots.update(job['id']+':'+str(job.get('start_ticks')) for job in visible if job.get('mpi_related'))
-            for job in visible:
-                if job['id']+':'+str(job.get('start_ticks')) in observed_mpi_roots:
-                    job['mpi_related']=True
-        return visible
+        detected=terminal_process_jobs(detected)
+        live={job['id']+':'+str(job.get('start_ticks')) for job in detected}
+        observed_mpi_roots.intersection_update(live)
+        observed_mpi_roots.update(job['id']+':'+str(job.get('start_ticks')) for job in detected if job.get('mpi_related'))
+        for job in detected:
+            if job['id']+':'+str(job.get('start_ticks')) in observed_mpi_roots:
+                job['mpi_related']=True
+        def managed(job):
+            if str(job.get('id','')).startswith('M') and any(
+                    str(other.get('directory') or '')==job['directory'] and
+                    _mpi_command.search(str(other.get('command') or '')) for other in running):
+                return True
+            script=job['command'].split()[-1]
+            return any(str(other.get('directory') or '')==job['directory'] and
+                       script in str(other.get('command') or '') for other in running)
+        return [job for job in detected if not managed(job)]
     def monitored_sample():
         sample=snapshot()
         if not isinstance(sample,dict):
