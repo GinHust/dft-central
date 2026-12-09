@@ -309,62 +309,45 @@ th { background:#eff8ef; }
   body > header { padding-top:max(8px,env(safe-area-inset-top)); }
   main { padding-bottom:max(130px,calc(130px + env(safe-area-inset-bottom))); }
 }
-/* Desktop controls use eighty percent of the former visual scale. */
-@media (min-width:1101px) and (max-width:2499px) {
-  :root { --rail:64px; --rail-collapsed:64px; --header:74px; --gap:10px; --dial-size:125px; --nav-row:42px; }
-  body { grid-template:"head head" 74px "rail content" minmax(0,1fr) / 64px minmax(0,1fr); }
-  body > header { min-height:74px; grid-template-columns:minmax(250px,312px) minmax(280px,1fr) auto; gap:16px; padding:6px 16px 6px 32px; }
-  .brand-block { gap:12px; }
-  .brand-logo { width:48px; height:48px; }
-  .brand-title { font-size:clamp(18px,1.34vw,23px); }
-  .brand-subtitle { font-size:16px; }
-  .header-slogan { padding-left:21px; }
-  .header-slogan span:first-child { font-size:clamp(13px,.96vw,16px); }
-  .header-slogan span:last-child { font-size:clamp(12px,.88vw,15px); }
-  .hero-actions { gap:8px; }
-  .header-meta { padding:7px 11px; }
-  #updated { font-size:clamp(12px,.78vw,15px); }
-  .header-icon { width:42px; height:42px; border-radius:13px; }
-  .header-icon .ico { width:22px; height:22px; }
-  .drum-window { left:54.5%; width:208px; height:123px; }
-  .drum-window img { width:208px; height:208px; }
-  body > aside { padding:6px 9px; }
-  body.rail-collapsed aside { width:64px; }
-  #rail-toggle { width:44px; height:39px; }
-  #nav button { width:45px; height:42px; border-radius:11px; }
-  #nav button .ico { width:23px; height:23px; }
-  body > aside::after { width:64px; }
-  main { padding:6px clamp(12px,1vw,22px) 0; }
-  .heading { min-height:39px; margin-bottom:5px; }
-  .heading h1 { font-size:clamp(22px,1.66vw,29px); }
-  .heading h1::after { left:44px; width:139px; }
-  .machine { min-height:clamp(170px,24vh,560px); grid-template-rows:30px minmax(0,1fr); gap:8px 10px; padding:13px; border-radius:20px; }
-  .hardware { min-height:30px; gap:7px; }
-  .hardware h3 { font-size:clamp(18px,1.24vw,22px); }
-  .host-symbol,.host-symbol .ico { width:26px; height:26px; }
-  .hardware .pill { padding:3px 10px; font-size:13px; }
-  .overview-notice-toggle { width:34px; height:34px; }
-  .job-tile { padding:0 10px; border-radius:13px; }
-  .job-row { gap:9px; padding:6px 5px; }
-  .job-icon { width:35px; height:35px; border-radius:11px; }
-  .job-icon .ico { width:20px; height:20px; }
-  .job-heading { font-size:clamp(14px,.96vw,17px); }
-  .job-name { font-size:clamp(13px,.88vw,16px); }
-  .time { font-size:clamp(12px,.83vw,15px); }
-  .time .ico { width:17px; height:17px; }
-  .instrument-grid { gap:6px; }
-  .metric-dial { padding:6px 4px 7px; border-radius:12px; }
-  .metric-label { font-size:clamp(13px,.94vw,17px); }
-  .metric-reading { font-size:clamp(18px,1.38vw,25px); }
-  .metric-detail { font-size:clamp(12px,.9vw,16px); }
-  .gauge-face { max-height:clamp(64px,10.4vh,240px); }
-}
 @media (min-width:2500px) {
-  :root { --rail:clamp(96px,3.2vw,120px); --rail-collapsed:var(--rail); --header:clamp(100px,3.36vw,128px); --dial-size:clamp(176px,6.4vw,248px); --nav-row:clamp(52px,3.36vw,76px); --gap:clamp(16px,.8vw,30px); }
+  :root { --rail:clamp(120px,4vw,150px); --rail-collapsed:var(--rail); --header:clamp(125px,4.2vw,160px); --dial-size:clamp(220px,8vw,310px); --nav-row:clamp(65px,4.2vw,95px); --gap:clamp(20px,1vw,38px); }
   body { grid-template:"head head" var(--header) "rail content" minmax(0,1fr) / var(--rail) minmax(0,1fr); }
-  body > header { min-height:var(--header); }
-  .machine { min-height:clamp(280px,24vh,560px); }
-  .gauge-face { max-height:clamp(128px,10.4vh,240px); }
+  body > header { min-height:var(--header); grid-template-columns:minmax(420px,26vw) minmax(450px,1fr) auto; padding:18px 32px 18px 46px; }
+  .brand-logo { width:clamp(75px,3vw,110px); height:clamp(75px,3vw,110px); }
+  .brand-title { font-size:clamp(34px,1.4vw,52px); }
+  .brand-subtitle { font-size:clamp(24px,1.1vw,38px); }
+  .header-slogan span:first-child { font-size:clamp(25px,1.02vw,37px); }
+  .header-slogan span:last-child { font-size:clamp(22px,.92vw,34px); }
+  .header-icon { width:clamp(62px,2.4vw,84px); height:clamp(62px,2.4vw,84px); }
+  .header-icon .ico { width:clamp(29px,1.4vw,47px); height:clamp(29px,1.4vw,47px); }
+  #updated { font-size:clamp(20px,.9vw,32px); }
+  .drum-window { width:clamp(350px,16vw,590px); height:clamp(200px,9.5vw,350px); }
+  .drum-window img { width:100%; height:auto; }
+  body > aside { padding:18px; }
+  body.rail-collapsed aside { width:var(--rail); }
+  body > aside::after { display:none; }
+  #nav button { width:clamp(80px,2.8vw,108px); height:var(--nav-row); }
+  #nav button .ico { width:clamp(37px,1.45vw,53px); height:clamp(37px,1.45vw,53px); }
+  #rail-toggle { width:clamp(80px,2.8vw,108px); height:var(--nav-row); }
+  main { padding:16px clamp(28px,1vw,42px) 0; }
+  .heading { min-height:clamp(65px,4vw,100px); }
+  .heading h1 { font-size:clamp(42px,1.75vw,66px); }
+  .machine { grid-template-rows:clamp(54px,2.8vw,105px) minmax(0,1fr); gap:clamp(14px,.8vw,30px); padding:clamp(22px,1vw,40px); }
+  .hardware h3 { font-size:clamp(30px,1.2vw,46px); }
+  .host-symbol,.host-symbol .ico { width:clamp(43px,1.8vw,68px); height:clamp(43px,1.8vw,68px); }
+  .hardware .pill { font-size:clamp(20px,.9vw,32px); }
+  .overview-notice-toggle { width:clamp(50px,2vw,74px); height:clamp(50px,2vw,74px); }
+  .job-icon { width:clamp(58px,2.3vw,86px); height:clamp(58px,2.3vw,86px); }
+  .job-icon .ico { width:55%; height:55%; }
+  .job-heading { font-size:clamp(26px,1.12vw,42px); }
+  .job-name { font-size:clamp(23px,1vw,38px); }
+  .time { font-size:clamp(22px,1vw,38px); }
+  .metric-label { font-size:clamp(25px,1.13vw,42px); }
+  .metric-reading { font-size:clamp(35px,1.65vw,62px); }
+  .metric-detail { font-size:clamp(23px,1vw,38px); }
+  .gauge-face { width:min(100%,var(--dial-size)); }
+  .scale-labels { font-size:17px; }
+  .metric-dial { gap:clamp(4px,.35vw,14px); }
 }
 @media (max-width:600px) and (orientation:portrait) {
   body.overview-active { height:100vh; height:100dvh; overflow:hidden; }
