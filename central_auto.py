@@ -597,6 +597,58 @@ def terminal_process_jobs(jobs, proc=pathlib.Path('/proc')):
     return visible
 
 
+def partition_tsp_processes(detected, existing, proc=pathlib.Path('/proc')):
+    """Split mixed Python groups by whether their actual parent chain reaches a TSP PID."""
+    roots={int(job['pid']) for job in existing if isinstance(job,dict) and
+           job.get('state')=='running' and str(job.get('pid','')).isdecimal() and int(job['pid'])>1}
+    parents={}
+
+    def parent(pid):
+        if pid not in parents:
+            try:
+                stat=(proc/str(pid)/'stat').read_text()
+                fields=stat[stat.rfind(')')+2:].split()
+                parents[pid]=int(fields[1]) if len(fields)>=2 and fields[0] not in ('Z','X') else 0
+            except (OSError,ValueError,IndexError):
+                parents[pid]=0
+        return parents[pid]
+
+    def owned(identifier):
+        if not re.fullmatch(r'[PM][0-9]+',str(identifier)):
+            return False
+        current=int(identifier[1:])
+        seen=set()
+        for _ in range(64):
+            if current in roots:
+                return True
+            if current<=1 or current in seen:
+                break
+            seen.add(current)
+            current=parent(current)
+        return False
+
+    unmanaged=[]
+    managed=[]
+    for job in detected:
+        instances=job.get('instances') or [job]
+        groups={False:[],True:[]}
+        for instance in instances:
+            groups[owned(instance.get('id'))].append(instance)
+        for is_managed,target in ((False,unmanaged),(True,managed)):
+            selected=groups[is_managed]
+            if not selected:
+                continue
+            if 'instances' not in job:
+                target.append(job)
+                continue
+            first=selected[0]
+            target.append({**job,'id':first['id'],'start_ticks':first['start_ticks'],
+                           'started_at':first.get('started_at',job.get('started_at')),
+                           'instances':selected,'process_count':len(selected),
+                           'elapsed':max(instance.get('elapsed',0) for instance in selected)})
+    return unmanaged,managed
+
+
 def mpi_process_rows(detected, visible, native_mpi, proc=pathlib.Path('/proc')):
     """Link MPI launchers to the outer terminal command without making extra jobs."""
     owners={int(instance['id'][1:]):job for job in visible
@@ -739,10 +791,19 @@ def patch_native_page(page):
     toolbar = '<select id="filter" aria-label="Lọc trạng thái">'
     queue_changes = (
         ("const canBulk=j=>['queued','finished','held'].includes(j.state);",
-         "const canBulk=j=>j.source==='process'?(j.state==='running'&&Number.isInteger(j.start_ticks))||(j.state==='finished'&&!!j.history_key):['queued','finished','held'].includes(j.state);"),
+         "const canBulk=j=>j.source==='process'?(j.state==='running'&&Number.isInteger(j.start_ticks))||(j.state==='finished'&&!!j.history_key):!data?.queue_error&&['queued','finished','held'].includes(j.state);"),
         ("const bulkKey=j=>JSON.stringify([j.id,j.state,j.command,j.code,j.directory,j.label]);",
-         "const bulkKey=j=>JSON.stringify([j.id,j.state,j.command,j.code,j.directory,j.label,j.source,j.history_key]);"),
-        ("!data?.jobs.some(canBulk)", "![...(data?.jobs||[]),...terminalSubmitRows].some(canBulk)"),
+         "const bulkKey=j=>JSON.stringify([j.id,j.state,j.command,j.code,j.directory,j.label,j.source,j.history_key,j.start_ticks]);"),
+        ("all.disabled=moving||editing||!visibleBulk.length||!!data?.queue_error;",
+         "all.disabled=moving||editing||!visibleBulk.length;"),
+        ("$('bulk-delete').disabled=moving||editing||!selectedJobs.size||!!data?.queue_error;",
+         "$('bulk-delete').disabled=moving||editing||!selectedJobs.size;"),
+        ("c.disabled=moving||editing||!!data?.queue_error;",
+         "c.disabled=moving||editing;"),
+        ("if(moving||editing||!data||data.queue_error)return;",
+         "if(moving||editing||!data)return;"),
+        ("$('bulk-delete-all').disabled=moving||editing||!data?.jobs.some(canBulk)||!!data?.queue_error;",
+         "$('bulk-delete-all').disabled=moving||editing||![...(data?.jobs||[]),...terminalSubmitRows].some(canBulk);"),
         ("const tasks=(all?data.jobs.filter(canBulk):[...selectedJobs.values()])",
          "const tasks=(all?[...data.jobs,...terminalSubmitRows].filter(canBulk):[...selectedJobs.values()])"),
         ("if(!tasks.length||!await confirmAction('Xóa '+tasks.length+(all?' tác vụ không chạy trên mọi trang?':' tác vụ đã chọn?')))return;",
@@ -762,6 +823,8 @@ def patch_native_page(page):
          "const priority=j=>queueSortPriority(j);"),
         ("const current=new Map(data.jobs.map(j=>[j.id,j]));",
          "const current=new Map([...terminalSubmitRows,...data.jobs].map(j=>[j.id,j]));"),
+        ("if(!data.queue_error){const current=new Map(",
+         "{const current=new Map("),
         ("({running:'Đang chạy',queued:'Đang chờ',held:'Tạm giữ',hold_review:'Cần kiểm tra',finished:'Hoàn thành',failed:'Có lỗi'})[s]||s,'tag '+s",
          "(j.source==='process'&&s==='finished'?'Đã kết thúc':({running:'Đang chạy',queued:'Đang chờ',held:'Tạm giữ',hold_review:'Cần kiểm tra',finished:'Hoàn thành',failed:'Có lỗi'})[s]||s),'tag '+s"),
         ("const signature=JSON.stringify([data.jobs,data.queue_error,",
@@ -1074,24 +1137,42 @@ def install(handler, source_file, origin, snapshot, ui_version):
     process_cache={'until':0.0,'jobs':[]}
     history_store=MpiProcessHistory(root)
     observed_mpi_roots=set()
+    suppressed_tsp_roots=set()
+    classification_lock=threading.Lock()
     def unmanaged_processes(detected,existing):
         running=[job for job in existing if isinstance(job,dict) and job.get('state')=='running']
-        detected=terminal_process_jobs(detected)
-        live={job['id']+':'+str(job.get('start_ticks')) for job in detected}
-        observed_mpi_roots.intersection_update(live)
-        observed_mpi_roots.update(job['id']+':'+str(job.get('start_ticks')) for job in detected if job.get('mpi_related'))
-        for job in detected:
-            if job['id']+':'+str(job.get('start_ticks')) in observed_mpi_roots:
-                job['mpi_related']=True
-        def managed(job):
-            if str(job.get('id','')).startswith('M') and any(
-                    str(other.get('directory') or '')==job['directory'] and
-                    _mpi_command.search(str(other.get('command') or '')) for other in running):
-                return True
-            script=job['command'].split()[-1]
-            return any(str(other.get('directory') or '')==job['directory'] and
-                       script in str(other.get('command') or '') for other in running)
-        return [job for job in detected if not managed(job)]
+        free,managed=partition_tsp_processes(detected,existing)
+        # When TSP has not yet reported its PID, retain the original exact-command fallback.
+        unresolved=[job for job in running if not str(job.get('pid','')).isdecimal()]
+        if unresolved:
+            still_free=[]
+            for job in free:
+                script=str(job.get('command') or '').split()[-1]
+                if any(str(other.get('directory') or '')==job.get('directory') and
+                       script in str(other.get('command') or '') for other in unresolved):
+                    managed.append(job)
+                else:
+                    still_free.append(job)
+            free=still_free
+        with classification_lock:
+            for job in managed:
+                if not job.get('mpi_related'):
+                    continue
+                keys={str(item['id'])+':'+str(item.get('start_ticks')) for item in (job.get('instances') or [job])}
+                if keys-suppressed_tsp_roots:
+                    try:
+                        history_store.suppress_running(job)
+                        suppressed_tsp_roots.update(keys)
+                    except (OSError,sqlite3.Error) as error:
+                        print('TSP child history cleanup unavailable:',error,flush=True)
+            visible=terminal_process_jobs(free)
+            live={job['id']+':'+str(job.get('start_ticks')) for job in visible}
+            observed_mpi_roots.intersection_update(live)
+            observed_mpi_roots.update(job['id']+':'+str(job.get('start_ticks')) for job in visible if job.get('mpi_related'))
+            for job in visible:
+                if job['id']+':'+str(job.get('start_ticks')) in observed_mpi_roots:
+                    job['mpi_related']=True
+        return visible
     def monitored_sample():
         sample=snapshot()
         if not isinstance(sample,dict):
@@ -1534,7 +1615,14 @@ def install(handler, source_file, origin, snapshot, ui_version):
                           item.get('start_ticks')==ticks),None)
                 if job is None:
                     return reply(self, 409, {'error':'Tác vụ đã thay đổi; hãy tải lại danh sách.'})
-                count=stop_terminal_process(job,(item.get('pid') for item in jobs if item.get('source')!='process'))
+                with monitor['LOCK']:
+                    current_tsp,_,_,queue_error=monitor['queue_data']()
+                if queue_error:
+                    return reply(self, 503, {'error':'Chưa đối chiếu được hàng đợi TSP; không dừng tiến trình.'})
+                free,owned=partition_tsp_processes([job],current_tsp)
+                if owned or len(free)!=1:
+                    return reply(self, 409, {'error':'Tiến trình hiện thuộc job TSP; hãy dùng nút điều khiển TSP.'})
+                count=stop_terminal_process(job,(item.get('pid') for item in current_tsp))
                 history_store.suppress_running(job)
                 with process_lock:
                     process_cache['until']=0

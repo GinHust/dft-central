@@ -15,7 +15,7 @@ import ast
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
-from central_auto import BrowserAccess, MpiProcessHistory, console_notice, install, measured_disk_usage, mpi_launcher_jobs, mpi_process_rows, patch_native_page, public_overview, python_process_jobs, script_uses_mpi, shared_mpi_rows, stop_terminal_process, terminal_process_jobs
+from central_auto import BrowserAccess, MpiProcessHistory, console_notice, install, measured_disk_usage, mpi_launcher_jobs, mpi_process_rows, partition_tsp_processes, patch_native_page, public_overview, python_process_jobs, script_uses_mpi, shared_mpi_rows, stop_terminal_process, terminal_process_jobs
 from upgrade_auto import shorten_push_scan
 
 
@@ -94,14 +94,18 @@ class NoticePresentationTests(unittest.TestCase):
               '<details><summary>Dữ liệu gốc Task Spooler</summary><pre id="raw" tabindex="0"></pre></details></div></section>'
               '<select id="filter" aria-label="Lọc trạng thái">'
               "const bulkKey=j=>JSON.stringify([j.id,j.state,j.command,j.code,j.directory,j.label]);"
-              "!data?.jobs.some(canBulk)"
+              "all.disabled=moving||editing||!visibleBulk.length||!!data?.queue_error;"
+              "$('bulk-delete').disabled=moving||editing||!selectedJobs.size||!!data?.queue_error;"
+              "$('bulk-delete-all').disabled=moving||editing||!data?.jobs.some(canBulk)||!!data?.queue_error;"
+              "c.disabled=moving||editing||!!data?.queue_error;"
+              "if(moving||editing||!data||data.queue_error)return;"
               "const tasks=(all?data.jobs.filter(canBulk):[...selectedJobs.values()])"
               "if(!tasks.length||!await confirmAction('Xóa '+tasks.length+(all?' tác vụ không chạy trên mọi trang?':' tác vụ đã chọn?')))return;"
               "try{for(const j of tasks){controlMessage('Đang xóa '+(removed+errors.length+1)+' / '+tasks.length+'…');try{\n const r=await fetch('/api/cancel',{method:'POST'"
               "const matching=data.jobs.map("
               "visibleBulk=rows.filter(canBulk)"
               "const priority=j=>j.state==='running'?0:(j.state==='queued'||j.hold_key)?1:j.state==='held'||j.state==='hold_review'?2:3;"
-              "const current=new Map(data.jobs.map(j=>[j.id,j]));"
+              "if(!data.queue_error){const current=new Map(data.jobs.map(j=>[j.id,j]));"
               "({running:'Đang chạy',queued:'Đang chờ',held:'Tạm giữ',hold_review:'Cần kiểm tra',finished:'Hoàn thành',failed:'Có lỗi'})[s]||s,'tag '+s"
               "const signature=JSON.stringify([data.jobs,data.queue_error,"
               "data.jobs.length+' tác vụ · Tạm giữ: '"
@@ -173,6 +177,28 @@ class NoticePresentationTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     stop_terminal_process(job,excluded_pids=['100'],proc=proc,uid=proc.stat().st_uid)
                 self.assertEqual(len(kill.call_args_list),2)
+
+    def test_nested_tsp_processes_are_not_terminal_jobs(self):
+        with tempfile.TemporaryDirectory() as folder:
+            proc=pathlib.Path(folder)
+            # TSP #9 runs Python 200, which launches a differently named Python 201 and MPI 202.
+            for pid,parent in ((100,1),(200,100),(201,200),(202,201),(300,1)):
+                entry=proc/str(pid)
+                entry.mkdir()
+                (entry/'stat').write_text(f'{pid} (task) '+' '.join(['S',str(parent)]+['0']*18))
+            tsp=[{'id':'9','state':'running','pid':'100','command':'python3 submit.py','directory':'/calc'}]
+            detected=[{'id':'P200','source':'process','state':'running','command':'python3 submit.py',
+                       'directory':'/calc','start_ticks':1,'elapsed':10,
+                       'instances':[{'id':'P200','start_ticks':1,'elapsed':10},
+                                    {'id':'P300','start_ticks':2,'elapsed':8}], 'process_count':2},
+                      {'id':'P201','source':'process','state':'running','command':'python3 nested.py',
+                       'directory':'/other','start_ticks':3},
+                      {'id':'M202','source':'process','state':'running','command':'mpirun -np 8 pw.x',
+                       'directory':'/other','start_ticks':4}]
+            free,managed=partition_tsp_processes(detected,tsp,proc)
+            self.assertEqual([job['id'] for job in free],['P300'])
+            self.assertEqual([job['id'] for job in managed],['P200','P201','M202'])
+            self.assertEqual(free[0]['process_count'],1)
 
     def test_direct_python_jobs_are_named_and_grouped(self):
         with tempfile.TemporaryDirectory() as folder:
