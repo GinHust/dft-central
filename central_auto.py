@@ -470,14 +470,15 @@ def python_process_jobs(proc=pathlib.Path('/proc'), monitor_file=None, uid=None,
                 row['process_count']+=1
                 row['elapsed']=max(row['elapsed'],elapsed)
                 row['instances'].append({'id':'P'+folder.name,'elapsed':elapsed,'start_ticks':int(fields[19]),
-                                         'started_at':int(time.time()-elapsed)})
+                                         'started_at':int(time.time()-elapsed),'argv':args})
             else:
                 groups[key]={'id':'P'+folder.name,'source':'process','state':'running',
                              'command':label,'directory':str(cwd),'elapsed':elapsed,'process_count':1,
                              'started_at':int(time.time()-elapsed),'start_ticks':int(fields[19]),
                              'mpi_related':mpi_related,
+                             'argv':args,
                              'instances':[{'id':'P'+folder.name,'elapsed':elapsed,'start_ticks':int(fields[19]),
-                                           'started_at':int(time.time()-elapsed)}]}
+                                           'started_at':int(time.time()-elapsed),'argv':args}]}
         except (OSError, ValueError, IndexError, UnicodeError):
             continue
     return sorted(groups.values(),key=lambda row:(-row['elapsed'],row['command'],row['id']))
@@ -543,7 +544,7 @@ def mpi_launcher_jobs(proc=pathlib.Path('/proc'),uid=None):
             elapsed=max(0,int(uptime-int(fields[19])/tick_rate))
             jobs.append({'id':'M'+folder.name,'source':'process','state':'running','command':' '.join(args[:12]),
                          'directory':cwd,'elapsed':elapsed,'process_count':1,'started_at':int(time.time()-elapsed),
-                         'start_ticks':int(fields[19]),'mpi_related':True,'parent_pid':int(fields[1])})
+                         'start_ticks':int(fields[19]),'mpi_related':True,'parent_pid':int(fields[1]),'argv':args})
         except (OSError,ValueError,IndexError,UnicodeError):
             continue
     return jobs
@@ -833,9 +834,9 @@ def patch_native_page(page):
          "if(j.source!=='process'&&['running','queued','finished','held','hold_review'].includes(j.state)){makeCancel(o,j);"),
         ("else o.append(el('span','—','muted'));body.append(tr)",
          "else if(j.source==='process'&&j.state==='finished'&&j.history_key){"
-         "const remove=el('button','Xóa lịch sử','terminal-submit-remove');remove.type='button';"
-         "remove.addEventListener('click',()=>removeTerminalHistory([j]));o.append(remove)}"
-         "else o.append(el('span',canBulk(j)?'—':'Chỉ xem','muted'));body.append(tr)"),
+         "makeTerminalCancel(o,j);makeTerminalRerun(o,j)}"
+         "else if(j.source==='process'&&j.state==='running'&&Number.isInteger(j.start_ticks)){makeTerminalCancel(o,j)}"
+         "else o.append(el('span','Chỉ xem','muted'));body.append(tr)"),
         ("d.jobs.filter(j=>state(j)===s).length);",
          "d.jobs.filter(j=>state(j)===s).length+(s==='running'?terminalSubmitRows.filter(j=>j.state==='running').length:0));"),
     )
@@ -875,7 +876,24 @@ renderDisk=function(disk){
   put('diskfolder',folder);
   $('disk').closest('.resource').title=folder==='—'?'Chưa xác định được thư mục tính toán':folder;
 };
-let terminalSubmitRows=[],terminalSubmitBusy=false,terminalSubmitSignature='';
+let terminalSubmitRows=[],terminalSubmitBusy=false,terminalSubmitSignature='',terminalActionBusy=false;
+function makeTerminalCancel(parent,job){
+  const running=job.state==='running',button=el('button',undefined,'cancel-job');button.type='button';
+  button.innerHTML=running?'<svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><rect x="3" y="3" width="10" height="10" rx="1.5"/></svg>':
+    '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M2 4h12M6 4V2h4v2M4 4l1 10h6l1-10M7 6v5M9 6v5"/></svg>';
+  button.title=running?'Dừng lệnh ngoài TSP':'Xóa lệnh ngoài TSP khỏi lịch sử';
+  button.setAttribute('aria-label',button.title+' #'+job.id);
+  button.addEventListener('click',()=>{if(!editing&&!moving&&!terminalActionBusy)(running?stopTerminalJob(job):removeTerminalHistory([job]))});
+  parent.append(button);
+}
+function makeTerminalRerun(parent,job){
+  const button=el('button',undefined,'rerun-job');button.type='button';
+  button.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 1 3 6.7M3 12V5m0 7h7"/></svg>';
+  button.title='Chạy lại lệnh ngoài TSP qua hàng đợi TSP';button.setAttribute('aria-label',button.title+' #'+job.id);
+  button.disabled=!!data.queue_error;
+  button.addEventListener('click',()=>{if(!editing&&!moving&&!terminalActionBusy&&!button.disabled)rerunTerminalJob(job)});
+  parent.append(button);
+}
 const renderTspCurrent=renderCurrent;
 function compactCurrentPath(path){
   const full=String(path||'');
@@ -901,12 +919,31 @@ renderCurrent=function(snapshot){
   }
 };
 async function removeTerminalHistory(rows){
-  if(!rows.length||!await confirmAction('Xóa '+rows.length+' bản ghi submit ngoài TSP? Tệp tính toán vẫn được giữ trên máy.'))return;
+  if(terminalActionBusy||!rows.length||!await confirmAction('Xóa '+rows.length+' bản ghi submit ngoài TSP? Tệp tính toán vẫn được giữ trên máy.'))return;
+  terminalActionBusy=true;
   const keys=rows.map(j=>j.history_key);
   try{const r=await fetch('/api/central-process-history',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({keys})});
     const result=await r.json();if(!r.ok||result.action!=='remove'||result.deleted!==keys.length)throw Error(result.error||'Chưa xác nhận xóa lịch sử');
     controlMessage('Đã xóa '+result.deleted+' bản ghi ngoài TSP.');terminalSubmitSignature='';await refreshTerminalSubmits();}
-  catch(e){controlMessage(e.message,true)}
+  catch(e){controlMessage(e.message,true)}finally{terminalActionBusy=false}
+}
+async function stopTerminalJob(job){
+  if(terminalActionBusy||!await confirmAction('Dừng lệnh '+job.command+' và các tiến trình con? Phép tính sẽ bị ngắt.'))return;
+  terminalActionBusy=true;
+  try{const r=await fetch('/api/central-process-control',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({id:job.id,start_ticks:job.start_ticks})});
+    const result=await r.json();if(!r.ok||result.action!=='stop')throw Error(result.error||'Chưa xác nhận dừng tiến trình');
+    controlMessage('Đã gửi lệnh dừng '+job.command+'.');terminalSubmitSignature='';await refreshTerminalSubmits();}
+  catch(e){controlMessage(e.message,true)}finally{terminalActionBusy=false}
+}
+async function rerunTerminalJob(job){
+  if(terminalActionBusy||!await confirmAction('Chạy lại lệnh #'+job.id+' qua TSP? Kết quả cũ trong cùng thư mục có thể bị ghi đè.'))return;
+  terminalActionBusy=true;
+  try{const r=await fetch('/api/central-process-rerun',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({history_key:job.history_key})});
+    const result=await r.json();if(!r.ok||result.action!=='rerun')throw Error(result.error||'Chưa xác nhận chạy lại');
+    controlMessage('Đã đưa lệnh #'+job.id+' vào TSP với mã #'+result.id+'.');$('filter').value='all';pageIndex=0;await update();}
+  catch(e){controlMessage('Không chạy lại được: '+e.message,true)}finally{terminalActionBusy=false}
 }
 async function refreshTerminalSubmits(){
   if(terminalSubmitBusy)return;terminalSubmitBusy=true;
@@ -927,7 +964,6 @@ async function refreshTerminalSubmits(){
     style = ('<style id="terminal-submit-style">'
              '#terminal-submits{display:inline-flex;gap:4px;align-items:center;white-space:nowrap;color:#185b50;font:600 13px Arial,"Segoe UI",sans-serif}'
              '.terminal-source{color:#167365;font:700 11px Arial,"Segoe UI",sans-serif;white-space:nowrap}'
-             '.terminal-submit-remove{font:600 12px Arial,"Segoe UI",sans-serif;padding:4px 7px}'
              '.terminal-current-path{font-weight:500;letter-spacing:0;font-size:clamp(16px,1.65vw,24px)}'
              '#disk-usage-detail{display:block;text-align:center;font:500 13px Arial,"Segoe UI",sans-serif;color:#3b5c66;padding:0 5px 5px}'
              '</style>')
@@ -988,6 +1024,17 @@ class MpiProcessHistory:
                         db.execute('INSERT OR REPLACE INTO deleted VALUES (?,?)',(key,now))
                         removed+=db.execute('DELETE FROM runs WHERE key=? AND finished IS NOT NULL',(key,)).rowcount
         return removed
+
+    def finished(self,key_digest):
+        """Read one completed command from local history; callers provide no shell text."""
+        if not self.database.is_file():
+            return None
+        with self.lock:
+            with closing(sqlite3.connect(self.database,timeout=3)) as db:
+                for key,payload in db.execute('SELECT key,payload FROM runs WHERE finished IS NOT NULL'):
+                    if hashlib.sha256(key.encode()).hexdigest()[:32]==key_digest:
+                        return json.loads(payload)
+        return None
 
     def suppress_running(self,job):
         """Hide a stopped terminal command and its future completed-history rows."""
@@ -1162,8 +1209,12 @@ def install(handler, source_file, origin, snapshot, ui_version):
             prior=[]
         native_rows=[]
         for job in (*unmanaged,*prior):
-            native_rows.append({**job,'label':'','pid':job['id'][1:] if job['state']=='running' else ''}
-                               if native_page is not None else job)
+            safe={key:value for key,value in job.items() if key!='argv'}
+            if isinstance(safe.get('instances'),list):
+                safe['instances']=[{key:value for key,value in instance.items() if key!='argv'}
+                                   for instance in safe['instances']]
+            native_rows.append({**safe,'label':'','pid':job['id'][1:] if job['state']=='running' else ''}
+                               if native_page is not None else safe)
         mpi=list(sample.get('mpi') or [])
         mpi.extend(mpi_process_rows(detected,unmanaged,mpi))
         active=list(sample.get('active_directories') or [])
@@ -1201,8 +1252,9 @@ def install(handler, source_file, origin, snapshot, ui_version):
     devices_route = '/api/central-devices'
     process_history_route = '/api/central-process-history'
     process_control_route = '/api/central-process-control'
+    process_rerun_route = '/api/central-process-rerun'
     routes = ('/api/central-session', '/api/central-preferences', push_route, public_push_route,
-              browser_route, devices_route, process_history_route, process_control_route)
+              browser_route, devices_route, process_history_route, process_control_route, process_rerun_route)
     browsers = BrowserAccess(root)
     monitor = vars(sys.modules[handler.__module__])
     machine_id = (urlsplit(monitor.get('PUSH_ORIGIN') or '').hostname or '').split('.')[0]
@@ -1560,6 +1612,73 @@ def install(handler, source_file, origin, snapshot, ui_version):
     def post(self):
         if self.path in (overview_route, work_route):
             return reply(self, 405, {'error': 'Read only'})
+        if self.path == process_rerun_route:
+            caller=self.headers.get('Origin','')
+            parsed=urlsplit(caller)
+            same_origin=(parsed.scheme in ('http','https') and parsed.netloc.casefold()==self.headers.get('Host','').casefold()
+                         and not parsed.path and not parsed.query and not parsed.fragment)
+            if not ((caller==origin and auth(self)) or same_origin):
+                return reply(self, 403, {'error':'Chưa được cấp quyền chạy lại tác vụ.'})
+            try:
+                length=int(self.headers.get('Content-Length','0'))
+                if self.headers.get_content_type()!='application/json' or not 0<length<=512:
+                    raise ValueError('Yêu cầu không hợp lệ.')
+                body=json.loads(self.rfile.read(length))
+                key=body.get('history_key') if isinstance(body,dict) else None
+                if not isinstance(key,str) or not re.fullmatch(r'[0-9a-f]{32}',key):
+                    raise ValueError('Mã lịch sử không hợp lệ.')
+                recorded=history_store.finished(key)
+                if not recorded:
+                    return reply(self, 409, {'error':'Tác vụ không còn trong lịch sử. Hãy làm mới.'})
+                folder=recorded.get('directory')
+                if not isinstance(folder,str) or not os.path.isabs(folder) or not os.path.isdir(folder):
+                    raise ValueError('Không tìm thấy thư mục tính toán gốc.')
+                argv=recorded.get('argv')
+                if not isinstance(argv,list) or not argv:
+                    replay_argv=monitor.get('replay_argv')
+                    if not callable(replay_argv):
+                        return reply(self, 503, {'error':'Monitor chưa hỗ trợ khôi phục lệnh cũ.'})
+                    argv=replay_argv({'command':recorded.get('command','')},'')
+                if (len(argv)>128 or not all(isinstance(arg,str) and 0<len(arg)<=4096 for arg in argv)
+                        or sum(len(arg) for arg in argv)>32768):
+                    raise ValueError('Tham số lệnh không hợp lệ.')
+                replay_env=monitor.get('replay_environment')
+                tracked_env=monitor.get('tracked_env')
+                executable=monitor.get('executable_in_folder')
+                if not all(callable(fn) for fn in (replay_env,tracked_env,executable)):
+                    return reply(self, 503, {'error':'Monitor chưa hỗ trợ chạy lại an toàn.'})
+                environment=replay_env('',folder)
+                if not executable(argv[0],environment,folder):
+                    raise ValueError('Không tìm thấy chương trình '+argv[0]+' trong môi trường chạy lại.')
+                tsp=shutil.which('tsp')
+                if not tsp:
+                    return reply(self, 503, {'error':'Không tìm thấy Task Spooler trên máy.'})
+                with monitor['LOCK']:
+                    jobs,_,slots,queue_error=monitor['queue_data']()
+                    if queue_error:
+                        raise ValueError('Không đọc được hàng đợi TSP: '+queue_error)
+                    active=[job for job in jobs if job.get('state') in ('running','queued') and
+                            job.get('directory') and os.path.realpath(job['directory'])==os.path.realpath(folder)]
+                    if any(job.get('command')==recorded.get('command') for job in active):
+                        raise ValueError('Lệnh này đã có trong hàng đợi tại cùng thư mục.')
+                    if active and not re.fullmatch(r'\d+/1',slots or ''):
+                        raise ValueError('Thư mục đang có job khác và hàng đợi có thể chạy song song.')
+                    result=subprocess.run([tsp,'-B','-L',folder,'--',*argv],cwd=folder,
+                                          env=tracked_env(argv,environment),stdin=subprocess.DEVNULL,
+                                          capture_output=True,text=True,timeout=8)
+                    new_id=result.stdout.strip()
+                    if result.returncode or not re.fullmatch(r'[0-9]+',new_id):
+                        raise ValueError('TSP từ chối nạp lệnh: '+(result.stderr.strip() or result.stdout.strip() or 'không trả về ID')[:300])
+                    cache=monitor.get('CACHE')
+                    if hasattr(cache,'clear'):
+                        cache.clear()
+                return reply(self, 200, {'action':'rerun','id':new_id,'source':'process'})
+            except (ValueError,TypeError) as error:
+                return reply(self, 400, {'error':str(error) or 'Không chạy lại được tác vụ.'})
+            except subprocess.TimeoutExpired:
+                return reply(self, 503, {'error':'Task Spooler phản hồi quá chậm; hãy kiểm tra hàng đợi.'})
+            except (OSError,sqlite3.Error):
+                return reply(self, 503, {'error':'Chưa nạp lại được tác vụ vào TSP.'})
         if self.path == process_control_route:
             caller=self.headers.get('Origin','')
             parsed=urlsplit(caller)

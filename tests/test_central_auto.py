@@ -118,6 +118,8 @@ class NoticePresentationTests(unittest.TestCase):
         self.assertIn("const canBulk=j=>j.source==='process'?",updated)
         self.assertNotIn('id="job-sort"',updated)
         self.assertIn('/api/central-process-history',updated)
+        self.assertIn('/api/central-process-rerun',updated)
+        self.assertIn('makeTerminalCancel(o,j);makeTerminalRerun(o,j)',updated)
         self.assertIn('id="terminal-submits"',updated)
         self.assertIn('id="dft-console-home"',updated)
         self.assertLess(updated.index('id="dft-console-home"'),updated.index('id="push-bell"'))
@@ -142,12 +144,14 @@ class NoticePresentationTests(unittest.TestCase):
             self.assertTrue(script_uses_mpi(mpi))
             self.assertFalse(script_uses_mpi(plot))
             job={'id':'P123','source':'process','state':'running','command':'python3 simulate.py',
-                 'directory':str(root),'started_at':100,'start_ticks':1234,'mpi_related':True}
+                 'directory':str(root),'started_at':100,'start_ticks':1234,'mpi_related':True,
+                 'argv':['python3','simulate.py','--case','1']}
             store=MpiProcessHistory(root)
             self.assertEqual(store.observe([job],now=1000),[])
             self.assertEqual(store.observe([],now=1002)[0]['state'],'finished')
             self.assertIsNone(store.observe([],now=1003)[0]['code'])
             old=store.observe([],now=1003)[0]
+            self.assertEqual(store.finished(old['history_key'])['argv'],['python3','simulate.py','--case','1'])
             self.assertEqual(store.clear([old['history_key']]),1)
             self.assertEqual(store.observe([job],now=1004),[])
             self.assertEqual(store.observe([],now=1004),[])
@@ -221,6 +225,9 @@ class NoticePresentationTests(unittest.TestCase):
             self.assertEqual(jobs[0]['process_count'],2)
             self.assertEqual(jobs[0]['source'],'process')
             self.assertEqual(jobs[0]['elapsed'],999)
+            self.assertEqual(jobs[0]['argv'],['python3','strain.py'])
+            self.assertEqual(len(jobs[0]['instances']),2)
+            self.assertTrue(all(item['argv']==['python3','strain.py'] for item in jobs[0]['instances']))
 
     def test_machine_name_and_short_separated_time(self):
         notice = console_notice({
@@ -553,12 +560,14 @@ class AutoConnectionTests(unittest.TestCase):
 
     def test_python_process_appears_beside_tsp_without_queue_control(self):
         process={'id':'P999001','source':'process','state':'running','command':'python3 strain.py',
-                 'directory':'/home/pc/project','elapsed':83,'process_count':1}
+                 'directory':'/home/pc/project','elapsed':83,'process_count':1,
+                 'argv':['python3','strain.py','--secret','private']}
         with patch('central_auto.python_process_jobs',return_value=[process]):
             detail=self.request('/api/central-detail')[2]
-            self.assertIn(process,detail['jobs'])
+            self.assertEqual(detail['jobs'][-1]['command'],process['command'])
+            self.assertNotIn('argv',detail['jobs'][-1])
             native=self.request('/api/central-submits',user='')[2]
-            self.assertEqual(native['jobs'],[process])
+            self.assertNotIn('argv',native['jobs'][0])
             overview=self.request('/api/central-overview')[2]
             self.assertEqual(overview['counts']['running'],2)
             self.assertEqual(overview['folders']['running'],None)
@@ -584,6 +593,34 @@ class AutoConnectionTests(unittest.TestCase):
         native_origin=f'http://127.0.0.1:{self.server.server_port}'
         status,_,result=self.request(path,user='',origin=native_origin,body={'keys':[second['history_key']]})
         self.assertEqual((status,result['deleted']),(200,1))
+
+    def test_outside_tsp_finished_job_reruns_through_tsp(self):
+        store=MpiProcessHistory(self.root)
+        job={'id':'M8123','source':'process','state':'running','command':'mpirun -np 4 pw.x',
+             'directory':str(self.root),'elapsed':5,'start_ticks':123,'mpi_related':True}
+        store.observe([job])
+        finished=store.observe([])[0]
+        self.assertIsNotNone(store.finished(finished['history_key']))
+        self.assertEqual(self.request('/api/central-process-rerun',body={'command':'rm -rf /'})[0],400)
+        import types
+        patches=[patch.object(sys.modules[__name__],name,value,create=True) for name,value in {
+            'LOCK':threading.Lock(),
+            'queue_data':lambda:([], '', '0/1', ''),
+            'replay_argv':lambda task,info:['mpirun','-np','4','pw.x'],
+            'replay_environment':lambda info,folder:{'PATH':'/usr/bin'},
+            'tracked_env':lambda argv,env:env,
+            'executable_in_folder':lambda exe,env,folder:True,
+            'CACHE':{},
+        }.items()]
+        for item in patches:
+            item.start()
+            self.addCleanup(item.stop)
+        result=types.SimpleNamespace(returncode=0,stdout='27\n',stderr='')
+        with patch('central_auto.shutil.which',return_value='/usr/bin/tsp'),\
+             patch('central_auto.subprocess.run',return_value=result) as submit:
+            status,_,payload=self.request('/api/central-process-rerun',body={'history_key':finished['history_key']})
+        self.assertEqual((status,payload['action'],payload['id']),(200,'rerun','27'))
+        self.assertEqual(submit.call_args.args[0],['/usr/bin/tsp','-B','-L',str(self.root),'--','mpirun','-np','4','pw.x'])
 
     def test_shared_settings_merge_and_user_isolation(self):
         self.assertEqual(self.request(patch={'artOff': True})[0], 200)
