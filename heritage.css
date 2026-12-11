@@ -517,13 +517,66 @@ th { background:#edf5fd; }
 #management-access { background:#fff; }
 .device-card { background:#fff; border-color:#d8e5f2; }
 
+html, body, button, input, select, option, textarea, dialog, svg text {
+  font-family:Arial, "Segoe UI", sans-serif;
+}
+
+/* Slightly smaller desktop controls without browser zoom. */
+@media (min-width:1101px) and (max-width:2499px) {
+  :root { --rail:216px; --rail-collapsed:74px; --header:86px; --dial-size:144px; --nav-row:48px; --gap:14px; }
+  body { grid-template:"head head" 86px "rail content" minmax(0,1fr) / var(--rail) minmax(0,1fr); }
+  body.rail-collapsed { grid-template-columns:var(--rail-collapsed) minmax(0,1fr); }
+  body > header { min-height:86px; grid-template-columns:minmax(300px,360px) minmax(280px,1fr) auto; gap:20px; padding:8px 18px 8px 34px; }
+  .brand-block { gap:15px; }
+  .brand-logo { width:55px; height:55px; }
+  .brand-title { font-size:clamp(20px,1.52vw,27px); }
+  .brand-subtitle { font-size:18px; }
+  .header-slogan { padding-left:24px; }
+  .header-slogan span:first-child { font-size:clamp(14px,1.03vw,18px); }
+  .header-slogan span:last-child { font-size:clamp(13px,.94vw,17px); }
+  .hero-actions { gap:10px; }
+  .header-icon { width:48px; height:48px; border-radius:15px; }
+  .header-icon .ico { width:24px; height:24px; }
+  body > aside { padding:7px 10px; }
+  body.rail-collapsed aside { width:74px; }
+  #rail-toggle { width:49px; height:43px; }
+  #nav button { width:100%; height:48px; justify-content:flex-start; padding:0 13px; gap:11px; }
+  #nav .nav-label,.version { display:block; }
+  body.rail-collapsed #nav button { width:52px; padding:0; justify-content:center; }
+  body.rail-collapsed #nav .nav-label,body.rail-collapsed .version { display:none; }
+  #nav button .ico { width:25px; height:25px; }
+  .heading h1 { font-size:clamp(24px,1.88vw,33px); }
+  .machine { padding:14px; gap:10px 11px; }
+  .hardware h3 { font-size:clamp(20px,1.42vw,25px); }
+  .job-icon { width:40px; height:40px; }
+  .job-icon .ico { width:23px; height:23px; }
+  .job-heading { font-size:clamp(16px,1.08vw,19px); }
+  .job-name { font-size:clamp(14px,1.01vw,18px); }
+  .metric-label { font-size:clamp(15px,1.07vw,19px); }
+  .metric-reading { font-size:clamp(21px,1.58vw,29px); }
+  .metric-detail { font-size:clamp(13px,1.03vw,18px); }
+}
+
+/* Four instruments in one row on portrait phones. */
+@media (min-width:2500px) {
+  :root { --rail:clamp(290px,12vw,400px); --rail-collapsed:clamp(120px,4vw,150px); }
+  body.rail-collapsed { grid-template-columns:var(--rail-collapsed) minmax(0,1fr); }
+  body.rail-collapsed aside { width:var(--rail-collapsed); }
+  #nav button { width:100%; justify-content:flex-start; gap:16px; }
+  #nav .nav-label,.version { display:block; }
+  body.rail-collapsed #nav button { width:clamp(80px,2.8vw,108px); justify-content:center; }
+  body.rail-collapsed #nav .nav-label,body.rail-collapsed .version { display:none; }
+}
+
 /* Four instruments in one row on portrait phones. */
 @media (max-width:600px) and (orientation:portrait) {
   body.overview-active .machines { display:flex; flex:0 0 auto; flex-direction:column; align-self:flex-start; width:100%; gap:8px; }
-  body.overview-active .machine { flex:none; grid-template-rows:29px 76px 128px; gap:4px; padding:6px; }
-  body.overview-active .job-tile { height:76px; }
-  body.overview-active .job-row { min-height:0; padding:3px 1px; }
-  body.overview-active .job-name { margin-top:1px; line-height:1.15; }
+  body.overview-active .machine { flex:none; grid-template-rows:29px 96px 128px; gap:4px; padding:6px; }
+  body.overview-active .job-tile { height:96px; grid-template-rows:repeat(2,minmax(0,1fr)); row-gap:2px; padding:0 7px; }
+  body.overview-active .job-row { min-height:0; padding:5px 1px; }
+  body.overview-active .job-row + .job-row { border-top:1px solid #c7d9e8; }
+  body.overview-active .job-heading { font-size:14px; line-height:1.1; }
+  body.overview-active .job-name { margin-top:2px; font-size:12px; line-height:1.2; }
   body.overview-active #overview .instrument-grid { grid-template-columns:repeat(4,minmax(0,1fr)); grid-template-rows:minmax(0,1fr); gap:3px; }
   body.overview-active #overview .metric-dial { min-height:0; padding:3px 2px 4px; grid-template-rows:35px 60px minmax(0,1fr); align-content:stretch; gap:0; }
   body.overview-active #overview .metric-head { flex-direction:column; gap:0; }

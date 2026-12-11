@@ -995,7 +995,7 @@ function setRail(collapsed){
   syncNavigation();
 }
 $('rail-toggle').onclick = () => mobileNav.matches ? setMenu(false) : setRail(!document.body.classList.contains('rail-collapsed'));
-setRail(store.get('ui:rail-collapsed') ?? false);
+setRail(store.get('ui:rail-collapsed') ?? true);
 
 globalThis.DFTCanReload = () => !DFTBrowser.preparing() && !operating && !(tab==='settings' && !$('settings-permissions').hidden && ($('access-input').value || $('access-url').value)) && !$('action-dialog').open && ![...document.querySelectorAll('input,textarea')].some(el=>el.value && document.activeElement === el);
 function startPreferences(){if(hosts.length)DFTSync.start({store,request,status:(text,kind)=>patchMarkup($('sync-status'),statusBadge(kind,text)),host:hosts.find(h=>h.id==='pc')||hosts[0],apply:p=>{
