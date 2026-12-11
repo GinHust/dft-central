@@ -400,6 +400,7 @@ th { background:#eff8ef; }
   body.overview-active .metric-detail { min-height:0; max-width:100%; font-size:clamp(11px,1.3dvh,13px); line-height:1.05; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   body.overview-active .scale-labels { font-size:16px; }
 }
+
 @media (max-width:1100px) and (orientation:landscape) and (max-height:600px) {
   body.overview-active { height:100vh; height:100dvh; overflow:hidden; }
   body.overview-active > header { min-height:0; grid-template-columns:minmax(0,1fr) auto; grid-template-rows:35px auto; gap:1px 6px; padding:3px max(8px,env(safe-area-inset-right)) 3px max(8px,env(safe-area-inset-left)); }
@@ -520,6 +521,35 @@ th { background:#edf5fd; }
 html, body, body *, body *::before, body *::after {
   font-family:Arial, sans-serif !important;
 }
+.brand-title { font-weight:700; letter-spacing:0; font-style:normal; }
+.brand-subtitle { font-weight:400; font-style:normal; }
+.header-slogan {
+  display:block; min-width:0; overflow:hidden; white-space:nowrap;
+  line-height:1.2; border-left-color:#3686dc;
+}
+.slogan-track {
+  display:flex; width:max-content; align-items:center;
+  animation:slogan-scroll 48s linear infinite;
+  will-change:transform;
+}
+.slogan-copy {
+  display:flex; flex:none; align-items:center; gap:18px;
+  padding-right:48px;
+}
+.header-slogan .slogan-copy span {
+  display:block; flex:none; font-size:clamp(14px,1vw,18px);
+  font-style:normal; font-weight:600; line-height:1.2;
+  color:#29496a;
+}
+.header-slogan .slogan-copy .slogan-separator { color:#267bc7; }
+@keyframes slogan-scroll { to { transform:translate3d(-50%,0,0); } }
+@media (max-width:1100px) {
+  .header-slogan { padding:0; border:0; }
+  .header-slogan .slogan-copy span { font-size:14px; }
+}
+@media (max-width:600px) {
+  .header-slogan .slogan-copy span { font-size:12px; }
+}
 
 /* Slightly smaller desktop controls without browser zoom. */
 @media (min-width:1101px) and (max-width:2499px) {
@@ -585,4 +615,20 @@ html, body, body *, body *::before, body *::after {
   body.overview-active #overview .metric-reading { font-size:clamp(15px,4vw,18px); line-height:1.1; }
   body.overview-active #overview .gauge-face { align-self:center; width:min(100%,clamp(64px,17vw,82px)); max-height:60px; }
   body.overview-active #overview .metric-detail { min-height:0; font-size:clamp(10px,2.6vw,11px); line-height:1.12; white-space:normal; overflow:visible; text-overflow:clip; overflow-wrap:anywhere; }
+}
+
+/* Both languages share one Arial line in the moving header. */
+.header-slogan .slogan-copy span,
+body.overview-active .header-slogan .slogan-copy span {
+  font-style:normal;
+  font-size:clamp(14px,1vw,18px);
+  line-height:1.2;
+}
+@media (max-width:1100px) {
+  .header-slogan .slogan-copy span,
+  body.overview-active .header-slogan .slogan-copy span { font-size:14px; }
+}
+@media (max-width:600px) {
+  .header-slogan .slogan-copy span,
+  body.overview-active .header-slogan .slogan-copy span { font-size:12px; }
 }
