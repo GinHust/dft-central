@@ -1,7 +1,8 @@
-const VERSION = '26.65';
+const VERSION = '26.66';
 importScripts('./notify-worker.js?v=' + VERSION);
 const CACHE = 'dft-central-v' + VERSION;
-const FILES = ['./', './index.html', './styles.css?v=' + VERSION,
+const VIEWER = './qe-viewer.html?v=' + VERSION + '&embed=1';
+const FILES = ['./', './index.html', VIEWER, './styles.css?v=' + VERSION,
   './heritage.css?v=' + VERSION,
   './hosts.js?v=' + VERSION, './telemetry.js?v=' + VERSION, './device-sync.js?v=' + VERSION,
   './browser-access.js?v=' + VERSION, './notice-data.js?v=' + VERSION, './app.js?v=' + VERSION, './updates.js?v=' + VERSION, './management-access.js?v=' + VERSION, './device-notices.js?v=' + VERSION, './notify-worker.js?v=' + VERSION,
@@ -22,7 +23,9 @@ self.addEventListener('fetch', event => {
   if (event.request.mode !== 'navigate' && !FILES.includes(relative)) return;
   // One matching cached release for HTML, CSS and JS, even while deploying.
   event.respondWith(caches.open(CACHE).then(async cache => {
-    const cached = await cache.match(event.request.mode === 'navigate' ? './index.html' : event.request);
+    // Iframe navigations must resolve to the viewer, not the central shell.
+    const viewerNavigation = url.pathname === new URL('./qe-viewer.html', self.registration.scope).pathname;
+    const cached = await cache.match(viewerNavigation ? VIEWER : event.request.mode === 'navigate' ? './index.html' : event.request);
     return cached || fetch(event.request);
   }));
 });
