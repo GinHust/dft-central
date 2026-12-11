@@ -1869,7 +1869,17 @@ def install(handler, source_file, origin, snapshot, ui_version):
         # Keep the original application's scripts and actions; normalize text
         # fonts before its existing send() computes Content-Length.
         if self.path.split('?', 1)[0] in ('/', '/index.html') and isinstance(data, str) and re.search(r'<(?:!doctype\s+html|html)[\s>]', data, re.I):
-            font = '<style id="dft-console-font">html,html body,html body *{font-family:Arial,"Segoe UI",sans-serif!important}</style>'
+            font = ('<style id="dft-console-font">'
+                    'html,html body,html body *{font-family:Arial,sans-serif!important}'
+                    '.tag.running{color:#ae2537!important;background:#ffe7eb!important}'
+                    '.tag.queued,.tag.held,.tag.hold_review{color:#825400!important;background:#fff0c4!important}'
+                    '.tag.finished{color:#16753c!important;background:#def6e6!important}'
+                    '.tag.failed{color:#7337a0!important;background:#f1e5fa!important}'
+                    '.tag.running::before{background:#cf3042!important}'
+                    '.tag.queued::before,.tag.held::before,.tag.hold_review::before{background:#e5a300!important}'
+                    '.tag.finished::before{background:#1c9a50!important}'
+                    '.tag.failed::before{background:#8a44b6!important}'
+                    '</style>')
             if 'id="dft-console-font"' not in data:
                 if re.search(r'</head\s*>', data, re.I):
                     data = re.sub(r'</head\s*>', lambda match: font + match.group(), data, count=1, flags=re.I)

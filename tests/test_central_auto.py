@@ -859,7 +859,11 @@ class AutoConnectionTests(unittest.TestCase):
             body = response.read()
             self.assertEqual(int(response.headers['Content-Length']), len(body))
             self.assertEqual(response.headers['Content-Security-Policy'], "frame-ancestors 'self' " + ORIGIN)
-            self.assertIn(b'html body *{font-family:Arial,"Segoe UI",sans-serif', body)
+            self.assertIn(b'html body *{font-family:Arial,sans-serif', body)
+            for selector, color in ((b'.tag.running{',b'#ae2537'),
+                                    (b'.tag.queued,.tag.held,.tag.hold_review{',b'#825400'),
+                                    (b'.tag.finished{',b'#16753c'),(b'.tag.failed{',b'#7337a0')):
+                self.assertIn(selector + b'color:' + color, body)
             self.assertIn(b'<button id="original-action">Run</button>', body)
             self.assertIn(b'<script>window.original=true</script>', body)
 

@@ -632,3 +632,17 @@ body.overview-active .header-slogan .slogan-copy span {
   .header-slogan .slogan-copy span,
   body.overview-active .header-slogan .slogan-copy span { font-size:12px; }
 }
+
+/* Shared job-state palette: running red, waiting yellow, done green, error purple. */
+.job-row.running { background:#fff7f8; }
+.job-row.running .job-icon { background:#cf3042; color:#fff; }
+.job-row.running .job-heading,.job-row.running .job-arrow { color:#ad2234; }
+.job-row.running .job-count { color:#9d1f30; background:#ffe0e4; }
+.job-row.queued { background:#fffdf5; }
+.job-row.queued .job-icon { background:#ffe8a8; color:#8e5c00; }
+.job-row.queued .job-heading,.job-row.queued .job-arrow { color:#865500; }
+.job-row.queued .job-count { color:#754900; background:#ffebac; }
+.status-chip[data-status="running"] { --tone:#ae2537; --wash:#ffe7eb; }
+.status-chip[data-status="queued"],.status-chip[data-status="held"],.status-chip[data-status="hold_review"] { --tone:#825400; --wash:#fff0c4; }
+.status-chip[data-status="success"],.status-chip[data-status="finished"] { --tone:#16753c; --wash:#def6e6; }
+.status-chip[data-status="failed"] { --tone:#7337a0; --wash:#f1e5fa; }

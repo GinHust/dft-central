@@ -1,5 +1,27 @@
 # Cập nhật toàn bộ DFT Console
 
+## Màu trạng thái thống nhất (v26.65)
+
+Console và web gốc PC/truong dùng chung: **đang chạy đỏ, đang chờ vàng, hoàn thành xanh lá, lỗi tím**. Console được cập nhật qua GitHub Pages. Hai web gốc dùng monitor riêng nên cần nạp gói v26.65 trên từng máy. Gói chỉ đổi lớp hiển thị trạng thái và font; tác vụ đang chạy, dữ liệu và điều khiển TSP được giữ nguyên.
+
+PC:
+
+```sh
+cd "$(mktemp -d)"
+curl -fsSLo dft-monitor-update.pyz 'https://ginhust.github.io/dft-central/dft-monitor-update.pyz?v=26.65'
+python3 dft-monitor-update.pyz --file /home/pc/JobMonitor/monitor.py
+```
+
+truong:
+
+```sh
+cd "$(mktemp -d)"
+curl -fsSLo dft-monitor-update.pyz 'https://ginhust.github.io/dft-central/dft-monitor-update.pyz?v=26.65'
+python3 dft-monitor-update.pyz --file /home/truong/JobMonitor/monitor.py
+```
+
+Sau khi cài, tải lại web gốc của từng máy. Nếu màu chưa đổi, khởi động lại đúng dịch vụ monitor đang dùng rồi tải lại. PC trước đây dùng `qe-monitor.service`; trên truong xem tên dịch vụ bằng `systemctl --user list-units --type=service --all | grep -Ei 'monitor|dft|qe'`.
+
 ## Điều khiển lệnh ngoài TSP (v26.56)
 
 Web gốc dùng cùng icon dừng, xóa và chạy lại cho lệnh ngoài TSP. Lệnh đã kết thúc được nộp lại qua TSP nên job mới dùng được tạm giữ và sắp xếp. Cập nhật monitor trên PC và truong; GitHub Pages không tự thay mã đang chạy trên hai máy.
