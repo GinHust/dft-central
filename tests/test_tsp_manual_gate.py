@@ -103,6 +103,16 @@ class ManualGateTests(unittest.TestCase):
             self.assertEqual(len(new), 1)
             self.assertEqual(new[0]['state'], 'queued')
 
+    def test_finished_internal_gates_are_removed_without_touching_user_jobs(self):
+        with tempfile.TemporaryDirectory() as folder:
+            queue = Queue([{'id':'4','state':'finished','label':MANUAL_GATE_PREFIX+'a'*16},
+                           {'id':'5','state':'finished','label':'user calculation'},
+                           {'id':'6','state':'queued','label':'another calculation'}])
+            result = manual_gate_step(queue.data,queue.run,pathlib.Path(folder),False)
+            self.assertEqual(result,'idle')
+            self.assertEqual([job['id'] for job in queue.jobs],['5','6'])
+            self.assertEqual([call for call in queue.calls if call[1]=='-r'],[('tsp','-r','4')])
+
 
 if __name__ == '__main__':
     unittest.main()

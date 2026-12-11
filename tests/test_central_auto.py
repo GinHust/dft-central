@@ -15,7 +15,7 @@ import ast
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
-from central_auto import BrowserAccess, MpiProcessHistory, console_notice, install, measured_disk_usage, mpi_launcher_jobs, mpi_process_rows, partition_tsp_processes, patch_native_page, public_overview, python_process_jobs, script_uses_mpi, shared_mpi_rows, stop_terminal_process, terminal_process_jobs
+from central_auto import BrowserAccess, MpiProcessHistory, PC_BACKGROUND_SCRIPTS, console_notice, install, measured_disk_usage, mpi_launcher_jobs, mpi_process_rows, partition_tsp_processes, patch_native_page, public_overview, python_process_jobs, script_uses_mpi, shared_mpi_rows, stop_terminal_process, terminal_process_jobs
 from upgrade_auto import shorten_push_scan
 
 
@@ -209,17 +209,22 @@ class NoticePresentationTests(unittest.TestCase):
             work.mkdir()
             uid=proc.stat().st_uid
             for pid,script in [('999001','strain.py'),('999002','strain.py'),('999003','monitor.py'),
-                               ('999004','autowifi.py')]:
+                               ('999004','autowifi.py'),('999005','autowifi-v2.py'),
+                               ('999006','autowifi_v2.py')]:
                 process=proc / pid
                 process.mkdir()
                 (process / 'cmdline').write_bytes(('python3\0'+script+'\0').encode())
                 fields=['S']+['0']*19
                 fields[19]='100'
                 (process / 'stat').write_text(pid+' (python3) '+ ' '.join(fields))
+            module_process=proc / '999007'
+            module_process.mkdir()
+            (module_process / 'cmdline').write_bytes(b'python3\0-m\0autowifi_v2\0')
+            (module_process / 'stat').write_text('999007 (python3) '+ ' '.join(fields))
             with patch('central_auto.os.readlink',return_value=str(work)),\
                  patch('central_auto.os.sysconf',return_value=100,create=True):
-                self.assertEqual(len(python_process_jobs(proc,uid=uid)),2)
-                jobs=python_process_jobs(proc,uid=uid,exclude_names={'autowifi.py'})
+                self.assertEqual(len(python_process_jobs(proc,uid=uid)),5)
+                jobs=python_process_jobs(proc,uid=uid,exclude_names=PC_BACKGROUND_SCRIPTS)
             self.assertEqual(len(jobs),1)
             self.assertEqual(jobs[0]['command'],'python3 strain.py')
             self.assertEqual(jobs[0]['process_count'],2)

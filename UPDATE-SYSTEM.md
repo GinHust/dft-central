@@ -1,5 +1,21 @@
 # Cập nhật toàn bộ DFT Console
 
+## Loại trừ AutoWiFi trên PC (monitor v26.66)
+
+AutoWiFi chạy nền bằng Python không còn được tính là tác vụ submit ngoài TSP, lưu vào lịch sử hay giữ hàng đợi TSP. Monitor tự giải phóng chốt `DFT-MANUAL-GATE` đang chờ khi không còn lệnh thủ công và dọn những chốt nội bộ đã hoàn tất. Các job TSP thật không bị xóa hoặc dừng.
+
+Trên **PC** chạy:
+
+```sh
+cd "$(mktemp -d)"
+curl -fsSLo dft-monitor-update.pyz 'https://ginhust.github.io/dft-central/dft-monitor-update.pyz?v=26.66'
+python3 dft-monitor-update.pyz --file /home/pc/JobMonitor/monitor.py
+systemctl --user restart qe-monitor.service
+tsp -l
+```
+
+Sau khi monitor khởi động lại, chốt nội bộ `#182` trong danh sách người dùng cung cấp sẽ được tháo nếu AutoWiFi là tiến trình nền duy nhất bị nhận nhầm. Nếu còn lệnh Python/MPI thủ công khác đang chạy, chốt vẫn giữ hàng đợi theo đúng cơ chế bảo vệ job. Bản này chỉ cập nhật monitor trên PC; trang Console không đổi.
+
 ## Màu trạng thái thống nhất (v26.65)
 
 Console và web gốc PC/truong dùng chung: **đang chạy đỏ, đang chờ vàng, hoàn thành xanh lá, lỗi tím**. Console được cập nhật qua GitHub Pages. Hai web gốc dùng monitor riêng nên cần nạp gói v26.65 trên từng máy. Gói chỉ đổi lớp hiển thị trạng thái và font; tác vụ đang chạy, dữ liệu và điều khiển TSP được giữ nguyên.

@@ -408,6 +408,9 @@ def shared_mpi_rows(sample):
     return rows
 
 
+PC_BACKGROUND_SCRIPTS = frozenset({'autowifi.py', 'autowifi-v2.py', 'autowifi_v2.py'})
+
+
 def python_process_jobs(proc=pathlib.Path('/proc'), monitor_file=None, uid=None, exclude_names=()):
     """List current user's real Python scripts without inventing TSP control IDs."""
     try:
@@ -436,6 +439,8 @@ def python_process_jobs(proc=pathlib.Path('/proc'), monitor_file=None, uid=None,
             if args[index]=='-m' and index+1<len(args):
                 module=args[index+1]
                 if not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_.]*',module) or module.split('.')[0] in ('pip','pytest','http','venv','ensurepip','ipykernel'):
+                    continue
+                if module.casefold() in {name.removesuffix('.py').replace('-', '_') for name in exclude_names}:
                     continue
                 label='python3 -m '+module
                 identity='module:'+module
@@ -735,9 +740,10 @@ def manual_gate_step(queue_data, run, root, busy, python=sys.executable):
 
     gates = [job for job in jobs if str(job.get('label', '')).startswith(MANUAL_GATE_PREFIX)]
     active = [job for job in gates if job['state'] in ('running', 'queued')]
-    for job in gates:
-        if job['state'] == 'finished':
-            release_file(job).unlink(missing_ok=True)
+    for job in [item for item in gates if item['state'] == 'finished'][:4]:
+        release_file(job).unlink(missing_ok=True)
+        # Remove only our finished bookkeeping jobs, never a user calculation.
+        run('tsp', '-r', job['id'])
     if not busy:
         for job in active:
             release_file(job).touch(mode=0o600, exist_ok=True)
@@ -1195,7 +1201,7 @@ def install(handler, source_file, origin, snapshot, ui_version):
         with process_lock:
             if time.monotonic()>=process_cache['until']:
                 process_cache['jobs']=[*python_process_jobs(monitor_file=source_file,
-                    exclude_names={'autowifi.py'} if pc_host else ()),*mpi_launcher_jobs()]
+                    exclude_names=PC_BACKGROUND_SCRIPTS if pc_host else ()),*mpi_launcher_jobs()]
                 process_cache['until']=time.monotonic()+1
             detected=list(process_cache['jobs'])
         existing=sample.get('jobs')
@@ -1290,7 +1296,7 @@ def install(handler, source_file, origin, snapshot, ui_version):
                 try:
                     with process_lock:
                         detected=[*python_process_jobs(monitor_file=source_file,
-                            exclude_names={'autowifi.py'} if pc_host else ()),*mpi_launcher_jobs()]
+                            exclude_names=PC_BACKGROUND_SCRIPTS if pc_host else ()),*mpi_launcher_jobs()]
                         process_cache.update(until=time.monotonic()+1,jobs=detected)
                     with monitor['LOCK']:
                         existing, _, _, queue_error = monitor['queue_data']()
