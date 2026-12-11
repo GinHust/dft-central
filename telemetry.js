@@ -49,7 +49,7 @@ globalThis.DFTTelemetry = (() => {
       ticks.push('M'+point(fraction,49).join(' ')+'L'+point(fraction,major ? 43 : 46).join(' '));
       if (major) {
         const [x,y] = point(fraction,34);
-        labels.push(`<text x="${x}" y="${y}" dy=".34em">${maximum*fraction}</text>`);
+        labels.push(`<text x="${x}" y="${y}" dy=".34em" font-family="Arial, sans-serif">${maximum*fraction}</text>`);
       }
     }
     return `<path class="scale-ticks" d="${ticks.join(' ')}"/><g class="scale-labels">${labels.join('')}</g>`;

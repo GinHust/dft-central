@@ -1,6 +1,6 @@
 /* Approved heritage layout. All controls and data bindings stay in app.js. */
 :root {
-  --font-ui: Arial, "Segoe UI", sans-serif;
+  --font-ui: Arial, sans-serif;
   --ink:#0c1836;
   --secondary:#31473f;
   --muted:#52645b;
@@ -517,8 +517,8 @@ th { background:#edf5fd; }
 #management-access { background:#fff; }
 .device-card { background:#fff; border-color:#d8e5f2; }
 
-html, body, button, input, select, option, textarea, dialog, svg text {
-  font-family:Arial, "Segoe UI", sans-serif;
+html, body, body *, body *::before, body *::after {
+  font-family:Arial, sans-serif !important;
 }
 
 /* Slightly smaller desktop controls without browser zoom. */
