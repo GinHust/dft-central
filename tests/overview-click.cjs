@@ -20,9 +20,14 @@ const context = {
 const jobRow = vm.runInNewContext(source.slice(start,end)+'; jobRow',context);
 const running = jobRow(host,'running',{id:'P1',source:'process',command:'python3 run.py',directory:'/calc',elapsed:10},1);
 const queued = jobRow(host,'queued',{id:'2',command:'mpirun pw.x',directory:'/next'},1);
-assert.match(running,/data-job-list="running"/);
+assert.match(running,/<a class="job-heading" href="https:\/\/pc\.example\.test\/" rel="noreferrer"/);
+assert.doesNotMatch(running,/data-job-list=/);
+const secondHost = {id:'truong',name:'truong',url:'https://truong.example.test'};
+context.state.truong = {ok:true,data:{folders:{running:'run'}}};
+assert.match(jobRow(secondHost,'running',null,1),/href="https:\/\/truong\.example\.test\/"/);
+assert.doesNotMatch(jobRow(secondHost,'running',null,0),/<a\b/);
 assert.match(queued,/data-job-list="queued"/);
-assert.doesNotMatch(running,/<a\b|href=/);
+assert.doesNotMatch(queued,/<a\b|href=/);
 assert.match(source,/tab === 'queue' && !\['running','held','queued','hold_review'\]/);
 assert.match(source,/job\.source === 'process' \? '<span class="job-source">Ngoài TSP<\/span>'/);
-console.log('Overview running and waiting rows use matching in-app controls; queue includes live terminal work.');
+console.log('Overview running links open the matching monitor, and waiting buttons stay in the Console.');

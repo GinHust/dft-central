@@ -117,7 +117,9 @@ function jobRow(host, stateKey, job, count) {
     reported ? folder : job && (folderLabel(job.directory) || job.command || 'Tác vụ #' + job.id);
   const badge = `<span class="job-icon">${icon(running ? 'play' : 'hourglass')}</span>`;
   const heading = `<span class="job-label">${label}</span><b class="job-count">${fmt(count)}</b>`;
-  const head = canOpen
+  const head = running && count > 0
+    ? `<a class="job-heading" href="${esc(host.url)}/" rel="noreferrer" aria-label="Xem tác vụ đang chạy trên web ${esc(host.name)}">${heading}<span class="job-arrow" aria-hidden="true">›</span></a>`
+    : !running && canOpen
     ? `<button type="button" class="job-heading" data-job-list="${stateKey}" data-host="${esc(host.id)}" aria-label="Xem tác vụ ${label.toLowerCase()} của ${esc(host.name)}">${heading}<span class="job-arrow" aria-hidden="true">›</span></button>`
     : `<span class="job-heading">${heading}</span>`;
   const time = running && job?.elapsed != null && job.elapsed !== ''
@@ -936,11 +938,7 @@ document.addEventListener('click', async event => {
   if (button.dataset.jobList) {
     workHost = hosts.find(host=>host.id === button.dataset.host);
     if (workHost) {
-      select(button.dataset.jobList === 'running' ? 'tasks' : 'queue');
-      if (button.dataset.jobList === 'running') {
-        $('jobfilter').value = 'running';
-        renderJobs();
-      }
+      select('queue');
       $('work-hosts').querySelector('[aria-selected="true"]').focus();
     }
   }
