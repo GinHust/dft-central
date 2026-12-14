@@ -47,7 +47,7 @@ function connectionKind(station) {
 }
 $('clear-history').insertAdjacentHTML('afterbegin',icon('trash'));
 $('history-menu').querySelector('summary').insertAdjacentHTML('afterbegin',icon('trash'));
-const ui={ask(message,{input=false,info=false,host=null,title='Xác nhận thao tác'}={}){return new Promise(resolve=>{const dialog=$('action-dialog');$('dialog-title').textContent=title;$('dialog-message').textContent=message;$('dialog-native').innerHTML=host?hostNameLink(host):'';$('dialog-label').hidden=!input;$('dialog-input').value='';$('dialog-cancel').hidden=info;$('dialog-confirm').textContent=info?'Đã hiểu':'Xác nhận';dialog.returnValue='cancel';dialog.addEventListener('close',()=>resolve(dialog.returnValue==='confirm'?(input?$('dialog-input').value.trim():true):false),{once:true});dialog.showModal();(input?$('dialog-input'):info?$('dialog-confirm'):$('dialog-cancel')).focus()})},alert(message){return this.ask(message,{info:true,title:'Thông tin'})}};
+const ui={ask(message,{input=false,info=false,host=null,title='Xác nhận thao tác',confirmText='Xác nhận'}={}){return new Promise(resolve=>{const dialog=$('action-dialog');$('dialog-title').textContent=title;$('dialog-message').textContent=message;$('dialog-native').innerHTML=host?hostNameLink(host):'';$('dialog-label').hidden=!input;$('dialog-input').value='';$('dialog-cancel').hidden=info;$('dialog-confirm').textContent=info?'Đã hiểu':confirmText;dialog.returnValue='cancel';dialog.addEventListener('close',()=>resolve(dialog.returnValue==='confirm'?(input?$('dialog-input').value.trim():true):false),{once:true});dialog.showModal();(input?$('dialog-input'):info?$('dialog-confirm'):$('dialog-cancel')).focus()})},alert(message){return this.ask(message,{info:true,title:'Thông tin'})}};
 
 function elapsed(x){let z=Number(x);if(x===null||x===undefined||x===''||!Number.isFinite(z))return esc(x||'—');return [Math.floor(z/3600),Math.floor(z%3600/60),Math.floor(z%60)].map(v=>String(v).padStart(2,'0')).join(':')}
 function hostNameLink(host) {
@@ -852,15 +852,24 @@ async function jobAction(button) {
     return;
   }
   let body = jobIdentity(job);
+  let swapOrder = null;
   if (['up','down','swap'].includes(action)) {
     const expected = station.detail.jobs.filter(item=>item.state === 'queued' || item.hold_key).map(item=>String(item.id));
     const index = expected.indexOf(String(job.id));
     if (index < 0) return;
     if (action === 'swap') {
-      const other = await ui.ask('ID tác vụ muốn hoán đổi trên '+host.name,{input:true,title:'Hoán đổi hàng đợi'});
-      const target = expected.find(id=>String(id) === other);
-      if (target === undefined || String(target) === String(job.id)) return;
+      const other = await ui.ask('Hoán đổi #'+job.id+' với job nào trên '+host.name+'? Nhập ID rồi bấm Hoán đổi để áp dụng ngay.',
+        {input:true,title:'Hoán đổi vị trí #'+job.id,confirmText:'Hoán đổi'});
+      if (other === false) return;
+      const target = expected.find(id=>id === String(other).replace(/^#\s*/,'').trim());
+      if (target === undefined || target === String(job.id)) {
+        await ui.alert('ID không hợp lệ. Hãy nhập ID của một job khác đang chờ trên '+host.name+'.');
+        return;
+      }
       body = {id:String(job.id),other:target,expected};
+      swapOrder = expected.slice();
+      const targetIndex = swapOrder.indexOf(target);
+      [swapOrder[index],swapOrder[targetIndex]] = [swapOrder[targetIndex],swapOrder[index]];
     } else {
       const position = index + 1 + (action === 'up' ? -1 : 1);
       if (position < 1 || position > expected.length) return;
@@ -869,16 +878,23 @@ async function jobAction(button) {
     }
   }
   const verb = button.title || button.textContent;
-  if (!await ui.ask(`${verb} · Tác vụ #${job.id} trên ${host.name}?`)) return;
+  if (action !== 'swap' && !await ui.ask(`${verb} · Tác vụ #${job.id} trên ${host.name}?`)) return;
   if (!includesHost(host) || !workViews.includes(tab) || operating) return;
   operating = true;
   render();
   $('work-result').hidden = true;
   try {
     const result = await executeJob(host,action,body);
+    if (swapOrder && (result.order.length !== swapOrder.length ||
+        result.order.some((id,index)=>String(id)!==swapOrder[index]))) {
+      throw Error('Monitor trả về thứ tự khác yêu cầu. Hãy làm mới hàng đợi.');
+    }
     if (includesHost(host) && workViews.includes(tab)) {
       const next = action==='rerun' && result.id!=null ? ' · Tác vụ mới #'+result.id : '';
-      setText($('work-result'),host.name+' đã xác nhận “'+verb.trim()+'” cho tác vụ #'+job.id+next+'.');
+      const changed = action==='swap'
+        ? host.name+' đã hoán đổi #'+job.id+' với #'+body.other+'.'
+        : host.name+' đã xác nhận “'+verb.trim()+'” cho tác vụ #'+job.id+next+'.';
+      setText($('work-result'),changed);
       $('work-result').hidden=false;
     }
   } catch (error) {
