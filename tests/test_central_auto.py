@@ -15,7 +15,7 @@ import ast
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
-from central_auto import BrowserAccess, MpiProcessHistory, PC_BACKGROUND_SCRIPTS, console_notice, install, measured_disk_usage, mpi_launcher_jobs, mpi_process_rows, partition_tsp_processes, patch_native_page, public_overview, python_process_jobs, script_uses_mpi, shared_mpi_rows, stop_terminal_process, terminal_process_jobs
+from central_auto import BrowserAccess, MpiProcessHistory, PC_BACKGROUND_SCRIPTS, REBOOT_LABEL, console_notice, enqueue_reboot, install, measured_disk_usage, mpi_launcher_jobs, mpi_process_rows, partition_tsp_processes, patch_native_page, public_overview, python_process_jobs, script_uses_mpi, shared_mpi_rows, stop_terminal_process, terminal_process_jobs
 from upgrade_auto import shorten_push_scan
 
 
@@ -626,6 +626,39 @@ class AutoConnectionTests(unittest.TestCase):
             status,_,payload=self.request('/api/central-process-rerun',body={'history_key':finished['history_key']})
         self.assertEqual((status,payload['action'],payload['id']),(200,'rerun','27'))
         self.assertEqual(submit.call_args.args[0],['/usr/bin/tsp','-B','-L',str(self.root),'--','mpirun','-np','4','pw.x'])
+
+    def test_reboot_submission_requires_access_and_uses_fixed_tsp_command(self):
+        import types
+        jobs=[]
+        calls=[]
+        def queue_data():
+            return [dict(job) for job in jobs], '', '0/1', ''
+        def command(*args):
+            calls.append(args)
+            jobs.append({'id':'31','label':REBOOT_LABEL,'state':'queued'})
+            return types.SimpleNamespace(returncode=0,stdout='31\n',stderr='')
+        with patch.dict(vars(sys.modules[__name__]),{'LOCK':threading.Lock(),'queue_data':queue_data,'command':command}),\
+             patch('central_auto.shutil.which',side_effect=lambda name:'/usr/bin/'+name),\
+             patch('central_auto.subprocess.run',return_value=types.SimpleNamespace(returncode=0)) as permission:
+            path='/api/central-reboot'
+            self.assertEqual(self.request(path,user='',body={'action':'enqueue'})[0],403)
+            self.assertEqual(self.request(path,origin='https://other.example',body={'action':'enqueue'})[0],403)
+            self.assertEqual(self.request(path,body={'action':'reboot now'})[0],409)
+            permission.return_value.returncode=1
+            self.assertEqual(self.request(path,body={'action':'enqueue'})[0],412)
+            self.assertFalse(calls)
+            permission.return_value.returncode=0
+            status,_,payload=self.request(path,body={'action':'enqueue'})
+            self.assertEqual((status,payload['id'],payload['delay_seconds']),(200,'31',15))
+            self.assertEqual(permission.call_args.args[0],['/usr/bin/sudo','-n','-l','/usr/bin/systemctl','reboot'])
+            self.assertEqual(calls[0][:6],('tsp','-B','-L',REBOOT_LABEL,'--','/bin/sh'))
+            self.assertIn('sleep 15; exec /usr/bin/sudo -n /usr/bin/systemctl reboot',calls[0][-1])
+            self.assertEqual(self.request(path,body={'action':'enqueue'})[0],409)
+            self.assertEqual(len(calls),1)
+
+    def test_reboot_submission_rejects_parallel_queue(self):
+        with self.assertRaisesRegex(ValueError,'một slot'):
+            enqueue_reboot(lambda:([], '', '1/2', ''),lambda *args:None,'/usr/bin/sudo','/usr/bin/systemctl')
 
     def test_shared_settings_merge_and_user_isolation(self):
         self.assertEqual(self.request(patch={'artOff': True})[0], 200)

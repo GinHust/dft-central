@@ -1,6 +1,6 @@
 
 const paths={hourglass:'M5 3h14M5 21h14M7 3v3c0 3 3 4 5 6-2 2-5 3-5 6v3m10 0v-3c0-3-3-4-5-6 2-2 5-3 5-6V3',home:'M3 10l9-7 9 7v11h-7v-7h-4v7H3z',layers:'M12 3 2 8l10 5 10-5-10-5z M2 12l10 5 10-5 M2 16l10 5 10-5',queue:'M4 4h16v5H4z M4 15h16v5H4z M8 6h1 M8 17h1',chart:'M4 20V12h3v8z M10 20V8h3v12z M16 20V3h3v17z',bell:'M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9 M10 21h4',settings:'M12 2l2 3 4 0 1 4 3 3-3 3-1 4h-4l-2 3-2-3H6l-1-4-3-3 3-3 1-4h4z M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6',grid:'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',server:'M3 3h18v7H3z M3 14h18v7H3z M6 6h1 M6 17h1 M11 6h7 M11 17h7',cpu:'M6 6h12v12H6z M9 2v4 M15 2v4 M9 18v4 M15 18v4 M2 9h4 M2 15h4 M18 9h4 M18 15h4 M9 9h6v6H9z',activity:'M2 12h5l3-9 4 18 3-9h5',play:'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20 M10 7l7 5-7 5z',folder:'M3 5h7l2 3h9v12H3z',refresh:'M20 7V2 M20 7h-5 M20 7a9 9 0 1 0 1 10',user:'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18 M12 7a3 3 0 1 0 0 6 3 3 0 0 0 0-6 M6 19v-2l3-2h6l3 2v2',bolt:'M13 2 4 14h7l-1 8 10-12h-8z',external:'M13 3h8v8 M21 3l-9 9 M10 3H3v18h18v-7',clock:'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20 M12 6v6l4 2'};const icon=k=>`<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="${paths[k]||paths.grid}"/></svg>`;
-Object.assign(paths,{atom:'M12 12h.01 M12 2a4 10 0 1 0 0 20 4 10 0 1 0 0-20 M3.34 7a4 10 -60 1 0 17.32 10 4 10 -60 1 0-17.32-10 M3.34 17a4 10 60 1 0 17.32-10 4 10 60 1 0-17.32 10',key:'M8 14a5 5 0 1 1 4 4l-2 2H7v2H4v-3l4-5z M15 8h.01',shield:'M12 2 21 6v6c0 5-3 8-9 10-6-2-9-5-9-10V6z M8 12l3 3 5-6',trash:'M4 7h16 M9 7V4h6v3 M6 7l1 14h10l1-14 M10 11v6 M14 11v6',check:'M4 12l5 5L20 6',plus:'M12 4v16 M4 12h16',chevron:'M9 5l7 7-7 7'});
+Object.assign(paths,{atom:'M12 12h.01 M12 2a4 10 0 1 0 0 20 4 10 0 1 0 0-20 M3.34 7a4 10 -60 1 0 17.32 10 4 10 -60 1 0-17.32-10 M3.34 17a4 10 60 1 0 17.32-10 4 10 60 1 0-17.32 10',key:'M8 14a5 5 0 1 1 4 4l-2 2H7v2H4v-3l4-5z M15 8h.01',shield:'M12 2 21 6v6c0 5-3 8-9 10-6-2-9-5-9-10V6z M8 12l3 3 5-6',trash:'M4 7h16 M9 7V4h6v3 M6 7l1 14h10l1-14 M10 11v6 M14 11v6',check:'M4 12l5 5L20 6',plus:'M12 4v16 M4 12h16',chevron:'M9 5l7 7-7 7',power:'M12 2v10 M5 6a9 9 0 1 0 14 0'});
 const $=id=>document.getElementById(id);const store={get:k=>{try{return JSON.parse(localStorage.getItem(k))}catch{return null}},set:(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch{}}};const n=x=>typeof x==='number'&&Number.isFinite(x)?x:null;const fmt=(x,s='')=>n(x)===null?'—':Math.round(x*10)/10+s;const esc=v=>String(v??'').replace(/[&<>"']/g,x=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[x]));let state=Object.fromEntries(hosts.map(h=>[h.id,{data:store.get('snapshot:'+h.id),ok:false,detail:null,history:null,reason:'Chưa kết nối'} ]));let tab='overview',busy=false,operating=false,timer;const menus=[['overview','home','Tổng quan'],['tasks','layers','Quản lý tác vụ'],['queue','queue','Hàng đợi (TSP)'],['history','chart','Lịch sử tính toán'],['mpi','cpu','Tiến trình MPI'],['view','atom','View'],['notifications','bell','Thông báo'],['settings','settings','Cài đặt']];$('nav').innerHTML=menus.map(([id,k,t])=>`<button data-tab="${id}" title="${t}" aria-label="${t}">${icon(k)}<span class="nav-label">${t}</span></button>`).join('');$('header-home').innerHTML=icon('home');$('bell').innerHTML=icon('bell')+'<span id="badge" hidden></span>';$('header-refresh').innerHTML=icon('refresh');$('user').innerHTML=icon('settings');
 const isIPad = /iPad/i.test(navigator.userAgent) || (/Mac/i.test(navigator.platform) && navigator.maxTouchPoints > 1);
 if (isIPad || /iPhone|iPod/.test(navigator.userAgent)) {
@@ -641,6 +641,14 @@ function finishedJobs(host) {
 }
 function updateWorkBar() {
   const chosen = visibleHosts();
+  $('reboot-actions').hidden = tab !== 'queue';
+  if (tab === 'queue') patchMarkup($('reboot-actions'),chosen.map(host=>{
+    const station=state[host.id];
+    const scheduled=station.detail?.jobs?.some(job=>job.label==='DFT-REBOOT' && ['running','queued','held'].includes(job.state));
+    const ready=station.ok && !!station.detail && !station.detail.queue_error && !operating && !scheduled;
+    const label=scheduled ? 'Đã hẹn '+host.name : 'Khởi động lại '+host.name;
+    return `<button type="button" data-reboot-host="${esc(host.id)}" ${ready?'':'disabled'} title="${esc(scheduled?'Máy đã có lệnh khởi động lại trong TSP':ready?'Nạp lệnh khởi động lại vào cuối hàng đợi TSP':'Cần kết nối điều khiển máy và đọc được TSP')}">${icon('power')}${esc(label)}</button>`;
+  }).join(''));
   $('clear-history').hidden = !workHost;
   $('history-menu').hidden = !!workHost;
   if (workHost) {
@@ -684,6 +692,23 @@ $('history-targets').onclick = event => {
   $('history-menu').open = false;
   clearJobHistory(hosts.find(h=>h.id === button.dataset.clearHost));
 };
+async function scheduleReboot(host) {
+  if (!host || tab!=='queue' || !includesHost(host) || !state[host.id].detail || !state[host.id].ok || operating) return;
+  const confirmed=await ui.ask(`Nạp lệnh khởi động lại ${host.name} vào cuối hàng đợi TSP? Khi đến lượt, máy sẽ khởi động lại sau 15 giây và mọi tiến trình còn chạy trên máy sẽ bị ngắt.`,{title:'Khởi động lại '+host.name});
+  if (!confirmed || tab!=='queue' || !includesHost(host) || operating) return;
+  operating=true;render();
+  try {
+    const result=await request(host,'/api/central-reboot',{action:'enqueue'});
+    if (result.action!=='enqueue' || !/^\d+$/.test(String(result.id))) throw Error('Monitor chưa xác nhận lệnh khởi động lại.');
+    setText($('work-result'),`Đã nạp lệnh khởi động lại ${host.name} vào TSP, mã #${result.id}. Có thể xóa lệnh trong hàng đợi trước khi máy khởi động lại.`);
+    $('work-result').hidden=false;
+  } catch(error) {await ui.alert(error.message);}
+  finally {await pendingPolls.get(host.id);await refreshHost(host);operating=false;render();}
+}
+$('reboot-actions').addEventListener('click',event=>{
+  const button=event.target.closest('[data-reboot-host]');
+  if (button && !button.disabled) void scheduleReboot(hosts.find(host=>host.id===button.dataset.rebootHost));
+});
 async function clearJobHistory(host) {
   if (!includesHost(host) || !workViews.includes(tab) || operating) return;
   const jobs=finishedJobs(host);
@@ -773,7 +798,9 @@ function renderJobs() {
     const label = job.state === 'finished' && job.code != null
       ? (resultKind(job.code) === 'success' ? 'Hoàn thành' : 'Lỗi '+job.code) : jobLabels[job.state] || job.state;
     const editable = !!state[host.id].detail && job.source!=='process';
-    const actions = editable ? (jobActions[job.state] || []).map(([action,text])=>jobButton(host,job,action,text)) : [];
+    const rebootJob=job.label==='DFT-REBOOT';
+    const allowedActions=rebootJob ? (['queued','held','running'].includes(job.state) ? [['cancel','Hủy khởi động lại']] : []) : (jobActions[job.state] || []);
+    const actions = editable ? allowedActions.map(([action,text])=>jobButton(host,job,action,text)) : [];
     if (state[host.id].detail && job.source==='process' && job.state==='finished' && job.history_key)
       actions.push(jobButton(host,job,'clear-process','Xóa bản ghi'));
     if (state[host.id].detail && job.directory) actions.push(jobButton(host,job,'copy','Sao chép đường dẫn'));

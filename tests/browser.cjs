@@ -5,14 +5,14 @@ const path = require('node:path');
 const http = require('node:http');
 const root = path.resolve(__dirname, '..');
 const staticFiles = ['index.html','styles.css','heritage.css','qe-viewer.html','hosts.js','browser-access.js','app.js','telemetry.js','device-sync.js','device-notices.js','management-access.js','notice-data.js','notify-worker.js','updates.js','sw.js','manifest.webmanifest','icon.svg','lotus.svg','icon-180.png','icon-192.png','icon-512.png','banner.webp','waves.webp','pc.webp','truong.webp'];
-let release = '26.67';
+let release = '26.68';
 const server = http.createServer((req,res) => {
   const file = new URL(req.url,'http://local').pathname.slice(1) || 'index.html';
   if (!staticFiles.includes(file)) {res.writeHead(404);res.end();return;}
   const type = {'.html':'text/html','.css':'text/css','.js':'application/javascript','.svg':'image/svg+xml','.webp':'image/webp','.png':'image/png'};
   res.setHeader('Content-Type', type[path.extname(file)] || 'application/json');
   const contents=fs.readFileSync(path.join(root,file));
-  res.end(['index.html','sw.js'].includes(file)?contents.toString().replaceAll('26.67',release):contents);
+  res.end(['index.html','sw.js'].includes(file)?contents.toString().replaceAll('26.68',release):contents);
 });
 const snapshot = {
   cpu: 72.4, threads: 192, physical_cores: 96, cpu_model: 'AMD EPYC (test fixture)',
@@ -48,6 +48,8 @@ const snapshot = {
         const body=request.postDataJSON();
         if(body){preferences={...preferences,...body.patch};revision++}
         data={revision,preferences};
+      }else if(request.url().endsWith('/api/central-reboot')){
+        data={action:'enqueue',id:'900',delay_seconds:15};
       }else if(request.url().endsWith('/api/central-control')){
         const {action,body}=request.postDataJSON();
         const jobs=dataByHost[host].jobs;
@@ -112,6 +114,33 @@ const snapshot = {
     assert.deepEqual(issues,[],JSON.stringify(page.viewportSize()));
   }
   try {
+    if(process.env.DFT_REBOOT_ONLY){
+      for(const viewport of [{width:1440,height:900},{width:440,height:956}]){
+        const session=await device(false,{serviceWorkers:'block',viewport});
+        try {
+          await session.page.evaluate(()=>{select('queue');chooseWorkHost('truong')});
+          await session.page.waitForFunction(()=>state.truong.ok && !!state.truong.detail);
+          const button=session.page.locator('[data-reboot-host="truong"]');
+          assert(await button.isEnabled());
+          const before=requests.filter(r=>r.url.endsWith('/api/central-reboot')).length;
+          await button.click();
+          assert.match(await session.page.locator('#dialog-message').innerText(),/truong.*15 giây/);
+          await session.page.locator('#dialog-cancel').click();
+          assert.equal(requests.filter(r=>r.url.endsWith('/api/central-reboot')).length,before);
+          await button.click();
+          await session.page.locator('#dialog-confirm').click();
+          await session.page.waitForFunction(()=>!operating && document.querySelector('#work-result').textContent.includes('#900'));
+          const command=requests.filter(r=>r.url.endsWith('/api/central-reboot')).at(-1);
+          assert.equal(command.url,'https://truong.tail9fca90.ts.net/api/central-reboot');
+          assert.deepEqual(command.body,{action:'enqueue'});
+          assert(await session.page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+          await session.page.screenshot({path:path.join(root,'.preview',`reboot-queue-${viewport.width}.png`)});
+        } finally {await session.context.close();}
+      }
+      assert.deepEqual(errors,[]);
+      console.log('PASS: web reboot button confirms and submits only to selected machine on desktop and phone.');
+      return;
+    }
     const tabletEngine=process.env.DFT_IPAD_WEBKIT ? await webkit.launch() : browser;
     try {
       const fresh=await device(false,{...devices['iPad (gen 7)'],serviceWorkers:'block'},undefined,tabletEngine);
@@ -919,7 +948,18 @@ const snapshot = {
     await action('[data-id="1"][data-action="swap"]',{prompt:'3'});
     await a.page.evaluate(()=>select('history'));await action('[data-id="101"][data-action="rerun"]');assert.equal(dataByHost.truong.jobs.find(j=>j.id===101).state,'queued');
     await a.page.evaluate(()=>select('mpi'));assert((await a.page.locator('#mpi-table').innerText()).includes('24'));await action('#mpi-table [data-host="truong"][data-action="cancel"]');assert(!dataByHost.truong.jobs.some(j=>j.id===99));assert(dataByHost.pc.jobs.some(j=>j.id===99));
-    await a.page.evaluate(()=>select('queue'));await action('[data-id="101"][data-action="cancel"]');
+    await a.page.evaluate(()=>select('queue'));
+    const rebootCount=requests.filter(r=>r.url.endsWith('/api/central-reboot')).length;
+    await a.page.locator('[data-reboot-host="truong"]').click();
+    assert.match(await a.page.locator('#dialog-message').innerText(),/truong.*15 giây/);
+    await a.page.locator('#dialog-cancel').click();
+    assert.equal(requests.filter(r=>r.url.endsWith('/api/central-reboot')).length,rebootCount);
+    await a.page.locator('[data-reboot-host="truong"]').click();
+    await a.page.locator('#dialog-confirm').click();
+    await a.page.waitForFunction(()=>!operating && document.querySelector('#work-result').textContent.includes('#900'));
+    assert.equal(requests.filter(r=>r.url.endsWith('/api/central-reboot')).at(-1).body.action,'enqueue');
+    assert.equal(requests.filter(r=>r.url.endsWith('/api/central-reboot')).at(-1).url.startsWith('https://truong.'),true);
+    await action('[data-id="101"][data-action="cancel"]');
     // History deletion is confirmed against a snapshot of finished jobs on just the active machine.
     dataByHost.truong.jobs.push({id:201,state:'finished',code:0,command:'completed'}, {id:202,state:'finished',code:1,command:'error'});
     const keepHP=structuredClone(dataByHost.truong.jobs.filter(j=>j.state!=='finished')), keepPC=structuredClone(dataByHost.pc.jobs);
@@ -1036,18 +1076,18 @@ const snapshot = {
     // The installed worker contains one complete release, with no machine APIs.
     const cached=await b.page.evaluate(async()=>{
       await navigator.serviceWorker.ready;
-      const cache=await caches.open('dft-central-v26.67');return (await cache.keys()).map(r=>r.url);
+      const cache=await caches.open('dft-central-v26.68');return (await cache.keys()).map(r=>r.url);
     });
-    assert(cached.some(url=>url.endsWith('telemetry.js?v=26.67')));
+    assert(cached.some(url=>url.endsWith('telemetry.js?v=26.68')));
     assert(!cached.some(url=>url.includes('/api/')));
     await b.page.evaluate(()=>store.set('browser-session:'+hosts[1].url,{approved:true,credential:'dftb1.'+'Q'.repeat(43)}));
-    release='26.67.1';
+    release='26.68.1';
     await b.page.evaluate(async()=>{const registration=await navigator.serviceWorker.getRegistration();await registration.update()});
-    await b.page.waitForFunction(()=>document.querySelector('.version')?.textContent.includes('26.67.1'));
+    await b.page.waitForFunction(()=>document.querySelector('.version')?.textContent.includes('26.68.1'));
     assert.equal(await b.page.evaluate(()=>DFTBrowser.credential(hosts[1])),'dftb1.'+'Q'.repeat(43));
     await b.context.setOffline(true);await b.page.reload();
     assert.equal(await b.page.locator('.metric-dial').count(),8);
-    assert((await b.page.locator('.version').innerText()).includes('26.67.1'));
+    assert((await b.page.locator('.version').innerText()).includes('26.68.1'));
     await b.context.setOffline(false);
     console.log('PASS: host command routing, MPI, queue controls, notifications, native UI, offline isolation; 1366x768/1920x1080/2560x1440, internal scrolling, Arial/header; real-value gauges, unknown sensors, 6 widths/all tabs, token-free requests, 2-device settings, offline retry, honest auth failure, release auto-update and offline reload.');
   } finally {await browser.close();await new Promise(resolve=>server.close(resolve))}

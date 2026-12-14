@@ -6,7 +6,7 @@
   --cyan: #57d9f5;
   --shell:radial-gradient(ellipse at 2% 100%,#a6dff5,transparent 57%),linear-gradient(110deg,#e4f6ff,#f6fcff 42%,#bfe9fa 78%,#a9e8f3);
   --canvas:var(--lotus) right 12px bottom 6px / clamp(210px,23vw,415px) auto no-repeat,radial-gradient(ellipse at 99% 0%,#d2f4fd,transparent 55%),linear-gradient(142deg,#f3fbff,#fafdff 54%,#e9f7ff);
-  --lotus:url('./lotus.svg?v=26.67');
+  --lotus:url('./lotus.svg?v=26.68');
   --ink:#102947;
   --secondary:#304d68;
   --muted:#405c74;
@@ -241,6 +241,12 @@ button.job-heading:hover:not(:disabled),a.job-heading:hover { color:#754204; bac
 #work-hosts button { border:1px solid transparent; background:transparent; color:#41617b; font-weight:600; }
 #work-hosts button[aria-selected="true"] { background:linear-gradient(115deg,#135acc,#0878b5); border-color:#215b96; color:white; box-shadow:0 1px 3px #18477a28; }
 #work-hosts button:hover:not([aria-selected="true"]) { background:#fff; }
+#reboot-actions { display:flex; flex-wrap:wrap; gap:6px; margin-left:auto; }
+#reboot-actions[hidden] { display:none; }
+#reboot-actions button { display:inline-flex; align-items:center; justify-content:center; gap:6px; min-height:38px; padding:6px 11px; border:1px solid #9bbbd9; border-radius:9px; background:#f3f9ff; color:#174d7d; font-size:14px; font-weight:700; }
+#reboot-actions button:hover:not(:disabled) { background:#e4f2ff; border-color:#347fc2; }
+#reboot-actions button:disabled { opacity:.55; cursor:not-allowed; }
+#reboot-actions .ico { width:17px; height:17px; }
 #work-hosts .ico,#clear-history .ico { width:17px; height:17px; }
 #clear-history { color:#913e3c; border-color:#dfc7c6; background:#fff; }
 #clear-history:disabled { color:#697a88; border-color:#dae3eb; opacity:.8; }

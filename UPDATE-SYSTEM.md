@@ -1,5 +1,29 @@
 # Cập nhật toàn bộ DFT Console
 
+## Khởi động lại từ web (v26.68)
+
+Trong **Hàng đợi (TSP)**, mỗi máy có nút **Khởi động lại PC/truong**. Chỉ thiết bị đã được cấp quyền điều khiển mới nạp được lệnh. Sau khi xác nhận, monitor của đúng máy thêm một lệnh cố định vào cuối hàng đợi một slot. Khi đến lượt, còn 15 giây để hủy lệnh trước lúc máy khởi động lại. Không nạp thêm job sau lệnh này vì hàng đợi sẽ bị ngắt khi máy khởi động lại. Máy đã treo đến mức không nhận HTTP/TSP thì nút web không thể cứu được; trường hợp đó cần watchdog ngoài hệ thống này.
+
+Cập nhật monitor trên **cả PC và truong** bằng gói v26.68 rồi khởi động lại đúng dịch vụ monitor (xem ví dụ lệnh ở phần dưới). Trên mỗi máy cần cấp quyền một lần cho tài khoản chạy monitor: kiểm tra `command -v systemctl`, sau đó `sudo visudo -f /etc/sudoers.d/dft-reboot`. Nếu đường dẫn là `/usr/bin/systemctl`, dùng dòng tương ứng:
+
+```text
+pc ALL=(root) NOPASSWD: /usr/bin/systemctl reboot
+truong ALL=(root) NOPASSWD: /usr/bin/systemctl reboot
+```
+
+Mỗi máy chỉ cần dòng của tài khoản đang chạy monitor trên chính máy đó. Kiểm tra quyền mà không khởi động lại bằng `sudo -n -l /usr/bin/systemctl reboot`; nút web cũng kiểm tra quyền này trước khi nạp. Nếu đường dẫn `systemctl` khác, dùng đúng đường dẫn thực tế trong cả quy tắc và lệnh kiểm tra. Không kiểm thử bằng cách chạy trực tiếp `sudo systemctl reboot` trên máy đang tính toán.
+
+Gói monitor:
+
+```sh
+cd "$(mktemp -d)"
+curl -fsSLo dft-monitor-update.pyz 'https://ginhust.github.io/dft-central/dft-monitor-update.pyz?v=26.68'
+python3 dft-monitor-update.pyz --file /home/pc/JobMonitor/monitor.py
+systemctl --user restart qe-monitor.service
+```
+
+Trên truong, thay đường dẫn monitor thành `/home/truong/JobMonitor/monitor.py` và khởi động lại đúng dịch vụ đang chạy monitor; không mặc định tên dịch vụ là `qe-monitor.service` trên máy này.
+
 ## Loại trừ AutoWiFi trên PC (monitor v26.66)
 
 AutoWiFi chạy nền bằng Python không còn được tính là tác vụ submit ngoài TSP, lưu vào lịch sử hay giữ hàng đợi TSP. Monitor tự giải phóng chốt `DFT-MANUAL-GATE` đang chờ khi không còn lệnh thủ công và dọn những chốt nội bộ đã hoàn tất. Các job TSP thật không bị xóa hoặc dừng.

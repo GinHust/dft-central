@@ -13,6 +13,7 @@ import os
 import pathlib
 import re
 import secrets
+import shlex
 import signal
 import shutil
 import sqlite3
@@ -700,6 +701,23 @@ def mpi_process_rows(detected, visible, native_mpi, proc=pathlib.Path('/proc')):
 
 
 MANUAL_GATE_PREFIX = 'DFT-MANUAL-GATE-'
+REBOOT_LABEL = 'DFT-REBOOT'
+REBOOT_GRACE_SECONDS = 15
+
+
+def enqueue_reboot(queue_data, run, sudo, systemctl):
+    """Submit one fixed reboot command behind the existing one-slot TSP queue."""
+    jobs, _, slots, error = queue_data()
+    if error or not re.fullmatch(r'\d+/1', slots or ''):
+        raise ValueError('Hàng đợi TSP phải đọc được và có một slot trước khi hẹn khởi động lại.')
+    if any(job.get('label') == REBOOT_LABEL and job.get('state') in ('running', 'queued', 'held') for job in jobs):
+        raise ValueError('Máy đã có lệnh khởi động lại trong hàng đợi.')
+    command = 'sleep ' + str(REBOOT_GRACE_SECONDS) + '; exec ' + shlex.quote(sudo) + ' -n ' + shlex.quote(systemctl) + ' reboot'
+    result = run('tsp', '-B', '-L', REBOOT_LABEL, '--', '/bin/sh', '-c', command)
+    job_id = (result.stdout or '').strip()
+    if result.returncode or not re.fullmatch(r'[0-9]+', job_id):
+        raise RuntimeError('TSP từ chối nạp lệnh khởi động lại: ' + (result.stderr or result.stdout or 'không trả về ID')[:200])
+    return job_id
 MANUAL_GATE_SCRIPT = ('import pathlib,sys,time; p=pathlib.Path(sys.argv[1]); '
                       'exec("while not p.exists(): time.sleep(0.2)")')
 
@@ -1259,8 +1277,10 @@ def install(handler, source_file, origin, snapshot, ui_version):
     process_history_route = '/api/central-process-history'
     process_control_route = '/api/central-process-control'
     process_rerun_route = '/api/central-process-rerun'
+    reboot_route = '/api/central-reboot'
     routes = ('/api/central-session', '/api/central-preferences', push_route, public_push_route,
-              browser_route, devices_route, process_history_route, process_control_route, process_rerun_route)
+              browser_route, devices_route, process_history_route, process_control_route, process_rerun_route,
+              reboot_route)
     browsers = BrowserAccess(root)
     monitor = vars(sys.modules[handler.__module__])
     machine_id = (urlsplit(monitor.get('PUSH_ORIGIN') or '').hostname or '').split('.')[0]
@@ -1618,6 +1638,36 @@ def install(handler, source_file, origin, snapshot, ui_version):
     def post(self):
         if self.path in (overview_route, work_route):
             return reply(self, 405, {'error': 'Read only'})
+        if self.path == reboot_route:
+            if self.headers.get('Origin') != origin or not auth(self):
+                return reply(self, 403, {'error': 'Thiết bị chưa được cấp quyền khởi động lại máy.'})
+            try:
+                length = int(self.headers.get('Content-Length', '0'))
+                if self.headers.get_content_type() != 'application/json' or not 0 < length <= 128:
+                    raise ValueError('Yêu cầu khởi động lại không hợp lệ.')
+                body = json.loads(self.rfile.read(length))
+                if body != {'action': 'enqueue'}:
+                    raise ValueError('Chỉ cho phép nạp lệnh khởi động lại cố định.')
+                sudo = shutil.which('sudo')
+                systemctl = shutil.which('systemctl')
+                if not sudo or not systemctl:
+                    return reply(self, 503, {'error': 'Máy chưa có đủ lệnh sudo hoặc systemctl.'})
+                permission = subprocess.run([sudo, '-n', '-l', systemctl, 'reboot'],
+                    stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=5)
+                if permission.returncode:
+                    return reply(self, 412, {'error': 'Chưa cấp quyền sudo không mật khẩu cho lệnh systemctl reboot trên máy này.'})
+                with monitor['LOCK']:
+                    job_id = enqueue_reboot(monitor['queue_data'], monitor['command'], sudo, systemctl)
+                    cache = monitor.get('CACHE')
+                    if hasattr(cache, 'clear'):
+                        cache.clear()
+                return reply(self, 200, {'action': 'enqueue', 'id': job_id, 'delay_seconds': REBOOT_GRACE_SECONDS})
+            except (ValueError, TypeError) as error:
+                return reply(self, 409, {'error': str(error)})
+            except subprocess.TimeoutExpired:
+                return reply(self, 503, {'error': 'Không kiểm tra được quyền khởi động lại. Hãy thử lại.'})
+            except (OSError, RuntimeError) as error:
+                return reply(self, 503, {'error': str(error) or 'Chưa nạp được lệnh khởi động lại.'})
         if self.path == process_rerun_route:
             caller=self.headers.get('Origin','')
             parsed=urlsplit(caller)
