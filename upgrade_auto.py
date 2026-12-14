@@ -127,6 +127,9 @@ def configure_work_sharing(path, choice):
 
 
 def finish_setup(path, args):
+    if args.auto_update:
+        path.with_name('.dft-console-auto-update').touch(mode=0o600, exist_ok=True)
+        print('Đã bật tự cập nhật monitor cho truong sau khi khởi động lại monitor.')
     if args.admin_email:
         settings = path.with_name('.central-admin.json')
         requested = {'email':args.admin_email.strip().casefold()}
@@ -162,6 +165,7 @@ def main():
     parser.set_defaults(share_work=None)
     parser.add_argument('--control-link', metavar='HOST_ID', help='Issue one private Console management link after installation')
     parser.add_argument('--admin-email', help='Create one private admin account and issue its first link with --control-link')
+    parser.add_argument('--auto-update', action='store_true', help='Enable automatic Console monitor updates on truong only')
     args = parser.parse_args()
     if args.admin_email and (not args.control_link or not re.fullmatch(r'[^\s@]+@[^\s@]+\.[^\s@]+', args.admin_email)):
         parser.error('--admin-email cần email hợp lệ và --control-link để tạo liên kết admin đầu tiên.')
@@ -175,6 +179,8 @@ def main():
         print('Monitor:', path)
     else:
         path = pathlib.Path(args.file).expanduser().resolve()
+    if args.auto_update and path.parent.parent.name != 'truong':
+        parser.error('Tự cập nhật chỉ được bật cho monitor của truong.')
     original = path.read_text(encoding='utf-8')
     extension = pathlib.Path(__file__).with_name('central_auto.py').resolve()
     extension_source = extension.read_text(encoding='utf-8')

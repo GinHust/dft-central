@@ -22,10 +22,61 @@ import sys
 import tempfile
 import threading
 import time
+import urllib.request
+import zipfile
 from contextlib import closing, contextmanager
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 from urllib.parse import urlsplit
+
+
+AUTO_UPDATE_URL = 'https://ginhust.github.io/dft-central/dft-monitor-update.pyz'
+AUTO_UPDATE_INTERVAL = 15 * 60
+
+
+def auto_update_once(root, source_file, fetch=None, run=None, restart=None):
+    """Apply a reviewed Console package on truong, then restart this monitor."""
+    if fetch is None:
+        def fetch(url):
+            with urllib.request.urlopen(url, timeout=12) as response:
+                data = response.read(1_000_001)
+            if len(data) > 1_000_000:
+                raise ValueError('Gói monitor vượt quá giới hạn kích thước.')
+            return data
+    if run is None:
+        run = subprocess.run
+    if restart is None:
+        restart = os.execv
+    package = fetch(AUTO_UPDATE_URL)
+    digest = hashlib.sha256(package).hexdigest()
+    state = root / '.dft-console-auto-update.sha256'
+    if state.exists() and state.read_text(encoding='ascii').strip() == digest:
+        return False
+    with tempfile.TemporaryDirectory(dir=root) as folder:
+        archive = pathlib.Path(folder) / 'dft-monitor-update.pyz'
+        archive.write_bytes(package)
+        with zipfile.ZipFile(archive) as bundle:
+            if set(bundle.namelist()) != {'__main__.py', 'upgrade_auto.py', 'central_auto.py'}:
+                raise ValueError('Gói monitor có nội dung không hợp lệ.')
+            for name in ('__main__.py', 'upgrade_auto.py', 'central_auto.py'):
+                ast.parse(bundle.read(name).decode('utf-8'), filename=name)
+            remote_extension = bundle.read('central_auto.py')
+        current = pathlib.Path(__file__).read_bytes()
+        result = run([sys.executable, str(archive), '--file', str(source_file)],
+                     capture_output=True, text=True, timeout=45, check=False)
+        if result.returncode:
+            raise RuntimeError((result.stderr or result.stdout or 'Cập nhật monitor thất bại.')[-1000:])
+        print('DFT monitor updated:', result.stdout.strip(), flush=True)
+        temporary = state.with_suffix('.tmp')
+        temporary.write_text(digest + '\n', encoding='ascii')
+        os.replace(temporary, state)
+        if remote_extension != current:
+            try:
+                restart(sys.executable, [sys.executable, '-u', *sys.argv])
+            except Exception:
+                state.unlink(missing_ok=True)
+                raise
+    return True
 
 
 def allowed_users(root):
@@ -1286,6 +1337,21 @@ def install(handler, source_file, origin, snapshot, ui_version):
     machine_id = (urlsplit(monitor.get('PUSH_ORIGIN') or '').hostname or '').split('.')[0]
     pc_host = machine_id.casefold()=='pc' or root.parent.name.casefold()=='pc'
     machine = {'pc':'PC', 'truong':'truong'}.get(machine_id.casefold(),machine_id.upper())
+    if machine_id.casefold() == 'truong' and (root / '.dft-console-auto-update').is_file():
+        def automatic_updates():
+            last_error = ''
+            time.sleep(60)
+            while True:
+                try:
+                    auto_update_once(root, source_file)
+                    last_error = ''
+                except Exception as error:
+                    message = str(error)
+                    if message != last_error:
+                        print('DFT monitor update failed:', message, flush=True)
+                        last_error = message
+                time.sleep(AUTO_UPDATE_INTERVAL)
+        threading.Thread(target=automatic_updates, name='dft-console-auto-update', daemon=True).start()
     native_calculation_disk = monitor.get('calculation_disk')
     if callable(native_calculation_disk):
         def calculation_disk_with_used(jobs, active):

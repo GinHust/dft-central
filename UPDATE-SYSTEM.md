@@ -1,5 +1,25 @@
 # Cập nhật toàn bộ DFT Console
 
+## Chỉ máy truong: tự cập nhật monitor và khởi động lại từ web
+
+Máy `truong` có thể tự kiểm tra gói monitor từ DFT Console mỗi 15 phút. Khi có bản mới, nó cài bản mới và nạp lại **tiến trình monitor**; việc này không phải lệnh khởi động lại cả máy. PC không bật chế độ này. Cần kích hoạt một lần trên `truong` bằng tài khoản `truong`:
+
+```sh
+cd "$(mktemp -d)"
+curl -fsSLo dft-monitor-update.pyz 'https://ginhust.github.io/dft-central/dft-monitor-update.pyz'
+python3 dft-monitor-update.pyz --file /home/truong/JobMonitor/monitor.py --auto-update
+```
+
+Sau đó nạp lại monitor đang chạy trên `truong` **một lần** để mã mới bắt đầu kiểm tra tự động. Trước đây `truong` không có `qe-monitor.service`, vì vậy phải dùng đúng cách máy này hiện khởi chạy monitor. Việc nạp lại monitor không dừng các job TSP đang chạy. Có thể xem lỗi tự cập nhật trong đầu ra/log của tiến trình monitor. Xóa tệp `/home/truong/JobMonitor/.dft-console-auto-update` rồi nạp lại monitor để tắt chế độ này.
+
+Nút **Khởi động lại truong** trên Console là chức năng riêng: nó đưa lệnh reboot vào cuối hàng đợi TSP của `truong`. Để lệnh chạy khi đến lượt, cần cấp quyền một lần trên `truong` bằng `sudo visudo -f /etc/sudoers.d/dft-reboot`, thêm dòng sau nếu `command -v systemctl` trả `/usr/bin/systemctl`:
+
+```text
+truong ALL=(root) NOPASSWD: /usr/bin/systemctl reboot
+```
+
+Kiểm tra quyền mà không khởi động máy: `sudo -n -l /usr/bin/systemctl reboot`. Không cần cập nhật hay cấp quyền reboot trên PC nếu chỉ điều khiển `truong`.
+
 ## Khởi động lại từ web (v26.68)
 
 Trong **Hàng đợi (TSP)**, mỗi máy có nút **Khởi động lại PC/truong**. Chỉ thiết bị đã được cấp quyền điều khiển mới nạp được lệnh. Sau khi xác nhận, monitor của đúng máy thêm một lệnh cố định vào cuối hàng đợi một slot. Khi đến lượt, còn 15 giây để hủy lệnh trước lúc máy khởi động lại. Không nạp thêm job sau lệnh này vì hàng đợi sẽ bị ngắt khi máy khởi động lại. Máy đã treo đến mức không nhận HTTP/TSP thì nút web không thể cứu được; trường hợp đó cần watchdog ngoài hệ thống này.
