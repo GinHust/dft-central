@@ -784,6 +784,135 @@ def visible_queued_ids(native_ids, queue_data):
     return [job_id for job_id in current if str(job_id) not in gates]
 
 
+def held_queue_order(monitor, job_id, expected, position=None, other=None):
+    """Move a queued TSP job across a held job without releasing the hold.
+
+    An active hold gate occupies the only TSP slot. When work is promoted above
+    it, install a second gate immediately before the held job, arrange the
+    queued work, and only then release the old gate. The promoted work runs
+    first; the replacement gate continues to protect the held job.
+    """
+    with monitor['LOCK']:
+        records = monitor['read_holds']()
+        gates = [(key, rec) for key, rec in records.items() if rec.get('mode') == 'gate']
+        if len(gates) != 1:
+            raise ValueError('Không xác nhận được đúng một job đang tạm giữ.')
+        key, record = gates[0]
+        jobs, _, slots, error = monitor['queue_data']()
+        if error or not re.fullmatch(r'\d+/1', slots or ''):
+            raise ValueError(error or 'Hàng đợi phải có một slot.')
+        target, gate = monitor['gate_status'](key, record, jobs)
+        if not target or not gate:
+            raise ValueError('Chốt tạm giữ đã thay đổi. Hãy làm mới hàng đợi.')
+        queued = [str(item['id']) for item in jobs if item['state'] == 'queued']
+        logical = [item for item in queued if item != gate['id']]
+        if logical != expected or job_id not in logical or job_id == target['id']:
+            raise ValueError('Hàng đợi đã thay đổi. Hãy làm mới.')
+        desired = logical.copy()
+        index = desired.index(job_id)
+        if other is not None:
+            if other not in desired or other == job_id:
+                raise ValueError('Tác vụ hoán đổi không hợp lệ.')
+            second = desired.index(other)
+            desired[index], desired[second] = desired[second], desired[index]
+        else:
+            if type(position) is not int or not 1 <= position <= len(desired):
+                raise ValueError('Vị trí không hợp lệ.')
+            desired.insert(position - 1, desired.pop(index))
+        if desired == logical:
+            return desired
+
+        def arrange(current, wanted):
+            for i, item in enumerate(wanted):
+                j = current.index(item)
+                while j > i:
+                    observed, _, _, fault = monitor['queue_data']()
+                    pending = [str(row['id']) for row in observed if row['state'] == 'queued']
+                    if fault or pending != current:
+                        raise ValueError('Hàng đợi thay đổi khi sắp xếp. Hãy làm mới.')
+                    left, right = current[j - 1], current[j]
+                    result = monitor['command']('tsp', '-U', left + '-' + right)
+                    if result.returncode:
+                        raise ValueError('TSP từ chối hoán đổi vị trí.')
+                    current[j - 1], current[j] = current[j], current[j - 1]
+                    j -= 1
+            observed, _, _, fault = monitor['queue_data']()
+            pending = [str(row['id']) for row in observed if row['state'] == 'queued']
+            if fault or pending != wanted:
+                raise ValueError('Không xác nhận được thứ tự mới. Hãy làm mới.')
+
+        if gate['state'] == 'queued':
+            physical = desired.copy()
+            physical.insert(physical.index(target['id']), gate['id'])
+            arrange(queued, physical)
+            observed, _, _, fault = monitor['queue_data']()
+            checked, _ = monitor['gate_status'](key, record, observed)
+            if fault or not checked:
+                raise ValueError('Chưa xác nhận được chốt tạm giữ sau khi đổi thứ tự.')
+            return desired
+
+        if desired.index(target['id']) == 0:
+            arrange(queued, desired)
+            return desired
+
+        # The old gate is running. Prepare the replacement while it still
+        # prevents the held job from starting.
+        new_key = 'H' + secrets.token_hex(8)
+        new_record = {'mode': 'gate', 'phase': 'installing',
+                      'task': dict(record['task']), 'scope': record['scope']}
+        records[new_key] = new_record
+        monitor['save_holds'](records)
+        new_id = None
+        old_released = False
+        try:
+            submit = monitor.get('submit_hold_gate', subprocess.run)
+            result = submit(
+                ['tsp', '-B', '-L', monitor['GATE_PREFIX'] + new_key, '--',
+                 sys.executable, '-c', monitor['GATE_SCRIPT'], str(monitor['gate_file'](new_key))],
+                cwd=str(monitor['HOLD_FILE'].parent), stdin=subprocess.DEVNULL,
+                capture_output=True, text=True, timeout=8)
+            new_id = result.stdout.strip()
+            if result.returncode or not re.fullmatch(r'\d+', new_id):
+                raise ValueError('Không tạo được chốt mới: ' + (result.stderr or result.stdout)[:200])
+            new_record['gate_id'] = new_id
+            monitor['save_holds'](records)
+            current = queued + [new_id]
+            wanted = desired.copy()
+            wanted.insert(wanted.index(target['id']), new_id)
+            arrange(current, wanted)
+            observed, _, _, fault = monitor['queue_data']()
+            checked, replacement = monitor['gate_status'](new_key, new_record, observed)
+            if fault or not checked or not replacement:
+                raise ValueError('Chốt mới chưa nằm ngay trước job tạm giữ.')
+            new_record['phase'] = 'gated'
+            monitor['save_holds'](records)
+            monitor['gate_release'](key)
+            old_released = True
+            records = monitor['read_holds']()
+            records.pop(key, None)
+            monitor['save_holds'](records)
+            return desired
+        except Exception:
+            if old_released:
+                # The replacement now protects the target; do not undo it.
+                raise
+            # Restore the original physical order before removing the
+            # uncommitted gate. If TSP changed externally, keep both gates
+            # blocking work for inspection rather than risk starting a hold.
+            if new_id is not None and re.fullmatch(r'\d+', new_id):
+                observed, _, _, fault = monitor['queue_data']()
+                pending = [str(row['id']) for row in observed if row['state'] == 'queued']
+                if fault or set(pending) != set(queued + [new_id]):
+                    raise
+                arrange(pending, queued + [new_id])
+                monitor['gate_release'](new_key)
+                monitor['command']('tsp', '-r', new_id)
+            records = monitor['read_holds']()
+            records.pop(new_key, None)
+            monitor['save_holds'](records)
+            raise
+
+
 def manual_gate_step(queue_data, run, root, busy, python=sys.executable):
     """Keep a real TSP slot occupied ahead of queued work while a terminal job runs.
 
@@ -929,6 +1058,17 @@ def patch_native_page(page):
                       'title="Xóa tác vụ có thể chọn trên mọi trang; dừng lệnh ngoài TSP đang chạy" aria-label="Xóa tất cả tác vụ có thể chọn"',1)
     for old,new in queue_changes:
         page=page.replace(old,new,1)
+    hold_queue_changes = (
+        ("if(j.state==='queued'&&!data.jobs.some(x=>x.hold_key)){tr.dataset.queueId=j.id;makeHandle(o,j,tr,rows);}",
+         "if(j.hold_key)tr.dataset.queueId=j.id;if(j.state==='queued'){tr.dataset.queueId=j.id;makeHandle(o,j,tr,rows);}"),
+        ("const expected=data.jobs.filter(x=>x.state==='queued').map(x=>x.id);",
+         "const expected=data.jobs.filter(x=>x.state==='queued'||x.hold_key).map(x=>x.id);"),
+        ("const visible=rows.filter(x=>x.state==='queued').map(x=>x.id);",
+         "const visible=rows.filter(x=>x.state==='queued'||x.hold_key).map(x=>x.id);"),
+    )
+    for old,new in hold_queue_changes:
+        if page.count(old)==1:
+            page=page.replace(old,new,1)
     extra = r'''const thermalScale=document.querySelectorAll('#temperature-labels text');
 thermalScale.forEach((label,index)=>{if(index<5)label.textContent=String(index*25)});
 const diskLabel=document.querySelector('.disk-meter .meter-label > span');
@@ -1374,6 +1514,25 @@ def install(handler, source_file, origin, snapshot, ui_version):
         def queued_ids_without_manual_gate():
             return visible_queued_ids(native_queued_ids, monitor['queue_data'])
         monitor['queued_ids'] = queued_ids_without_manual_gate
+    native_move = monitor.get('move_job')
+    native_swap = monitor.get('swap_jobs')
+    if callable(native_move) and callable(native_swap) and callable(monitor.get('gate_records')):
+        def move_with_hold(job, position, expected):
+            if monitor['gate_records']():
+                try:
+                    return held_queue_order(monitor, job, expected, position=position)
+                finally:
+                    monitor['CACHE'].clear()
+            return native_move(job, position, expected)
+        def swap_with_hold(job, other, expected):
+            if monitor['gate_records']():
+                try:
+                    return held_queue_order(monitor, job, expected, other=other)
+                finally:
+                    monitor['CACHE'].clear()
+            return native_swap(job, other, expected)
+        monitor['move_job'] = move_with_hold
+        monitor['swap_jobs'] = swap_with_hold
     if pathlib.Path('/proc/uptime').exists():
         def history_watch():
             last_manual_seen = -1e9

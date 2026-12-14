@@ -1,5 +1,11 @@
 # Cập nhật toàn bộ DFT Console
 
+## Sắp xếp job mới trước job đang Hold
+
+Job Hold vẫn ở trong TSP. Sau khi nộp job mới, dùng **Lên** hoặc **Hoán đổi** trong Console, hoặc kéo hàng trên web riêng, để đưa job mới lên trước job Hold. Nếu chốt Hold đang chạy, monitor tạo chốt thay thế trước job Hold, sắp xếp job mới rồi mới nhả chốt cũ. Job mới chạy khi slot trống; job Hold tiếp tục chờ cho tới khi bấm **Tiếp tục**. Các job khác giữ nguyên thứ tự tương đối. Monitor xác minh thứ tự TSP trước mỗi lần đổi; nếu có tác vụ khác thay đổi hàng đợi đồng thời, hãy tải lại rồi thử tiếp.
+
+Cần cập nhật monitor trên máy có chức năng Hold (PC hoặc truong) bằng gói bên dưới. Chỉ cập nhật web chung sẽ chưa thay đổi được hàng đợi TSP trên máy.
+
 ## Chỉ máy truong: tự cập nhật monitor và khởi động lại từ web
 
 Máy `truong` có thể tự kiểm tra gói monitor từ DFT Console mỗi 15 phút. Khi có bản mới, nó cài bản mới và nạp lại **tiến trình monitor**; việc này không phải lệnh khởi động lại cả máy. PC không bật chế độ này. Cần kích hoạt một lần trên `truong` bằng tài khoản `truong`:

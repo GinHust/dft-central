@@ -791,7 +791,7 @@ function renderJobs() {
   const titles = {tasks:'Danh sách tác vụ',queue:'Đang chạy và hàng đợi',history:'Tác vụ đã kết thúc'};
   setText($('work-title'),titles[tab]+' · '+(readable.length ? jobs.length : '—'));
   if (tab === 'queue') jobs.sort((a,b) => {
-    const rank = job => job.state === 'running' ? 0 : job.state === 'queued' ? 1 : 2;
+    const rank = job => job.state === 'running' ? 0 : ['queued','held'].includes(job.state) ? 1 : 2;
     return rank(a.job)-rank(b.job);
   });
   const body = jobs.map(({host,job}) => {
@@ -853,7 +853,7 @@ async function jobAction(button) {
   }
   let body = jobIdentity(job);
   if (['up','down','swap'].includes(action)) {
-    const expected = station.detail.jobs.filter(item=>item.state === 'queued').map(item=>String(item.id));
+    const expected = station.detail.jobs.filter(item=>item.state === 'queued' || item.hold_key).map(item=>String(item.id));
     const index = expected.indexOf(String(job.id));
     if (index < 0) return;
     if (action === 'swap') {
