@@ -48,6 +48,11 @@ function connectionKind(station) {
 $('clear-history').insertAdjacentHTML('afterbegin',icon('trash'));
 $('history-menu').querySelector('summary').insertAdjacentHTML('afterbegin',icon('trash'));
 const ui={ask(message,{input=false,info=false,host=null,title='Xác nhận thao tác',confirmText='Xác nhận'}={}){return new Promise(resolve=>{const dialog=$('action-dialog');$('dialog-title').textContent=title;$('dialog-message').textContent=message;$('dialog-native').innerHTML=host?hostNameLink(host):'';$('dialog-label').hidden=!input;$('dialog-input').value='';$('dialog-cancel').hidden=info;$('dialog-confirm').textContent=info?'Đã hiểu':confirmText;dialog.returnValue='cancel';dialog.addEventListener('close',()=>resolve(dialog.returnValue==='confirm'?(input?$('dialog-input').value.trim():true):false),{once:true});dialog.showModal();(input?$('dialog-input'):info?$('dialog-confirm'):$('dialog-cancel')).focus()})},alert(message){return this.ask(message,{info:true,title:'Thông tin'})}};
+$('dialog-input').addEventListener('keydown', event => {
+  if (event.key !== 'Enter' || event.isComposing || !$('action-dialog').open || $('dialog-label').hidden) return;
+  event.preventDefault();
+  $('dialog-confirm').click();
+});
 
 function elapsed(x){let z=Number(x);if(x===null||x===undefined||x===''||!Number.isFinite(z))return esc(x||'—');return [Math.floor(z/3600),Math.floor(z%3600/60),Math.floor(z%60)].map(v=>String(v).padStart(2,'0')).join(':')}
 function hostNameLink(host) {
