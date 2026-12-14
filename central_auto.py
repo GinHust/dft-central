@@ -1337,7 +1337,7 @@ def install(handler, source_file, origin, snapshot, ui_version):
     machine_id = (urlsplit(monitor.get('PUSH_ORIGIN') or '').hostname or '').split('.')[0]
     pc_host = machine_id.casefold()=='pc' or root.parent.name.casefold()=='pc'
     machine = {'pc':'PC', 'truong':'truong'}.get(machine_id.casefold(),machine_id.upper())
-    if machine_id.casefold() == 'truong' and (root / '.dft-console-auto-update').is_file():
+    if (machine_id.casefold() == 'truong' or root.parent.name.casefold() == 'truong') and (root / '.dft-console-auto-update').is_file():
         def automatic_updates():
             last_error = ''
             time.sleep(60)
