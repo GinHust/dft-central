@@ -1073,10 +1073,6 @@ def patch_native_page(page):
 thermalScale.forEach((label,index)=>{if(index<5)label.textContent=String(index*25)});
 const diskLabel=document.querySelector('.disk-meter .meter-label > span');
 if(diskLabel)diskLabel.textContent='Dung lượng';
-const diskMeter=document.querySelector('.disk-meter');
-const diskUsageDetail=document.createElement('small');
-diskUsageDetail.id='disk-usage-detail';
-if(diskMeter)diskMeter.append(diskUsageDetail);
 renderTemperature=function(sensor){renderGauge('temperature',sensor?.celsius,'°C',100)};
 renderDisk=function(disk){
   const total=disk?.total_bytes, free=disk?.free_bytes, available=disk?.available_bytes;
@@ -1085,8 +1081,6 @@ renderDisk=function(disk){
     Number.isFinite(total)&&Number.isFinite(available)?total-available:null;
   const valid=Number.isFinite(used)&&Number.isFinite(total)&&total>0&&used>=0&&used<=total;
   renderGauge('disk',valid?100*used/total:null);
-  diskUsageDetail.textContent=valid?(used/1073741824).toLocaleString('vi-VN',{maximumFractionDigits:1})+' / '+
-    (total/1073741824).toLocaleString('vi-VN',{maximumFractionDigits:1})+' GiB':'—';
   const folder=disk?.directory?'#'+disk.job_id+' · '+disk.directory:'—';
   put('diskfolder',folder);
   $('disk').closest('.resource').title=folder==='—'?'Chưa xác định được thư mục tính toán':folder;
@@ -1180,7 +1174,6 @@ async function refreshTerminalSubmits(){
              '#terminal-submits{display:inline-flex;gap:4px;align-items:center;white-space:nowrap;color:#185b50;font:600 13px Arial,"Segoe UI",sans-serif}'
              '.terminal-source{color:#167365;font:700 11px Arial,"Segoe UI",sans-serif;white-space:nowrap}'
              '.terminal-current-path{font-weight:500;letter-spacing:0;font-size:clamp(16px,1.65vw,24px)}'
-             '#disk-usage-detail{display:block;text-align:center;font:500 13px Arial,"Segoe UI",sans-serif;color:#3b5c66;padding:0 5px 5px}'
              '</style>')
     page=page.replace('</head>',style+'</head>',1)
     return page

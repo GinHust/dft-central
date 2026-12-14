@@ -130,6 +130,8 @@ class NoticePresentationTests(unittest.TestCase):
         self.assertIn("target.querySelector('.current-empty')?.remove()",updated)
         self.assertIn("full.replace(/^\\/home\\/[^/]+",updated)
         self.assertIn("diskLabel.textContent='Dung lượng'",updated)
+        self.assertNotIn('disk-usage-detail',updated)
+        self.assertNotIn('diskUsageDetail',updated)
         self.assertIn("renderGauge('temperature',sensor?.celsius,'°C',100)",updated)
         self.assertIn("renderGauge('disk',valid?100*used/total:null)",updated)
         self.assertEqual(patch_native_page(updated),None)

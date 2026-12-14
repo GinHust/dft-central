@@ -5,14 +5,14 @@ const path = require('node:path');
 const http = require('node:http');
 const root = path.resolve(__dirname, '..');
 const staticFiles = ['index.html','styles.css','heritage.css','qe-viewer.html','hosts.js','browser-access.js','app.js','telemetry.js','device-sync.js','device-notices.js','management-access.js','notice-data.js','notify-worker.js','updates.js','sw.js','manifest.webmanifest','icon.svg','lotus.svg','icon-180.png','icon-192.png','icon-512.png','banner.webp','waves.webp','pc.webp','truong.webp'];
-let release = '26.71';
+let release = '26.72';
 const server = http.createServer((req,res) => {
   const file = new URL(req.url,'http://local').pathname.slice(1) || 'index.html';
   if (!staticFiles.includes(file)) {res.writeHead(404);res.end();return;}
   const type = {'.html':'text/html','.css':'text/css','.js':'application/javascript','.svg':'image/svg+xml','.webp':'image/webp','.png':'image/png'};
   res.setHeader('Content-Type', type[path.extname(file)] || 'application/json');
   const contents=fs.readFileSync(path.join(root,file));
-  res.end(['index.html','sw.js'].includes(file)?contents.toString().replaceAll('26.71',release):contents);
+  res.end(['index.html','sw.js'].includes(file)?contents.toString().replaceAll('26.72',release):contents);
 });
 const snapshot = {
   cpu: 72.4, threads: 192, physical_cores: 96, cpu_model: 'AMD EPYC (test fixture)',
@@ -774,7 +774,7 @@ const snapshot = {
       await a.page.evaluate(()=>refresh());
       assert.match(await hpCard.locator('.running .last-job').innerText(),/Ghi nhận gần nhất/);
       assert.match(await hpCard.locator('.running .job-name').innerText(),/simulation\/test/);
-      assert.match(await hpCard.locator('[data-metric="disk"] .metric-detail').innerText(),/1,5 TiB/);
+      assert.equal(await hpCard.locator('[data-metric="disk"] .metric-detail').innerText(),'');
       assert.match(await hpCard.locator('.time').innerText(),/02:00:02/);
       assert.equal(await hpCard.locator('[data-metric="cpu"] .metric-reading').innerText(),'42%');
       assert(await a.page.evaluate(()=>watchNodes.every(node=>node.isConnected) && document.activeElement===document.querySelector('[data-machine=truong] .host-title')));
@@ -1076,18 +1076,18 @@ const snapshot = {
     // The installed worker contains one complete release, with no machine APIs.
     const cached=await b.page.evaluate(async()=>{
       await navigator.serviceWorker.ready;
-      const cache=await caches.open('dft-central-v26.71');return (await cache.keys()).map(r=>r.url);
+      const cache=await caches.open('dft-central-v26.72');return (await cache.keys()).map(r=>r.url);
     });
-    assert(cached.some(url=>url.endsWith('telemetry.js?v=26.71')));
+    assert(cached.some(url=>url.endsWith('telemetry.js?v=26.72')));
     assert(!cached.some(url=>url.includes('/api/')));
     await b.page.evaluate(()=>store.set('browser-session:'+hosts[1].url,{approved:true,credential:'dftb1.'+'Q'.repeat(43)}));
-    release='26.71.1';
+    release='26.72.1';
     await b.page.evaluate(async()=>{const registration=await navigator.serviceWorker.getRegistration();await registration.update()});
-    await b.page.waitForFunction(()=>document.querySelector('.version')?.textContent.includes('26.71.1'));
+    await b.page.waitForFunction(()=>document.querySelector('.version')?.textContent.includes('26.72.1'));
     assert.equal(await b.page.evaluate(()=>DFTBrowser.credential(hosts[1])),'dftb1.'+'Q'.repeat(43));
     await b.context.setOffline(true);await b.page.reload();
     assert.equal(await b.page.locator('.metric-dial').count(),8);
-    assert((await b.page.locator('.version').innerText()).includes('26.71.1'));
+    assert((await b.page.locator('.version').innerText()).includes('26.72.1'));
     await b.context.setOffline(false);
     console.log('PASS: host command routing, MPI, queue controls, notifications, native UI, offline isolation; 1366x768/1920x1080/2560x1440, internal scrolling, Arial/header; real-value gauges, unknown sensors, 6 widths/all tabs, token-free requests, 2-device settings, offline retry, honest auth failure, release auto-update and offline reload.');
   } finally {await browser.close();await new Promise(resolve=>server.close(resolve))}

@@ -962,7 +962,7 @@ function renderResources() {
     const disk = DFTTelemetry.read(d).disk;
     const fields = [
       ['CPU',fmt(d.cpu,'%')],['RAM',fmt(d.ram?.used)+' / '+fmt(d.ram?.total,' GiB')],
-      ['Nhiệt độ',fmt(d.cpu_temperature?.celsius,' °C')],['Dung lượng',disk.used === null ? '—' : DFTTelemetry.bytes(disk.used)+' / '+DFTTelemetry.bytes(disk.total)],
+      ['Nhiệt độ',fmt(d.cpu_temperature?.celsius,' °C')],['Dung lượng',fmt(disk.percent,'%')],
       ['MPI ranks',fmt(d.mpi_ranks)],['Phiên bản',d.ui_version || '—']
     ];
     const apiKind = s.detail && s.ok ? 'online' : s.manageInNative ? 'denied' : 'offline';
