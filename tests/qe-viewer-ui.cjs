@@ -30,7 +30,7 @@ const { chromium } = require('playwright');
         oldScaleRemoved: !/\bA\s*=\s*3\.59/.test(exported),
         cartesianAligned: transformed.c[0][1] === 0 && transformed.c[0][2] === 0 && transformed.c[1][0] === 0 && transformed.c[1][2] === 0,
         systemAOne: /\bA\s*=\s*1(?:\.0+)?\b/.test(exported),
-        angstromHeader: /CELL_PARAMETERS \(angstrom\)/.test(exported),
+        alatHeader: /CELL_PARAMETERS \(alat\)/.test(exported),
         exportCellError: Math.max(...roundTrip.c.flatMap((v,i) => v.map((n,j) => Math.abs(n - transformed.c[i][j]))))
       };
     });
@@ -49,7 +49,7 @@ const { chromium } = require('playwright');
     assert.notEqual(await page.evaluate(() => color('Bi')), '#e36d91');
     assert.equal(result.cartesianAligned, true);
     assert.equal(result.systemAOne, true);
-    assert.equal(result.angstromHeader, true);
+    assert.equal(result.alatHeader, true);
     assert(result.exportCellError < 1e-8);
     await page.locator('#tabDisplay').click();
     await page.locator('#cellFill').check();

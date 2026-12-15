@@ -87,10 +87,10 @@ function parseQE(text){
 }
 function exportOrthorhombicQE(input,frame){
  const vector=v=>v.map(n=>n.toFixed(10)).join('  '),atom=a=>`${a.label}  ${a.f.map(n=>n.toFixed(10)).join('  ')}`;
- const cellBlock='CELL_PARAMETERS (angstrom)\n'+frame.c.map(vector).join('\n');
+ const cellBlock='CELL_PARAMETERS (alat)\n'+frame.c.map(vector).join('\n');
  const atomBlock='ATOMIC_POSITIONS (crystal)\n'+frame.atoms.map(atom).join('\n');
  let text=String(input||'').replace(/\r\n/g,'\n'),completeInput=['CONTROL','SYSTEM','ELECTRONS'].every(section=>new RegExp('&'+section+'\\b','i').test(text))&&/\bATOMIC_SPECIES\b/i.test(text);
- if(!completeInput)return `! Orthorhombic cell derived from a hexagonal cell; insert these QE cards into a complete input.\n${cellBlock}\n\n${atomBlock}\n`;
+ if(!completeInput)return `! Orthorhombic cell derived from a hexagonal cell; set A = 1.0 in &SYSTEM when inserting these QE cards.\n${cellBlock}\n\n${atomBlock}\n`;
  text=text.replace(/&SYSTEM\b([\s\S]*?)\//i,(_all,body)=>{
   body=body.replace(/\b(?:celldm\s*\(\s*[1-6]\s*\)|cosAB|cosAC|cosBC|[ABC])\s*=\s*[^\s,]+\s*,?/gi,'');
   body=/\bibrav\s*=/i.test(body)?body.replace(/\bibrav\s*=\s*[-+]?\d+/i,'ibrav = 0'):'\n  ibrav = 0,'+body;
