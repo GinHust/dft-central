@@ -61,7 +61,7 @@ const { chromium } = require('playwright');
     await page.locator('#nx').dispatchEvent('change');
     await page.locator('#cellShiftA').fill('1.25');
     await page.locator('#cellShiftA').dispatchEvent('change');
-    await page.locator('#primitiveShiftB').fill('0.5');
+    await page.locator('#primitiveShiftB').fill('0.8');
     await page.locator('#primitiveShiftB').dispatchEvent('change');
     const overlayState = await page.evaluate(() => ({
       count: cellPolygons.length,
@@ -71,7 +71,7 @@ const { chromium } = require('playwright');
       shifts: [cellShift[0], primitiveShift[1]]
     }));
     assert.equal(overlayState.count, 2);
-    assert.deepEqual(overlayState.shifts, [1.25, 0.5]);
+    assert.deepEqual(overlayState.shifts, [1, 1]);
     assert(Math.abs(overlayState.primitiveAngle - 120) < 1e-5);
     assert.notDeepEqual(overlayState.current, overlayState.primitive);
     await page.locator('[data-view=z]').click();
@@ -79,13 +79,14 @@ const { chromium } = require('playwright');
     const dragPoint = await page.evaluate(() => {
       const r = canvas.getBoundingClientRect(), p = cellPolygons[1].plane;
       return { x: r.left + (p[0].x + p[1].x + p[2].x + p[3].x) / 4,
-        y: r.top + (p[0].y + p[1].y + p[2].y + p[3].y) / 4 };
+        y: r.top + (p[0].y + p[1].y + p[2].y + p[3].y) / 4,
+        dx: (p[1].x - p[0].x) * 1.1, dy: (p[1].y - p[0].y) * 1.1 };
     });
     await page.mouse.move(dragPoint.x, dragPoint.y);
     await page.mouse.down();
-    await page.mouse.move(dragPoint.x + 25, dragPoint.y + 10, { steps: 5 });
+    await page.mouse.move(dragPoint.x + dragPoint.dx, dragPoint.y + dragPoint.dy, { steps: 5 });
     await page.mouse.up();
-    assert.notEqual(await page.evaluate(() => primitiveShift[0]), 0);
+    assert.equal(await page.evaluate(() => primitiveShift[0]), 1);
     await page.locator('#moveCell').uncheck();
     await page.locator('#nx').fill('1');
     await page.locator('#nx').dispatchEvent('change');
@@ -122,6 +123,15 @@ const { chromium } = require('playwright');
     await page.locator('[data-view=perspective]').click();
     assert.equal(await page.locator('[data-view=perspective]').getAttribute('class'), 'active');
     assert.equal(await page.evaluate(() => perspective), true);
+    for (const plane of ['x', 'y', 'z']) {
+      await page.locator(`[data-view=${plane}]`).click();
+      const glyphs = await page.evaluate(() => axisGlyphs().map(({ label, kind, projected }) => ({ label, kind, projected })));
+      assert.equal(glyphs.filter(g => g.kind === 'end').length, 1);
+      assert.equal(glyphs.find(g => g.kind === 'end').label.toLowerCase(), plane);
+      assert(glyphs.filter(g => g.kind === 'arrow').every(g => Math.hypot(g.projected[0], g.projected[1]) > .9));
+      if (plane === 'x') await page.screenshot({ path: path.resolve(__dirname, '..', '.preview', 'qe-viewer-axis-x.png') });
+    }
+    await page.locator('[data-view=perspective]').click();
     assert.equal(await page.evaluate(() => model.atoms.length), 6);
     await page.locator('#eraseMode').check();
     const target = await page.evaluate(() => { const r = canvas.getBoundingClientRect(), p = projected[0]; return { x: r.left + p.x, y: r.top + p.y }; });
