@@ -6,8 +6,8 @@ const {webcrypto} = require('node:crypto');
 
 const values = new Map();
 const hosts = ['pc','truong'].map(id=>({id,name:id,url:`https://${id}.tail9fca90.ts.net`}));
-hosts[1].legacyUrls=[hosts[1].url];
-hosts[1].url='https://truongpc.tail9fca90.ts.net';
+hosts[1].legacyUrls=['https://truongpc.tail9fca90.ts.net',hosts[1].url];
+hosts[1].url='https://trgpc.tail9fca90.ts.net';
 const requests = [];
 const context = {
   URL, TextEncoder, crypto:webcrypto, btoa, hosts, initialMachine:false,
@@ -39,7 +39,7 @@ vm.runInNewContext(fs.readFileSync(path.join(__dirname,'..','browser-access.js')
     assert.equal((await context.DFTBrowser.verify(host)).approved,true);
   }
   assert.equal(requests.length,4);
-  assert(requests.filter(item=>item.url.includes('truongpc')).every(item=>item.url.startsWith(hosts[1].url)));
+  assert(requests.filter(item=>item.url.includes('trgpc')).every(item=>item.url.startsWith(hosts[1].url)));
   for (const {options} of requests.filter(item=>item.options.method==='POST')) {
     assert.equal(JSON.parse(options.body).name,'Thiết bị kiểm thử');
   }
