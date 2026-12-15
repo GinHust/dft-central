@@ -16,13 +16,18 @@ const { chromium } = require('playwright');
       const input = `&SYSTEM\n  A = 3.59, nat = 1\n/\nCELL_PARAMETERS (alat)\n1 0 0\n-.5 .8660254038 0\n0 0 8\nATOMIC_POSITIONS (crystal)\nMo 0 0 .5`;
       const parsed = parseQE(input), source = parsed.frames[0], transformed = orthorhombicFrame(source);
       const fallback = parseQE(input.replace('A = 3.59, ', ''));
+      const complete = `&CONTROL\n calculation = 'scf'\n/\n&SYSTEM\n ibrav = 4, A = 3.59, nat = 1, ntyp = 1, ecutwfc = 50\n/\n&ELECTRONS\n conv_thr = 1.0d-8\n/\nATOMIC_SPECIES\nMo 95.95 Mo.upf\n${input.slice(input.indexOf('CELL_PARAMETERS'))}\nK_POINTS gamma`;
+      const exported = exportOrthorhombicQE(complete, transformed);
+      const roundTrip = parseQE(exported).frames[0];
       const area = cell => Math.abs(dot(cell[0], cross(cell[1], cell[2])));
       return {
         length: norm(source.c[0]), fallbackLength: norm(fallback.frames[0].c[0]),
         warning: fallback.warnings.join(' '), hex: isHexCell(source.c),
         atoms: transformed.atoms.length, angle: angle(transformed.c[0], transformed.c[1]),
         volumeRatio: area(transformed.c) / area(source.c),
-        green: document.documentElement.outerHTML.includes('#00FF00')
+        exportedNat: roundTrip.atoms.length, exportedAngle: angle(roundTrip.c[0], roundTrip.c[1]),
+        settingsPreserved: /ecutwfc\s*=\s*50/.test(exported) && /ibrav\s*=\s*0/.test(exported) && /nat\s*=\s*2/.test(exported),
+        oldScaleRemoved: !/\bA\s*=\s*3\.59/.test(exported)
       };
     });
     assert(Math.abs(result.length - 3.59) < 1e-8);
@@ -32,9 +37,14 @@ const { chromium } = require('playwright');
     assert.equal(result.atoms, 2);
     assert(Math.abs(result.angle - 90) < 1e-6);
     assert(Math.abs(result.volumeRatio - 2) < 1e-6);
+    assert.equal(result.exportedNat, 2);
+    assert(Math.abs(result.exportedAngle - 90) < 1e-6);
+    assert.equal(result.settingsPreserved, true);
+    assert.equal(result.oldScaleRemoved, true);
     await page.locator('#tabDisplay').click();
     await page.locator('#cellFill').check();
     await page.locator('#ortho').check();
+    assert.equal(await page.locator('#exportQE').isEnabled(), true);
     assert.equal(await page.locator('#stats .metric').first().locator('strong').textContent(), '3.590 Å');
     await page.locator('[data-view=perspective]').click();
     assert.equal(await page.locator('[data-view=perspective]').getAttribute('class'), 'active');
