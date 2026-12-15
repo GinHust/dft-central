@@ -2,6 +2,15 @@
 globalThis.DFTBrowser = (() => {
   const sessionKey = host=>'browser-session:'+host.url;
   const pendingKey = host=>'browser-link:'+host.url;
+  function migrateApprovedSession(host) {
+    if (store.get(sessionKey(host))) return;
+    for (const oldUrl of host.legacyUrls || []) {
+      const prior = store.get('browser-session:'+oldUrl);
+      if (prior?.approved !== true || !/^dftb1[.][A-Za-z0-9_-]{43}$/.test(prior.credential)) continue;
+      store.set(sessionKey(host),prior);
+      break;
+    }
+  }
   const active = new Set();
   const nextTry = new Map();
   let timer, invitation, offer, preparing = false, openedInvite = false;
@@ -23,6 +32,7 @@ globalThis.DFTBrowser = (() => {
   }
   capture();
   function credential(host) {
+    migrateApprovedSession(host);
     const entry = store.get(sessionKey(host));
     return entry?.approved === true && /^dftb1[.][A-Za-z0-9_-]{43}$/.test(entry.credential) ? entry.credential : null;
   }

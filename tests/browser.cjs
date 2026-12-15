@@ -5,14 +5,14 @@ const path = require('node:path');
 const http = require('node:http');
 const root = path.resolve(__dirname, '..');
 const staticFiles = ['index.html','styles.css','heritage.css','qe-viewer.html','hosts.js','browser-access.js','app.js','telemetry.js','device-sync.js','device-notices.js','management-access.js','notice-data.js','notify-worker.js','updates.js','sw.js','manifest.webmanifest','icon.svg','lotus.svg','icon-180.png','icon-192.png','icon-512.png','banner.webp','waves.webp','pc.webp','truong.webp'];
-let release = '26.72';
+let release = '26.73';
 const server = http.createServer((req,res) => {
   const file = new URL(req.url,'http://local').pathname.slice(1) || 'index.html';
   if (!staticFiles.includes(file)) {res.writeHead(404);res.end();return;}
   const type = {'.html':'text/html','.css':'text/css','.js':'application/javascript','.svg':'image/svg+xml','.webp':'image/webp','.png':'image/png'};
   res.setHeader('Content-Type', type[path.extname(file)] || 'application/json');
   const contents=fs.readFileSync(path.join(root,file));
-  res.end(['index.html','sw.js'].includes(file)?contents.toString().replaceAll('26.72',release):contents);
+  res.end(['index.html','sw.js'].includes(file)?contents.toString().replaceAll('26.73',release):contents);
 });
 const snapshot = {
   cpu: 72.4, threads: 192, physical_cores: 96, cpu_model: 'AMD EPYC (test fixture)',
@@ -34,7 +34,7 @@ const snapshot = {
   async function device(extra=false, options={}, setup, engine=browser){
     const context=await engine.newContext({viewport:{width:1440,height:900},serviceWorkers:'allow',...options});
     if (setup) await setup(context);
-    await context.route('https://truong.tail9fca90.ts.net:8443/**',r=>r.abort('failed'));
+    await context.route('https://truongpc.tail9fca90.ts.net:8443/**',r=>r.abort('failed'));
     await context.route('https://*.tail9fca90.ts.net/**',async route=>{
       const request=route.request();requests.push({url:request.url(),headers:request.headers(),body:request.postDataJSON()});const host=new URL(request.url()).hostname.split('.')[0];
       if(disconnected||host===offlineHost)return route.abort('failed');
@@ -66,7 +66,7 @@ const snapshot = {
       } else data=dataByHost[host];
       await route.fulfill({status:200,headers,body:JSON.stringify(data)});
     });
-    if(extra)await context.addInitScript(()=>{globalThis.DFTHosts=[{id:'pc',name:'PC',url:'https://pc.tail9fca90.ts.net'},{id:'truong',name:'truong',url:'https://truong.tail9fca90.ts.net'},{id:'hpc',name:'HPC mới',url:'https://hpc.tail9fca90.ts.net'}]});
+    if(extra)await context.addInitScript(()=>{globalThis.DFTHosts=[{id:'pc',name:'PC',url:'https://pc.tail9fca90.ts.net'},{id:'truong',name:'truong',url:'https://truongpc.tail9fca90.ts.net'},{id:'hpc',name:'HPC mới',url:'https://hpc.tail9fca90.ts.net'}]});
     const page=await context.newPage();page.setDefaultTimeout(10000);page.on('pageerror',e=>{errors.push(e.message);console.error(e.message)});
     await page.goto(base);await page.waitForFunction(()=>([...document.querySelectorAll('#machines .pill')].some(el=>el.textContent.includes('Trực tuyến')) && !busy));
     return {context,page};
@@ -131,7 +131,7 @@ const snapshot = {
           await session.page.locator('#dialog-confirm').click();
           await session.page.waitForFunction(()=>!operating && document.querySelector('#work-result').textContent.includes('#900'));
           const command=requests.filter(r=>r.url.endsWith('/api/central-reboot')).at(-1);
-          assert.equal(command.url,'https://truong.tail9fca90.ts.net/api/central-reboot');
+          assert.equal(command.url,'https://truongpc.tail9fca90.ts.net/api/central-reboot');
           assert.deepEqual(command.body,{action:'enqueue'});
           assert(await session.page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
           await session.page.screenshot({path:path.join(root,'.preview',`reboot-queue-${viewport.width}.png`)});
@@ -152,13 +152,13 @@ const snapshot = {
         const privateCalls=[], publicWrites=[];
         const cors={'Access-Control-Allow-Origin':base,'Access-Control-Allow-Methods':'GET, POST, OPTIONS','Access-Control-Allow-Headers':'Authorization, Content-Type'};
         await fresh.page.evaluate(()=>{clearInterval(timer);return refresh()});
-        await fresh.context.route('https://truong.tail9fca90.ts.net/api/**',r=>{
+        await fresh.context.route('https://truongpc.tail9fca90.ts.net/api/**',r=>{
           const req=r.request();
           if(req.method()==='OPTIONS')return r.fulfill({status:204,headers:cors});
           if(req.method()==='POST' && req.postDataJSON()?.action!=='push/status')publicWrites.push(req.postDataJSON());
           return r.fulfill({status:401,headers:cors,json:{error:'Unauthorized'}});
         });
-        await fresh.context.route('https://truong.tail9fca90.ts.net:8443/api/**',r=>{
+        await fresh.context.route('https://truongpc.tail9fca90.ts.net:8443/api/**',r=>{
           const req=r.request(),path=new URL(req.url()).pathname;
           if(req.method()==='OPTIONS')return r.fulfill({status:204,headers:cors});
           privateCalls.push({path,auth:req.headers().authorization,action:req.postDataJSON()?.action});
@@ -177,16 +177,16 @@ const snapshot = {
         assert(privateCalls.every(r=>!r.auth));
         assert.equal(privateCalls.filter(r=>r.action==='push/clear').length,1);
         assert.equal(publicWrites.length,0,'Replayed a failed write via Funnel');
-        assert.equal(await fresh.page.locator('[data-machine="truong"] .host-title').getAttribute('href'),'https://truong.tail9fca90.ts.net/');
+        assert.equal(await fresh.page.locator('[data-machine="truong"] .host-title').getAttribute('href'),'https://truongpc.tail9fca90.ts.net/');
       } finally {await fresh.context.close();}
       const paired=await device(false,{...devices['iPad (gen 7)'],serviceWorkers:'block'},undefined,tabletEngine);
       try {
         const {context,page}=paired;
-        const ticket='T'.repeat(43), grantKey='browser-session:https://truong.tail9fca90.ts.net';
+        const ticket='T'.repeat(43), grantKey='browser-session:https://truongpc.tail9fca90.ts.net';
         let issued=0, credential=null, refusedDetail=false;
         const attempts=[];
         context.on('request',req=>{if(req.url().includes('.ts.net'))attempts.push({url:req.url(),auth:req.headers().authorization})});
-        await context.route('https://truong.tail9fca90.ts.net/api/**',r=>{
+        await context.route('https://truongpc.tail9fca90.ts.net/api/**',r=>{
           const req=r.request(),path=new URL(req.url()).pathname, auth=req.headers().authorization;
           const headers={'Access-Control-Allow-Origin':base,'Access-Control-Allow-Headers':'Content-Type, Authorization','Access-Control-Allow-Methods':'GET, POST, OPTIONS'};
           if(req.method()==='OPTIONS')return r.fulfill({status:204,headers});
@@ -219,7 +219,7 @@ const snapshot = {
         refusedDetail=true;
         await page.evaluate(()=>refresh());
         assert.deepEqual(await page.evaluate(k=>store.get(k),grantKey),saved);
-        assert(attempts.every(r=>r.auth!==credential || new URL(r.url).origin==='https://truong.tail9fca90.ts.net'));
+        assert(attempts.every(r=>r.auth!==credential || new URL(r.url).origin==='https://truongpc.tail9fca90.ts.net'));
         assert(attempts.every(r=>!r.url.includes(ticket) && !r.url.includes(credential.slice(7))));
         // Existing installations retain the old release's record, without a new link.
         await page.evaluate(({key,value})=>store.set(key,{credential:value,approved:true,code:'ABCD-2345'}),{key:grantKey,value:credential.slice(7)});
@@ -228,7 +228,7 @@ const snapshot = {
         assert.equal(issued,1);
         // Once the host is locked, an obsolete legacy token cannot bypass the browser gate.
         const legacy='fixture-legacy', mutation=[];
-        await context.route('https://truong.tail9fca90.ts.net/api/**',async route=>{
+        await context.route('https://truongpc.tail9fca90.ts.net/api/**',async route=>{
           const req=route.request();
           if(req.method()==='OPTIONS')return route.fallback();
           const path=new URL(req.url()).pathname, auth=req.headers().authorization;
@@ -268,7 +268,7 @@ const snapshot = {
             if(req.method()==='OPTIONS') return route.fulfill({status:204,headers});
             reads.push({path:url.pathname,method:req.method(),auth:req.headers().authorization});
             if(url.pathname!=='/api/central-overview') return route.fulfill({status:401,headers,json:{}});
-            const hp=url.hostname.startsWith('truong.');
+            const hp=url.hostname.startsWith('truongpc.');
             if(hp && !hpOnline) return route.abort();
             return route.fulfill({headers,json:{schema:'dft-overview-v1',cpu:hp?87:21,threads:hp?72:16,
               ram:{used:7.8,total:62.8},disk:{available_bytes:36,total_bytes:914},cpu_temperature:{celsius:89},
@@ -302,8 +302,8 @@ const snapshot = {
           running=4;
           await page.waitForFunction(()=>state.truong.data.counts.running===4);
           assert.equal(reads.filter(r=>r.path==='/api/central-detail').length,protectedReads);
-          assert.equal(await hp.locator('.host-title').getAttribute('href'),'https://truong.tail9fca90.ts.net/');
-          assert.equal(await hp.locator('.job-row.running').getAttribute('href'),'https://truong.tail9fca90.ts.net/');
+          assert.equal(await hp.locator('.host-title').getAttribute('href'),'https://truongpc.tail9fca90.ts.net/');
+          assert.equal(await hp.locator('.job-row.running').getAttribute('href'),'https://truongpc.tail9fca90.ts.net/');
           await hp.getByRole('button',{name:'Tắt thông báo từ truong'}).click();
           await page.waitForFunction(()=>localStorage.getItem('ui:notice-host:truong')==='false');
           assert.equal(await hp.locator('.overview-notice-toggle').getAttribute('aria-pressed'),'false');
@@ -317,9 +317,9 @@ const snapshot = {
           await page.reload();
           await page.waitForFunction(()=>state.pc.ok && state.truong.ok);
           assert(!reads.some(r=>r.auth || r.path==='/api/central-browser'));
-          assert.equal(await page.locator('[data-machine="truong"] .host-title').getAttribute('href'),'https://truong.tail9fca90.ts.net/');
+          assert.equal(await page.locator('[data-machine="truong"] .host-title').getAttribute('href'),'https://truongpc.tail9fca90.ts.net/');
           await page.locator('[data-machine="truong"] .host-title').click();
-          await page.waitForURL('https://truong.tail9fca90.ts.net/');
+          await page.waitForURL('https://truongpc.tail9fca90.ts.net/');
           await page.goto(base+'/?may=pc',{waitUntil:'commit'});
           await page.waitForURL('https://pc.tail9fca90.ts.net/');
         } finally { await context.close(); }
@@ -346,7 +346,7 @@ const snapshot = {
           guests.push(context);
           await context.addInitScript(()=>Object.defineProperty(navigator,'standalone',{get:()=>true}));
           await context.route('https://*.tail9fca90.ts.net*/**',r=>{
-            const req=r.request(),url=new URL(req.url()),hp=url.hostname.startsWith('truong.');
+            const req=r.request(),url=new URL(req.url()),hp=url.hostname.startsWith('truongpc.');
             const headers={'Access-Control-Allow-Origin':base,'Access-Control-Allow-Headers':'Content-Type,Authorization'};
             if(req.method()==='OPTIONS')return r.fulfill({status:204,headers});
             if(url.pathname!=='/api/central-overview')return r.fulfill({status:401,headers,json:{}});
@@ -479,7 +479,7 @@ const snapshot = {
         await command(ipad,'queue',3,'cancel');
         await desktop.waitForFunction(()=>!state.truong.detail.jobs.some(j=>j.id===99 || j.id===3));
         assert.deepEqual(dataByHost.pc,originals.pc);
-        assert.equal(writes.length,8);assert(writes.every(([,host])=>host.startsWith('truong.')));
+        assert.equal(writes.length,8);assert(writes.every(([,host])=>host.startsWith('truongpc.')));
         dataByHost.truong.jobs.push({id:210,state:'finished',directory:'DFT/Si',command:'finished',pid:'',code:0});
         await ipad.evaluate(()=>{select('history');chooseWorkHost('truong')});
         await ipad.locator('#jobtable [data-id="210"]').first().waitFor();
@@ -718,7 +718,7 @@ const snapshot = {
     } finally {await pushDevice.context.close();}
     await a.page.evaluate(()=>{clearInterval(timer);return refresh()});
     await b.page.goto(base+'/?may=truong');
-    await b.page.waitForURL('https://truong.tail9fca90.ts.net/');
+    await b.page.waitForURL('https://truongpc.tail9fca90.ts.net/');
     assert.equal(await b.page.locator('#sidebar').count(),0);
     await b.page.goto(base);
     await b.page.locator('#overview:visible').waitFor();
@@ -733,7 +733,7 @@ const snapshot = {
       await a.page.evaluate(()=>{window.slowRefresh=refresh()});
       await entered;
       await a.page.waitForFunction(()=>!pendingPolls.has('truong'));
-      const hpResponse=a.page.waitForResponse(r=>r.url()==='https://truong.tail9fca90.ts.net/api/central-detail');
+      const hpResponse=a.page.waitForResponse(r=>r.url()==='https://truongpc.tail9fca90.ts.net/api/central-detail');
       await a.page.evaluate(()=>{void refresh()});
       await hpResponse;
       assert.equal(pcAttempts,1);
@@ -751,7 +751,7 @@ const snapshot = {
     dataByHost.truong.ram.used=101;
     dataByHost.truong.disk.available_bytes=512*1024**3;
     dataByHost.truong.jobs[0].elapsed=7201;
-    const noticeRoute='https://truong.tail9fca90.ts.net/api/central-control';
+    const noticeRoute='https://truongpc.tail9fca90.ts.net/api/central-control';
     let releaseNotice,noticeEntered;
     const waitingNotice=new Promise(resolve=>{releaseNotice=resolve});
     const noticeStarted=new Promise(resolve=>{noticeEntered=resolve});
@@ -765,8 +765,8 @@ const snapshot = {
       await a.page.evaluate(()=>{void refresh()});
       await a.page.waitForFunction(()=>document.querySelector('#machines [data-machine="truong"] .time').textContent.includes('02:00:02'));
     } finally {releaseNotice();await a.page.evaluate(()=>window.reading);await a.context.unroute(noticeRoute)}
-    const hpDetail='https://truong.tail9fca90.ts.net/api/central-detail';
-    const hpSummary='https://truong.tail9fca90.ts.net/api/central-summary';
+    const hpDetail='https://truongpc.tail9fca90.ts.net/api/central-detail';
+    const hpSummary='https://truongpc.tail9fca90.ts.net/api/central-summary';
     let runningCount=1;
     await a.context.route(hpDetail,route=>route.abort('failed'));
     await a.context.route(hpSummary,route=>route.fulfill({headers:{'Access-Control-Allow-Origin':base},json:{cpu:42,counts:{running:runningCount,queued:0}}}));
@@ -958,7 +958,7 @@ const snapshot = {
     await a.page.locator('#dialog-confirm').click();
     await a.page.waitForFunction(()=>!operating && document.querySelector('#work-result').textContent.includes('#900'));
     assert.equal(requests.filter(r=>r.url.endsWith('/api/central-reboot')).at(-1).body.action,'enqueue');
-    assert.equal(requests.filter(r=>r.url.endsWith('/api/central-reboot')).at(-1).url.startsWith('https://truong.'),true);
+    assert.equal(requests.filter(r=>r.url.endsWith('/api/central-reboot')).at(-1).url.startsWith('https://truongpc.'),true);
     await action('[data-id="101"][data-action="cancel"]');
     // History deletion is confirmed against a snapshot of finished jobs on just the active machine.
     dataByHost.truong.jobs.push({id:201,state:'finished',code:0,command:'completed'}, {id:202,state:'finished',code:1,command:'error'});
@@ -988,7 +988,7 @@ const snapshot = {
     // A rejected record ends the batch; do not retry an ambiguous mutation or process later records.
     dataByHost.truong.jobs.push({id:204,state:'finished',code:0,command:'changed'}, {id:205,state:'finished',code:0,command:'remaining'});
     await a.page.evaluate(()=>refresh());
-    const controlRoute='https://truong.tail9fca90.ts.net/api/central-control';
+    const controlRoute='https://truongpc.tail9fca90.ts.net/api/central-control';
     let rejected=0;
     await a.context.route(controlRoute,route=>{
       const payload=route.request().postDataJSON();
@@ -1018,7 +1018,7 @@ const snapshot = {
     assert.doesNotMatch(await a.page.locator('#overview').innerText(),/máy có số liệu/i);
     offlineHost=null;await a.page.evaluate(()=>refresh());
     const controls=requests.filter(r=>r.body?.action&&!r.body.action.startsWith('push/'));
-    assert(controls.length>=8);assert(controls.every(r=>new URL(r.url).hostname==='truong.tail9fca90.ts.net'));
+    assert(controls.length>=8);assert(controls.every(r=>new URL(r.url).hostname==='truongpc.tail9fca90.ts.net'));
     await a.page.evaluate(()=>select('overview'));await a.page.setViewportSize({width:390,height:844});await a.page.waitForTimeout(300);
     await a.page.locator('#menu-toggle').click();await a.page.locator('#nav [data-tab="settings"]').click();
     assert.equal(await a.page.evaluate(()=>document.body.classList.contains('menu-open')),false);
@@ -1044,9 +1044,9 @@ const snapshot = {
     await a.page.evaluate(()=>select('tasks'));
     await a.page.getByRole('tab',{name:'truong'}).click();
     const handoff=a.page.locator('#workhint a');
-    assert.equal(await handoff.getAttribute('href'),'https://truong.tail9fca90.ts.net/');
+    assert.equal(await handoff.getAttribute('href'),'https://truongpc.tail9fca90.ts.net/');
     await handoff.click();
-    assert.equal(a.page.url(),'https://truong.tail9fca90.ts.net/');
+    assert.equal(a.page.url(),'https://truongpc.tail9fca90.ts.net/');
     await a.page.locator('#native-test').click();
     await a.page.goBack();await a.page.locator('#work:visible').waitFor();
     assert(!((await a.page.locator('body').innerText()).includes('API cần quyền')));
@@ -1076,18 +1076,18 @@ const snapshot = {
     // The installed worker contains one complete release, with no machine APIs.
     const cached=await b.page.evaluate(async()=>{
       await navigator.serviceWorker.ready;
-      const cache=await caches.open('dft-central-v26.72');return (await cache.keys()).map(r=>r.url);
+      const cache=await caches.open('dft-central-v26.73');return (await cache.keys()).map(r=>r.url);
     });
-    assert(cached.some(url=>url.endsWith('telemetry.js?v=26.72')));
+    assert(cached.some(url=>url.endsWith('telemetry.js?v=26.73')));
     assert(!cached.some(url=>url.includes('/api/')));
     await b.page.evaluate(()=>store.set('browser-session:'+hosts[1].url,{approved:true,credential:'dftb1.'+'Q'.repeat(43)}));
-    release='26.72.1';
+    release='26.73.1';
     await b.page.evaluate(async()=>{const registration=await navigator.serviceWorker.getRegistration();await registration.update()});
-    await b.page.waitForFunction(()=>document.querySelector('.version')?.textContent.includes('26.72.1'));
+    await b.page.waitForFunction(()=>document.querySelector('.version')?.textContent.includes('26.73.1'));
     assert.equal(await b.page.evaluate(()=>DFTBrowser.credential(hosts[1])),'dftb1.'+'Q'.repeat(43));
     await b.context.setOffline(true);await b.page.reload();
     assert.equal(await b.page.locator('.metric-dial').count(),8);
-    assert((await b.page.locator('.version').innerText()).includes('26.72.1'));
+    assert((await b.page.locator('.version').innerText()).includes('26.73.1'));
     await b.context.setOffline(false);
     console.log('PASS: host command routing, MPI, queue controls, notifications, native UI, offline isolation; 1366x768/1920x1080/2560x1440, internal scrolling, Arial/header; real-value gauges, unknown sensors, 6 widths/all tabs, token-free requests, 2-device settings, offline retry, honest auth failure, release auto-update and offline reload.');
   } finally {await browser.close();await new Promise(resolve=>server.close(resolve))}
