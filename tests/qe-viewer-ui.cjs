@@ -19,8 +19,6 @@ const { chromium } = require('playwright');
       const complete = `&CONTROL\n calculation = 'scf'\n/\n&SYSTEM\n ibrav = 4, A = 3.59, nat = 1, ntyp = 1, ecutwfc = 50\n/\n&ELECTRONS\n conv_thr = 1.0d-8\n/\nATOMIC_SPECIES\nMo 95.95 Mo.upf\n${input.slice(input.indexOf('CELL_PARAMETERS'))}\nK_POINTS gamma`;
       const exported = exportOrthorhombicQE(complete, transformed);
       const roundTrip = parseQE(exported).frames[0];
-      const exportedAlat = exportOrthorhombicQE(complete, transformed, 'alat');
-      const alatRoundTrip = parseQE(exportedAlat).frames[0];
       const area = cell => Math.abs(dot(cell[0], cross(cell[1], cell[2])));
       return {
         length: norm(source.c[0]), fallbackLength: norm(fallback.frames[0].c[0]),
@@ -31,8 +29,9 @@ const { chromium } = require('playwright');
         settingsPreserved: /ecutwfc\s*=\s*50/.test(exported) && /ibrav\s*=\s*0/.test(exported) && /nat\s*=\s*2/.test(exported),
         oldScaleRemoved: !/\bA\s*=\s*3\.59/.test(exported),
         cartesianAligned: transformed.c[0][1] === 0 && transformed.c[0][2] === 0 && transformed.c[1][0] === 0 && transformed.c[1][2] === 0,
-        alatHeader: /CELL_PARAMETERS \(alat=/.test(exportedAlat),
-        alatRoundTripError: Math.max(...alatRoundTrip.c.flatMap((v,i) => v.map((n,j) => Math.abs(n - transformed.c[i][j]))))
+        systemAOne: /\bA\s*=\s*1(?:\.0+)?\b/.test(exported),
+        angstromHeader: /CELL_PARAMETERS \(angstrom\)/.test(exported),
+        exportCellError: Math.max(...roundTrip.c.flatMap((v,i) => v.map((n,j) => Math.abs(n - transformed.c[i][j]))))
       };
     });
     assert(Math.abs(result.length - 3.59) < 1e-8);
@@ -49,12 +48,23 @@ const { chromium } = require('playwright');
     assert.notEqual(await page.evaluate(() => color('Mo')), '#2986c8');
     assert.notEqual(await page.evaluate(() => color('Bi')), '#e36d91');
     assert.equal(result.cartesianAligned, true);
-    assert.equal(result.alatHeader, true);
-    assert(result.alatRoundTripError < 1e-8);
+    assert.equal(result.systemAOne, true);
+    assert.equal(result.angstromHeader, true);
+    assert(result.exportCellError < 1e-8);
     await page.locator('#tabDisplay').click();
     await page.locator('#cellFill').check();
     await page.locator('#ortho').check();
     assert.equal(await page.locator('#exportQE').isEnabled(), true);
+    await page.getByRole('button', { name: 'Chọn màu nguyên tử Mo' }).click();
+    assert.equal(await page.locator('#colorSquare').isVisible(), true);
+    const square = await page.locator('#colorSquare').boundingBox();
+    await page.mouse.click(square.x + square.width * .8, square.y + square.height * .25);
+    assert.equal(await page.evaluate(() => atomOverrides.has('Mo')), true);
+    await page.locator('#colorHex').fill('#12abef');
+    await page.locator('#colorHex').dispatchEvent('change');
+    assert.equal(await page.evaluate(() => color('Mo')), '#12abef');
+    await page.screenshot({ path: path.resolve(__dirname, '..', '.preview', 'qe-viewer-color-picker.png') });
+    await page.locator('#pickerClose').click();
     assert.equal(await page.locator('#stats .metric').first().locator('strong').textContent(), '3.590 Å');
     await page.locator('[data-view=perspective]').click();
     assert.equal(await page.locator('[data-view=perspective]').getAttribute('class'), 'active');
@@ -86,6 +96,11 @@ const { chromium } = require('playwright');
     await page.setViewportSize({ width: 393, height: 852 });
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
     assert.equal(await page.locator('[data-view=perspective]').isVisible(), true);
+    await page.getByRole('button', { name: 'Chọn màu nguyên tử Mo' }).click();
+    const mobilePicker = await page.locator('.color-popover').boundingBox();
+    assert(mobilePicker.x >= 0 && mobilePicker.x + mobilePicker.width <= 393);
+    assert(mobilePicker.y >= 0 && mobilePicker.y + mobilePicker.height <= 852);
+    await page.locator('#pickerClose').click();
     await page.screenshot({ path: path.resolve(__dirname, '..', '.preview', 'qe-viewer-mobile.png') });
     await page.setViewportSize({ width: 1366, height: 768 });
     await page.locator('#nx').fill('3');
