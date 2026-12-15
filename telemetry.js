@@ -75,11 +75,12 @@ globalThis.DFTTelemetry = (() => {
   function render(data, stale = false) {
     const {cpu, threads, ram, disk, temperature} = read(data);
     const memory = ram.total === null ? '' : `${format(ram.used)} / ${format(ram.total)} GiB`;
+    const storage = disk.used === null || disk.total === null ? '' : `${format(disk.used / 1073741824)} / ${format(disk.total / 1073741824)} GiB`;
     return `<div class="instruments${stale ? ' is-stale' : ''}"><div class="instrument-grid">
       ${dial('cpu','CPU',cpu,'#1673ad',threads === null ? '' : format(threads)+' luồng')}
       ${dial('ram','RAM',ram.percent,'#238748',memory)}
       ${dial('temperature','Nhiệt CPU',temperature.value,'#d7384c',temperature.value === null ? '' : '0–100 °C','°C',100)}
-      ${dial('disk','Dung lượng',disk.percent,'#00877f','')}
+      ${dial('disk','Dung lượng',disk.percent,'#00877f',storage)}
       </div></div>`;
   }
   return {read, render, bytes};
