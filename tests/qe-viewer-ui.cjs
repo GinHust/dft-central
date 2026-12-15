@@ -19,6 +19,8 @@ const { chromium } = require('playwright');
       const complete = `&CONTROL\n calculation = 'scf'\n/\n&SYSTEM\n ibrav = 4, A = 3.59, nat = 1, ntyp = 1, ecutwfc = 50\n/\n&ELECTRONS\n conv_thr = 1.0d-8\n/\nATOMIC_SPECIES\nMo 95.95 Mo.upf\n${input.slice(input.indexOf('CELL_PARAMETERS'))}\nK_POINTS gamma`;
       const exported = exportOrthorhombicQE(complete, transformed);
       const roundTrip = parseQE(exported).frames[0];
+      const exportedAlat = exportOrthorhombicQE(complete, transformed, 'alat');
+      const alatRoundTrip = parseQE(exportedAlat).frames[0];
       const area = cell => Math.abs(dot(cell[0], cross(cell[1], cell[2])));
       return {
         length: norm(source.c[0]), fallbackLength: norm(fallback.frames[0].c[0]),
@@ -27,7 +29,10 @@ const { chromium } = require('playwright');
         volumeRatio: area(transformed.c) / area(source.c),
         exportedNat: roundTrip.atoms.length, exportedAngle: angle(roundTrip.c[0], roundTrip.c[1]),
         settingsPreserved: /ecutwfc\s*=\s*50/.test(exported) && /ibrav\s*=\s*0/.test(exported) && /nat\s*=\s*2/.test(exported),
-        oldScaleRemoved: !/\bA\s*=\s*3\.59/.test(exported)
+        oldScaleRemoved: !/\bA\s*=\s*3\.59/.test(exported),
+        cartesianAligned: transformed.c[0][1] === 0 && transformed.c[0][2] === 0 && transformed.c[1][0] === 0 && transformed.c[1][2] === 0,
+        alatHeader: /CELL_PARAMETERS \(alat=/.test(exportedAlat),
+        alatRoundTripError: Math.max(...alatRoundTrip.c.flatMap((v,i) => v.map((n,j) => Math.abs(n - transformed.c[i][j]))))
       };
     });
     assert(Math.abs(result.length - 3.59) < 1e-8);
@@ -41,6 +46,9 @@ const { chromium } = require('playwright');
     assert(Math.abs(result.exportedAngle - 90) < 1e-6);
     assert.equal(result.settingsPreserved, true);
     assert.equal(result.oldScaleRemoved, true);
+    assert.equal(result.cartesianAligned, true);
+    assert.equal(result.alatHeader, true);
+    assert(result.alatRoundTripError < 1e-8);
     await page.locator('#tabDisplay').click();
     await page.locator('#cellFill').check();
     await page.locator('#ortho').check();
