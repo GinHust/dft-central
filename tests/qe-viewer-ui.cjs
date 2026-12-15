@@ -55,6 +55,40 @@ const { chromium } = require('playwright');
     await page.locator('#cellFill').check();
     await page.locator('#ortho').check();
     assert.equal(await page.locator('#exportQE').isEnabled(), true);
+    assert.equal(await page.locator('#primitiveFill').isEnabled(), true);
+    await page.locator('#primitiveFill').check();
+    await page.locator('#nx').fill('3');
+    await page.locator('#nx').dispatchEvent('change');
+    await page.locator('#cellShiftA').fill('1.25');
+    await page.locator('#cellShiftA').dispatchEvent('change');
+    await page.locator('#primitiveShiftB').fill('0.5');
+    await page.locator('#primitiveShiftB').dispatchEvent('change');
+    const overlayState = await page.evaluate(() => ({
+      count: cellPolygons.length,
+      current: overlayCorners('cellFill')[0],
+      primitive: overlayCorners('primitiveFill')[0],
+      primitiveAngle: angle(model.primitiveC[0], model.primitiveC[1]),
+      shifts: [cellShift[0], primitiveShift[1]]
+    }));
+    assert.equal(overlayState.count, 2);
+    assert.deepEqual(overlayState.shifts, [1.25, 0.5]);
+    assert(Math.abs(overlayState.primitiveAngle - 120) < 1e-5);
+    assert.notDeepEqual(overlayState.current, overlayState.primitive);
+    await page.locator('[data-view=z]').click();
+    await page.locator('#moveCell').check();
+    const dragPoint = await page.evaluate(() => {
+      const r = canvas.getBoundingClientRect(), p = cellPolygons[1].plane;
+      return { x: r.left + (p[0].x + p[1].x + p[2].x + p[3].x) / 4,
+        y: r.top + (p[0].y + p[1].y + p[2].y + p[3].y) / 4 };
+    });
+    await page.mouse.move(dragPoint.x, dragPoint.y);
+    await page.mouse.down();
+    await page.mouse.move(dragPoint.x + 25, dragPoint.y + 10, { steps: 5 });
+    await page.mouse.up();
+    assert.notEqual(await page.evaluate(() => primitiveShift[0]), 0);
+    await page.locator('#moveCell').uncheck();
+    await page.locator('#nx').fill('1');
+    await page.locator('#nx').dispatchEvent('change');
     await page.getByRole('button', { name: 'Chọn màu nguyên tử Mo' }).click();
     assert.equal(await page.locator('#colorSquare').isVisible(), true);
     const square = await page.locator('#colorSquare').boundingBox();
