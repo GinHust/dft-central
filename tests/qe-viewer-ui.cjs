@@ -20,6 +20,10 @@ const { chromium } = require('playwright');
       const exported = exportOrthorhombicQE(complete, transformed);
       const roundTrip = parseQE(exported).frames[0];
       const area = cell => Math.abs(dot(cell[0], cross(cell[1], cell[2])));
+      const clockwiseInput = `&SYSTEM\n A = 1.0, nat = 1\n/\nCELL_PARAMETERS (alat)\n3 0 0\n-1.5 -2.5980762114 0\n0 0 30\nATOMIC_POSITIONS (crystal)\nMo 0 0 .5`;
+      const clockwise = parseQE(clockwiseInput).frames[0];
+      const clockwiseOrtho = orthorhombicFrame(clockwise);
+      const clockwiseRoundTrip = parseQE(exportOrthorhombicQE(clockwiseInput, clockwiseOrtho)).frames[0];
       return {
         length: norm(source.c[0]), fallbackLength: norm(fallback.frames[0].c[0]),
         warning: fallback.warnings.join(' '), hex: isHexCell(source.c),
@@ -31,7 +35,10 @@ const { chromium } = require('playwright');
         cartesianAligned: transformed.c[0][1] === 0 && transformed.c[0][2] === 0 && transformed.c[1][0] === 0 && transformed.c[1][2] === 0,
         systemAOne: /\bA\s*=\s*1(?:\.0+)?\b/.test(exported),
         alatHeader: /CELL_PARAMETERS \(alat\)/.test(exported),
-        exportCellError: Math.max(...roundTrip.c.flatMap((v,i) => v.map((n,j) => Math.abs(n - transformed.c[i][j]))))
+        exportCellError: Math.max(...roundTrip.c.flatMap((v,i) => v.map((n,j) => Math.abs(n - transformed.c[i][j])))),
+        clockwiseZ: clockwiseOrtho.c[2][2], clockwiseExportZ: clockwiseRoundTrip.c[2][2],
+        clockwiseVolumeRatio: area(clockwiseOrtho.c) / area(clockwise.c),
+        clockwiseAtomCount: clockwiseRoundTrip.atoms.length
       };
     });
     assert(Math.abs(result.length - 3.59) < 1e-8);
@@ -51,6 +58,10 @@ const { chromium } = require('playwright');
     assert.equal(result.systemAOne, true);
     assert.equal(result.alatHeader, true);
     assert(result.exportCellError < 1e-8);
+    assert(Math.abs(result.clockwiseZ - 30) < 1e-8);
+    assert(Math.abs(result.clockwiseExportZ - 30) < 1e-8);
+    assert(Math.abs(result.clockwiseVolumeRatio - 2) < 1e-8);
+    assert.equal(result.clockwiseAtomCount, 2);
     await page.locator('#tabDisplay').click();
     for (const group of ['network','fill','view','atoms']) {
       await page.locator(`[data-display-tab=${group}]`).click();
