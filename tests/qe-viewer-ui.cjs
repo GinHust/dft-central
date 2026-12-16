@@ -262,6 +262,22 @@ const { chromium } = require('playwright');
     await page.locator('#nx').dispatchEvent('change');
     await page.screenshot({ path: path.resolve(__dirname, '..', '.preview', 'qe-viewer-perspective.png') });
     assert.match(await page.evaluate(() => canvas.toDataURL('image/png')), /^data:image\/png;base64,/);
+    const exportResolution = await page.evaluate(() => {
+      const before = [canvas.width, canvas.height, projected.length, cellPolygons.length];
+      const highResolution = renderExportCanvas();
+      const after = [canvas.width, canvas.height, projected.length, cellPolygons.length];
+      return { width: highResolution.width, height: highResolution.height, before, after,
+        png: highResolution.toDataURL('image/png').startsWith('data:image/png;base64,') };
+    });
+    assert(exportResolution.width >= 3000, 'PNG xuất phải rộng ít nhất 3000 px');
+    assert(exportResolution.height > exportResolution.before[1]);
+    assert.deepEqual(exportResolution.after, exportResolution.before, 'Kết xuất PNG không được thay đổi canvas tương tác');
+    assert.equal(exportResolution.png, true);
+    const [pngDownload] = await Promise.all([
+      page.waitForEvent('download'),
+      page.locator('#png').click()
+    ]);
+    assert.match(pngDownload.suggestedFilename(), /_structure_\d+px\.png$/);
     await page.setViewportSize({ width: 393, height: 852 });
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
     assert.equal(await page.locator('[data-view=perspective]').isVisible(), true);
