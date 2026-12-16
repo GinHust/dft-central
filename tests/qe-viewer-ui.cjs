@@ -284,6 +284,21 @@ const { chromium } = require('playwright');
     await page.locator('#ny').dispatchEvent('change');
     await page.locator('[data-view=z]').click();
     await page.screenshot({ path: path.resolve(__dirname, '..', '.preview', 'qe-viewer-z-unitcell.png') });
+    const alignedCells = await page.evaluate(() => {
+      const input = `&SYSTEM\n A = 3, nat = 2\n/\nCELL_PARAMETERS (alat)\n1 0 0\n-.5 .8660254038 0\n0 0 30\nATOMIC_POSITIONS (crystal)\nMo .18 .22 .5\nS .52 .64 .5`;
+      loadText(input, 'Kiểm tra đỉnh ô mạng');
+      $('ortho').checked = true;
+      chooseFrame(0);
+      $('nx').value = '5'; $('ny').value = '3'; buildScene(true);
+      const error = type => Math.max(...overlayCorners(type).map(corner => Math.min(...scene.filter(atom => !atom.ghost).map(atom => norm(sub(corner, atom.p))))));
+      const initial = [error('cellFill'), error('primitiveFill')];
+      setOverlayShift('cellFill', [1, 0]);
+      setOverlayShift('primitiveFill', [1, 0]);
+      return { initial, shifted: [error('cellFill'), error('primitiveFill')] };
+    });
+    assert(alignedCells.initial.every(error => error < 1e-6));
+    assert(alignedCells.shifted.every(error => error < 1e-6));
+    await page.screenshot({ path: path.resolve(__dirname, '..', '.preview', 'qe-viewer-aligned-cells.png') });
     assert.deepEqual(errors, []);
     console.log('QE Viewer: alat, cell display, orthorhombic export, atom erase/undo, keyboard Delete, perspective and responsive render passed.');
   } finally {
