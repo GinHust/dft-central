@@ -16,6 +16,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 from central_auto import BrowserAccess, MpiProcessHistory, PC_BACKGROUND_SCRIPTS, REBOOT_LABEL, console_notice, enqueue_reboot, install, measured_disk_usage, mpi_launcher_jobs, mpi_process_rows, partition_tsp_processes, patch_native_page, public_overview, python_process_jobs, script_uses_mpi, shared_mpi_rows, stop_terminal_process, terminal_process_jobs
+from upgrade_auto import remove_push_limit
 from upgrade_auto import shorten_push_scan
 
 
@@ -812,9 +813,10 @@ class AutoConnectionTests(unittest.TestCase):
             self.assertEqual(register(bad)[0],400)
         self.assertEqual(register({**sub,'keys':{**keys,'auth':encoded(bytes([1])*16)}})[0],409)
         self.assertEqual(len(self.devices),1)
-        for i in range(2,9):
+        for i in range(2,25):
             self.assertEqual(register({**sub,'endpoint':'https://web.push.apple.com/fixture-'+str(i)})[0],200)
-        self.assertEqual(register({**sub,'endpoint':'https://web.push.apple.com/extra'})[0],409)
+        self.assertEqual(register({**sub,'endpoint':'https://web.push.apple.com/extra'})[0],200)
+        self.assertEqual(len(self.devices),25)
         self.assertEqual(self.request('/api/central-control',user='')[0],401)
 
     def test_tsp_completion_time(self):
@@ -939,6 +941,20 @@ class PcPushCompatibilityTests(unittest.TestCase):
 
 
 class InstallerTests(unittest.TestCase):
+    def test_upgrader_removes_only_native_push_capacity_check(self):
+        source = '''def push_action(path,body):
+    devices = {}
+    if path == '/api/push/subscribe':
+        if len(devices)>=20: return 409,{'error':'Đã đạt giới hạn 20 thiết bị.'}
+        return 200, {'registered': True}
+    return 404, {'error':'Unknown action'}
+'''
+        updated = remove_push_limit(source)
+        self.assertNotIn('len(devices)>=20', updated)
+        self.assertIn("return 404, {'error':'Unknown action'}", updated)
+        self.assertEqual(remove_push_limit(updated), updated)
+        ast.parse(updated)
+
     monitor_source = '''# DFT_CENTRAL_V2
 from pathlib import Path
 SOURCE_FILE = Path(__file__)

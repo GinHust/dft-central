@@ -216,7 +216,7 @@ globalThis.DFTDeviceNotices = (() => {
     if (error.name==='NotAllowedError') {
       r.gesture=true;r.label='Chạm nút để hoàn tất cấp quyền trên thiết bị';
     } else if (refused(error)) r.label='Monitor chưa cho phép đăng ký';
-    else if (error.status===409) r.label='Máy đã đạt giới hạn hoặc có đăng ký trùng';
+    else if (error.status===409) r.label='Đăng ký thông báo đã tồn tại với khóa khác. Hãy tắt rồi bật lại chuông trên thiết bị.';
     else if (error.status===503) r.label='Web Push chưa sẵn sàng trên máy';
     else if (error.name==='AbortError' || error.name==='TypeError') r.label='Chưa liên lạc được với máy';
     else r.label=error.message || 'Chưa xác nhận đăng ký';

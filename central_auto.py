@@ -1739,8 +1739,6 @@ def install(handler, source_file, origin, snapshot, ui_version):
                     device['subscription'] = old
                     raise
                 return 200, {'registered':True}
-            if len(devices) >= 20 or sum(d['subscription'].get('_dft_overview') is True for d in devices.values()) >= 8:
-                return 409, {'error':'Public notification slots are full'}
             token = secrets.token_urlsafe(32)
             devices[token] = {'subscription':subscription,'serial':0,'outbox':[]}
             try:
