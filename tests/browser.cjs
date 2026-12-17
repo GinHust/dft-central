@@ -36,7 +36,7 @@ const snapshot = {
     if (setup) await setup(context);
     await context.route('https://trgpc.tail9fca90.ts.net:8443/**',r=>r.abort('failed'));
     await context.route('https://*.tail9fca90.ts.net/**',async route=>{
-      const request=route.request();requests.push({url:request.url(),headers:request.headers(),body:request.postDataJSON()});const host=new URL(request.url()).hostname.split('.')[0];
+      const request=route.request();requests.push({url:request.url(),headers:request.headers(),body:request.postDataJSON()});const subdomain=new URL(request.url()).hostname.split('.')[0],host=subdomain==='trgpc'?'truong':subdomain;
       if(disconnected||host===offlineHost)return route.abort('failed');
       const headers={'Access-Control-Allow-Origin':base,'Access-Control-Allow-Headers':'Content-Type, Authorization','Access-Control-Allow-Methods':'GET, POST, OPTIONS','Content-Type':'application/json','Cache-Control':'no-store'};
       if(request.method()==='OPTIONS')return route.fulfill({status:204,headers});
@@ -114,6 +114,30 @@ const snapshot = {
     assert.deepEqual(issues,[],JSON.stringify(page.viewportSize()));
   }
   try {
+    if(process.env.DFT_BADGE_ONLY){
+      const session=await device(false,{serviceWorkers:'block'},async context=>{
+        await context.addInitScript(()=>{
+          window.badgeCalls=[];
+          Object.defineProperty(navigator,'setAppBadge',{configurable:true,value:async count=>{badgeCalls.push(['set',count])}});
+          Object.defineProperty(navigator,'clearAppBadge',{configurable:true,value:async()=>{badgeCalls.push(['clear'])}});
+        });
+      });
+      try {
+        const page=session.page;
+        await page.waitForFunction(()=>state.pc.history && state.truong.history && badgeCalls.some(call=>call[0]==='set'&&call[1]===2));
+        await page.evaluate(()=>select('notifications'));
+        for(const [host,remaining] of [['pc',1],['truong',0]]){
+          await page.locator(`[data-host="${host}"][data-push="clear"]`).click();
+          await page.locator('#dialog-confirm').click();
+          await page.waitForFunction(expected=>document.querySelector('#badge').hidden===!expected && Number(document.querySelector('#badge').textContent)===expected,remaining);
+        }
+        await page.waitForFunction(()=>badgeCalls.at(-1)?.[0]==='clear');
+        assert.deepEqual(await page.evaluate(()=>badgeCalls.filter(call=>call[0]==='set'||call[0]==='clear').slice(-3)),[['set',2],['set',1],['clear']]);
+        assert.deepEqual(errors,[]);
+        console.log('PASS: iPhone app badge follows shared unread count and clears after both inboxes are emptied.');
+      } finally {await session.context.close();}
+      return;
+    }
     if(process.env.DFT_REBOOT_ONLY){
       for(const viewport of [{width:1440,height:900},{width:440,height:956}]){
         const session=await device(false,{serviceWorkers:'block',viewport});
@@ -1006,8 +1030,18 @@ const snapshot = {
       assert.deepEqual(dataByHost.pc.jobs,keepPC);
     } finally {await a.context.unroute(controlRoute);}
 
+    await a.page.evaluate(()=>{
+      window.badgeCalls=[];
+      navigator.setAppBadge=async count=>{badgeCalls.push(['set',count])};
+      navigator.clearAppBadge=async()=>{badgeCalls.push(['clear'])};
+      badgeTarget=null;badgeApplied=null;render();
+    });
+    await a.page.waitForFunction(()=>badgeCalls.some(call=>call[0]==='set'&&call[1]===2));
     await a.page.evaluate(()=>select('notifications'));const readResponse=a.page.waitForResponse(r=>r.request().postDataJSON()?.action==='push/read');await a.page.locator('[data-host="truong"][data-history="1"][data-push="read"]').click();await readResponse;await a.page.waitForFunction(()=>!operating&&!busy);assert.equal(notices.truong.count,0);assert.equal(notices.pc.count,1);
+    await a.page.waitForFunction(()=>badgeCalls.some(call=>call[0]==='set'&&call[1]===1));
     await action('[data-host="truong"][data-push="clear"]');assert.equal(notices.truong.history.length,0);
+    await action('[data-host="pc"][data-push="clear"]');assert.equal(notices.pc.history.length,0);
+    await a.page.waitForFunction(()=>badgeCalls.at(-1)?.[0]==='clear');
     // The shared menu stays on Pages. Machine links leave the Console entirely.
     assert.equal(await a.page.locator('iframe:not(#qe-viewer)').count(),0);
     assert.equal(await a.page.locator('#nav [data-tab="native"]').count(),0);

@@ -451,11 +451,38 @@ function renderMachines(changedHost) {
   }
   while (list.children.length > shown.length) list.lastElementChild.remove();
 }
+let badgeTarget = null;
+let badgeApplied = null;
+let badgeUpdating = false;
+function syncAppBadge(count) {
+  if (typeof navigator.clearAppBadge !== 'function') return;
+  const next = Math.max(0, Math.floor(count));
+  if (next === badgeTarget) return;
+  badgeTarget = next;
+  if (badgeUpdating) return;
+  badgeUpdating = true;
+  void (async () => {
+    try {
+      while (badgeApplied !== badgeTarget) {
+        const requested = badgeTarget;
+        if (requested) {
+          if (typeof navigator.setAppBadge !== 'function') return;
+          await navigator.setAppBadge(requested);
+        } else await navigator.clearAppBadge();
+        badgeApplied = requested;
+      }
+    } catch {
+      // A browser may reject badge updates before notification permission is granted.
+      badgeTarget = null;
+    } finally { badgeUpdating = false; }
+  })();
+}
 function render(changedHost){
  const permitted=hosts.filter(host=>host.consoleAllowed!==false);
  const noticeHosts=permitted.filter(host=>globalThis.DFTDeviceNotices?.enabled(host)!==false);
  const unread=noticeHosts.reduce((sum,host)=>sum+(Number((state[host.id].history || state[host.id].receipts)?.count)||0),0);
  setText($('badge'),String(unread));$('badge').hidden=!unread;
+ syncAppBadge(unread);
  if(tab==='notifications')renderNotices();
  if (tab==='overview') renderMachines(changedHost);
  const latest=Math.max(0,...permitted.map(h=>state[h.id].receivedAt||0));
