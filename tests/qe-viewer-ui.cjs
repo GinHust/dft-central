@@ -76,6 +76,21 @@ const { chromium } = require('playwright');
     await page.locator('#load').click();
     assert.equal(await page.locator('#source').inputValue(), moBiI);
     assert.equal(await page.locator('#formula').textContent(), 'MoBiI');
+    const hoverPoint = await page.evaluate(() => {
+      const atom = projected.find(p => p.a.sourceIndex === 1 && !p.a.ghost && hitAtom(p.x, p.y)?.a.key === p.a.key);
+      const rect = canvas.getBoundingClientRect();
+      return atom && { x: rect.left + atom.x, y: rect.top + atom.y };
+    });
+    assert(hoverPoint, 'Phải tìm được nguyên tử Bi trên canvas');
+    await page.mouse.move(hoverPoint.x, hoverPoint.y);
+    assert.equal(await page.locator('#atomTooltip').isVisible(), true);
+    assert.match(await page.locator('#atomTooltip').textContent(), /Bi · nguyên tử 2/);
+    assert.match(await page.locator('#atomTooltip').textContent(), /Tọa độ QE \(crystal\)/);
+    assert.deepEqual(await page.locator('#atomTooltip .coord-grid em').allTextContents(),
+      ['.3333333333', '.6666666667', '.5671322630']);
+    await page.screenshot({ path: path.resolve(__dirname, '..', '.preview', 'qe-viewer-atom-tooltip.png') });
+    await page.mouse.move(1, 1);
+    assert.equal(await page.locator('#atomTooltip').isVisible(), false);
     await page.locator('#tabDisplay').click();
     for (const group of ['network','fill','view','atoms']) {
       await page.locator(`[data-display-tab=${group}]`).click();
@@ -85,6 +100,16 @@ const { chromium } = require('playwright');
     await page.locator('#ortho').check();
     await page.locator('#nx').fill('3');
     await page.locator('#nx').dispatchEvent('change');
+    const copy = await page.evaluate(() => {
+      const atom = projected.find(p => p.a.t[0] === 1 && !p.a.ghost && hitAtom(p.x, p.y)?.a.key === p.a.key);
+      const rect = canvas.getBoundingClientRect();
+      return atom && { x: rect.left + atom.x, y: rect.top + atom.y };
+    });
+    assert(copy, 'Phải tìm được bản sao trong supercell');
+    await page.mouse.move(copy.x, copy.y);
+    assert.match(await page.locator('#atomTooltip').textContent(), /Ô đã chuyển đổi: nguyên tử/);
+    assert.match(await page.locator('#atomTooltip').textContent(), /Bản sao supercell: \[1, 0, 0\]/);
+    await page.mouse.move(1, 1);
     await page.locator('[data-display-tab=fill]').click();
     await page.locator('#cellFill').check();
     assert.equal(await page.locator('#exportQE').isEnabled(), true);

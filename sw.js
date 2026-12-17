@@ -1,4 +1,4 @@
-const VERSION = '26.91';
+const VERSION = '26.92';
 importScripts('./notify-worker.js?v=' + VERSION);
 const CACHE = 'dft-central-v' + VERSION;
 const VIEWER = './qe-viewer.html?v=' + VERSION + '&embed=1';
