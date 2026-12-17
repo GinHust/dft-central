@@ -83,6 +83,10 @@ const { chromium } = require('playwright');
     });
     assert(hoverPoint, 'Phải tìm được nguyên tử Bi trên canvas');
     await page.mouse.move(hoverPoint.x, hoverPoint.y);
+    assert.equal(await page.locator('#atomTooltip').isVisible(), false);
+    await page.mouse.click(hoverPoint.x, hoverPoint.y);
+    assert.equal(await page.locator('#atomTooltip').isVisible(), false);
+    await page.mouse.dblclick(hoverPoint.x, hoverPoint.y);
     assert.equal(await page.locator('#atomTooltip').isVisible(), true);
     assert.match(await page.locator('#atomTooltip').textContent(), /Bi · nguyên tử 2/);
     assert.match(await page.locator('#atomTooltip').textContent(), /Tọa độ QE \(crystal\)/);
@@ -90,7 +94,19 @@ const { chromium } = require('playwright');
       ['.3333333333', '.6666666667', '.5671322630']);
     await page.screenshot({ path: path.resolve(__dirname, '..', '.preview', 'qe-viewer-atom-tooltip.png') });
     await page.mouse.move(1, 1);
+    assert.equal(await page.locator('#atomTooltip').isVisible(), true);
+    await page.keyboard.press('Escape');
     assert.equal(await page.locator('#atomTooltip').isVisible(), false);
+    await page.evaluate(({ x, y }) => {
+      for (let i = 0; i < 2; i++) canvas.dispatchEvent(new PointerEvent('pointerup', {
+        bubbles: true, pointerType: 'touch', clientX: x, clientY: y
+      }));
+    }, hoverPoint);
+    assert.equal(await page.locator('#atomTooltip').isVisible(), true);
+    await page.locator('#canvas').dispatchEvent('wheel', { deltaY: 20 });
+    assert.equal(await page.locator('#atomTooltip').isVisible(), false);
+    assert.equal(await page.evaluate(() => [...document.querySelectorAll('body *')].every(el =>
+      getComputedStyle(el).fontFamily.toLowerCase().includes('arial'))), true);
     await page.locator('#tabDisplay').click();
     for (const group of ['network','fill','view','atoms']) {
       await page.locator(`[data-display-tab=${group}]`).click();
@@ -106,10 +122,11 @@ const { chromium } = require('playwright');
       return atom && { x: rect.left + atom.x, y: rect.top + atom.y };
     });
     assert(copy, 'Phải tìm được bản sao trong supercell');
-    await page.mouse.move(copy.x, copy.y);
+    await page.mouse.dblclick(copy.x, copy.y);
     assert.match(await page.locator('#atomTooltip').textContent(), /Ô đã chuyển đổi: nguyên tử/);
     assert.match(await page.locator('#atomTooltip').textContent(), /Bản sao supercell: \[1, 0, 0\]/);
-    await page.mouse.move(1, 1);
+    await page.getByRole('button', { name: 'Đóng thông tin nguyên tử' }).click();
+    assert.equal(await page.locator('#atomTooltip').isVisible(), false);
     await page.locator('[data-display-tab=fill]').click();
     await page.locator('#cellFill').check();
     assert.equal(await page.locator('#exportQE').isEnabled(), true);
@@ -252,7 +269,7 @@ const { chromium } = require('playwright');
     await page.mouse.up();
     assert(await page.evaluate(() => norm(structureTranslation)) > .1);
     await page.locator('#moveStructure').uncheck();
-    assert.match(await page.locator('#stage .hint').textContent(), /Kéo để xoay/);
+    assert.match(await page.locator('#stage .hint').textContent(), /Nhấp đúp xem tọa độ/);
     await page.locator('#resetTranslation').click();
     const beforeDetails = (await page.locator('#canvas').boundingBox()).width;
     await page.locator('#toggleDetails').click();
