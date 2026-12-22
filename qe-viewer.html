@@ -83,7 +83,11 @@ function parseQE(text){
  if(alat!==null)alat*=BOHR;else {let a=val(new RegExp('(?:^|[\\s,])A\\s*=\\s*('+numberRE+')','i'));let cd=val(new RegExp('celldm\\s*\\(\\s*1\\s*\\)\\s*=\\s*('+numberRE+')','i'));alat=a??(cd===null?null:cd*BOHR)}
  let nat=val(/\bnat\s*=\s*(\d+)/i)??val(/number of atoms\/cell\s*=\s*(\d+)/i);
  const cells=[], positions=[];let warnings=[];
- const cellUnit=(h)=>{let m=h.match(new RegExp('alat\\s*=\\s*('+numberRE+')','i'));if(m)return {scale:num(m[1])*BOHR,alat:num(m[1])*BOHR};if(/angstrom/i.test(h))return {scale:1,alat};if(/bohr/i.test(h))return {scale:BOHR,alat};if(/alat/i.test(h)&&alat===null){warnings.push('Chưa khai báo alat; tạm dùng 1 alat = 1 Å để hiển thị.');return {scale:1,alat:1}}return {scale:alat,alat}};
+ const cellUnit=(h)=>{let m=h.match(new RegExp('alat\\s*=\\s*('+numberRE+')','i'));if(m){let scale=num(m[1])*BOHR;
+  // QE output often rounds 1 Å to 1.88972599 bohr. Keep the intended 1 Å
+  // unit for pasted cells instead of turning a 30 Å vacuum into 29.99999786 Å.
+  if(Math.abs(scale-1)<1e-6)scale=1;
+  return {scale,alat:scale}}if(/angstrom/i.test(h))return {scale:1,alat};if(/bohr/i.test(h))return {scale:BOHR,alat};if(/alat/i.test(h)&&alat===null){warnings.push('Chưa khai báo alat; tạm dùng 1 alat = 1 Å để hiển thị.');return {scale:1,alat:1}}return {scale:alat,alat}};
  const readVec=l=>{let p=l.trim().split(/\s+/).slice(0,3).map(num);return p.length===3&&p.every(Number.isFinite)?p:null};
  for(let i=0;i<lines.length;i++){
   let l=lines[i].replace(/!.*$/,'').trim();
@@ -126,7 +130,23 @@ const pairKey=(a,b)=>[a,b].sort().join('–');
 let frames=[],model=null,scene=[],links=[],baseLinks=[],cellEdges=[],selected=[],coordMode='crystal',sourceName='Ví dụ Graphene',zoom=1,pan=[0,0],yaw=-0.30,pitch=0.92,center=[0,0,0],extent=1,projected=[],view='iso',perspective=false,hiddenAtoms=new Set(),eraseAtoms=new Set(),eraseHistory=[],eraseRect=null,cellFillColor='#ff2934',primitiveFillColor='#1687ff',cellShift=[0,0],primitiveShift=[0,0],cellPolygons=[],cellDrag=null,rotationAngles={x:0,y:0,z:0},structureTranslation=[0,0,0],structureDrag=null;
 function updateEraseUI(){$('eraseSelected').closest('.erase-actions').hidden=!$('eraseMode').checked;$('eraseSelected').disabled=!eraseAtoms.size;$('eraseUndo').disabled=!eraseHistory.length;$('eraseCount').textContent=eraseAtoms.size?`${eraseAtoms.size} nguyên tử đã chọn · Nhấn Delete hoặc Xóa đã chọn.`:'Kéo khung quanh nguyên tử ở rìa hoặc chạm từng nguyên tử; nhấn Delete để xóa.'}
 function isHexCell(c){let a=norm(c[0]),b=norm(c[1]);return a>0&&Math.abs(a-b)/a<.02&&Math.abs(angle(c[0],c[1])-90)>28&&[60,120].some(v=>Math.abs(angle(c[0],c[1])-v)<2)&&Math.abs(dot(c[0],c[2]))/(a*norm(c[2]))<.035&&Math.abs(dot(c[1],c[2]))/(b*norm(c[2]))<.035}
-function orthorhombicFrame(frame){let old=frame.c,A=add(old[0],old[1]),B=sub(old[1],old[0]);if(dot(cross(A,B),old[2])<0)B=mul(B,-1);let ex=mul(A,1/norm(A)),ez=mul(cross(A,B),1/norm(cross(A,B))),ey=cross(ez,ex),c=[[norm(A),0,0],[0,norm(B),0],[0,0,dot(old[2],ez)]],primitiveC=old.map(v=>[dot(v,ex),dot(v,ey),dot(v,ez)]);let atoms=frame.atoms.flatMap(a=>[[0,0,0],[1,0,0]].map(t=>{let p=fracToCart(add(a.f,t),old),rotated=[dot(p,ex),dot(p,ey),dot(p,ez)],f=cartToFrac(rotated,c).map(x=>{let n=x-Math.floor(x);return n>1-1e-9||n<1e-9?0:n});return {...a,f,cart:fracToCart(f,c)}}));return {...frame,c,atoms,primitiveC}}
+function orthorhombicFrame(frame){
+ const old=frame.c,A=add(old[0],old[1]);
+ let B=sub(old[1],old[0]);
+ const flipped=dot(cross(A,B),old[2])<0;
+ if(flipped)B=mul(B,-1);
+ const ex=mul(A,1/norm(A)),ez=mul(cross(A,B),1/norm(cross(A,B))),ey=cross(ez,ex);
+ // The basal supercell is A=a+b, B=±(b-a). Its c lattice parameter is unchanged.
+ const c=[[norm(A),0,0],[0,norm(B),0],[0,0,norm(old[2])]];
+ const primitiveC=old.map(v=>[dot(v,ex),dot(v,ey),dot(v,ez)]);
+ const wrap=x=>{let n=x-Math.floor(x);return n>1-1e-9||n<1e-9?0:n};
+ const atoms=frame.atoms.flatMap(a=>[0,1].map(shift=>{
+  const u=a.f[0]+shift,v=a.f[1];
+  const f=[(u+v)/2,flipped?(u-v)/2:(v-u)/2,a.f[2]].map(wrap);
+  return {...a,f,cart:fracToCart(f,c)};
+ }));
+ return {...frame,c,atoms,primitiveC};
+}
 const canvas=$('canvas'),ctx=canvas.getContext('2d');
 const atomTooltip=document.createElement('div');atomTooltip.id='atomTooltip';atomTooltip.className='atom-tooltip';atomTooltip.setAttribute('role','dialog');atomTooltip.setAttribute('aria-label','Thông tin nguyên tử');atomTooltip.hidden=true;$('stage').append(atomTooltip);
 function hitAtom(x,y){let best=null;for(let p of projected)if(Math.hypot(p.x-x,p.y-y)<=p.r+4&&(!best||p.z>=best.z))best=p;return best}

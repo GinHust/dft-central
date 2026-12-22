@@ -24,6 +24,22 @@ const { chromium } = require('playwright');
       const clockwise = parseQE(clockwiseInput).frames[0];
       const clockwiseOrtho = orthorhombicFrame(clockwise);
       const clockwiseRoundTrip = parseQE(exportOrthorhombicQE(clockwiseInput, clockwiseOrtho)).frames[0];
+      const pasted = [
+        'CELL_PARAMETERS (alat=  1.88972599)',
+        '  3.999009912   0.000000000   0.000000000',
+        ' -1.999504956   3.463244175   0.000000000',
+        '  0.000000000   0.000000000  30.000000000',
+        '',
+        'ATOMIC_POSITIONS (crystal)',
+        'P  -0.0000000000  -0.0000000000  0.4628857621',
+        'P   0.0000000000   0.0000000000  0.5371142379',
+        'Sn  0.3333333333   0.6666666667  0.4199145160',
+        'Sn  0.3333333333   0.6666666667  0.5800854840'
+      ].join('\n');
+      const pastedCell = parseQE(pasted).frames[0];
+      const pastedOrtho = orthorhombicFrame(pastedCell);
+      const pastedExport = exportOrthorhombicQE(pasted,pastedOrtho);
+      const pastedRoundTrip = parseQE(pastedExport).frames[0];
       return {
         length: norm(source.c[0]), fallbackLength: norm(fallback.frames[0].c[0]),
         warning: fallback.warnings.join(' '), hex: isHexCell(source.c),
@@ -38,7 +54,13 @@ const { chromium } = require('playwright');
         exportCellError: Math.max(...roundTrip.c.flatMap((v,i) => v.map((n,j) => Math.abs(n - transformed.c[i][j])))),
         clockwiseZ: clockwiseOrtho.c[2][2], clockwiseExportZ: clockwiseRoundTrip.c[2][2],
         clockwiseVolumeRatio: area(clockwiseOrtho.c) / area(clockwise.c),
-        clockwiseAtomCount: clockwiseRoundTrip.atoms.length
+        clockwiseAtomCount: clockwiseRoundTrip.atoms.length,
+        pastedSourceZ: pastedCell.c[2][2], pastedOrthoZ: pastedOrtho.c[2][2],
+        pastedExportZ: pastedRoundTrip.c[2][2],
+        pastedExportCell: pastedExport.includes('0.0000000000  0.0000000000  30.0000000000'),
+        pastedZCoordinates: pastedOrtho.atoms.map(atom=>atom.f[2]),
+        pastedSnBasal: pastedOrtho.atoms[4].f.slice(0,2),
+        otherExplicitAlat: parseQE(pasted.replace('1.88972599','2.0')).frames[0].c[2][2]
       };
     });
     assert(Math.abs(result.length - 3.59) < 1e-8);
@@ -62,6 +84,13 @@ const { chromium } = require('playwright');
     assert(Math.abs(result.clockwiseExportZ - 30) < 1e-8);
     assert(Math.abs(result.clockwiseVolumeRatio - 2) < 1e-8);
     assert.equal(result.clockwiseAtomCount, 2);
+    assert.equal(result.pastedSourceZ, 30);
+    assert.equal(result.pastedOrthoZ, 30);
+    assert.equal(result.pastedExportZ, 30);
+    assert.equal(result.pastedExportCell, true);
+    assert.deepEqual(result.pastedZCoordinates,[0.4628857621,0.4628857621,0.5371142379,0.5371142379,0.419914516,0.419914516,0.580085484,0.580085484]);
+    assert(Math.abs(result.pastedSnBasal[0]-0.5)<1e-9 && Math.abs(result.pastedSnBasal[1]-1/6)<1e-9);
+    assert(Math.abs(result.otherExplicitAlat-60*0.529177210903)<1e-8);
     assert.equal(await page.locator('#source').inputValue(), '');
     assert.match(await page.locator('#source').getAttribute('placeholder'), /ATOMIC_POSITIONS \(crystal\)[\s\S]*CELL_PARAMETERS \(angstrom\)/);
     assert.equal(await page.locator('#formula').textContent(), 'C2');

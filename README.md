@@ -1,4 +1,6 @@
-DFT Console v26.95
+DFT Console v26.96
+
+**QE Structure Viewer (v26.96):** Với `CELL_PARAMETERS (alat=1.88972599)`, trình xem nhận đây là giá trị Bohr được làm tròn để biểu diễn 1 Å. Khi chuyển hexagonal sang orthorhombic, trục `c` giữ nguyên chiều dài gốc; tọa độ nguyên tử đổi trực tiếp theo cơ sở mới, giữ nguyên tọa độ `z` phân số. Gói độc lập: `qe-structure-viewer-v26.96.zip`.
 
 **Web Push không giới hạn số đăng ký (v26.95):** Cập nhật monitor trên PC bằng gói mới để bỏ hai mức chặn 8 và 20. Gói sửa đúng dòng giới hạn trong `push_action` của monitor gốc, giữ nguyên các thao tác thông báo khác và tạo bản sao theo cơ chế cài đặt hiện có. Trên PC, chạy bằng tài khoản `pc`:
 
